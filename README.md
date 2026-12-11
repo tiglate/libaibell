@@ -33,11 +33,13 @@ The Python scripts in `scripts/` regenerate the decoders' constant tables.
 ## Build and test
 
 ```bash
-dotnet build libaibell.slnx
-dotnet test libaibell.slnx
+./make.sh build       # or: make build, ./make.ps1 build
+./make.sh test        # make test ARGS="--filter FullyQualifiedName~Flac"
+./make.sh format      # add --verify-no-changes to only check
+./make.sh clean
 ```
 
-`CI=true dotnet build` treats warnings as errors. Some tests compare against FFmpeg run as an external process and are skipped
+`CONFIGURATION=Release` overrides the default Debug configuration, and `CI=true` treats warnings as errors. Some tests compare against FFmpeg run as an external process and are skipped
 when it is not installed.
 
 ## Licenses
