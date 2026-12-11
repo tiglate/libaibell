@@ -73,3 +73,6 @@ coverage/
 # Python helpers
 __pycache__/
 *.pyc
+
+# Runtime-specific lock files written by consumers that publish with -p:NuGetLockFilePath
+packages.*-*.lock.json

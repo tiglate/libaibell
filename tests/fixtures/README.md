@@ -9,8 +9,6 @@ Fixtures in this directory are synthetic and safe to redistribute. Do not commit
   `r5_volumes*.partN.rar` are RAR 5 volume sets (RAR 7 writes no RAR 3/4 volumes; those tests cut single archives in two themselves, and
   `songs4_volumes.rsn` with `songs4_volumes.r00` is `songs4.rsn` cut the same way by `generate-rar.sh`, which UnRAR extracts), and
   `r4_encrypted`, `r5_encrypted` and `r5_encrypted_headers` check that encryption is refused.
-- `fixture.m3u` and `podcast.xml` exercise playlist and podcast parsing.
-- `corrupt.mp3` is intentionally invalid and must produce a per-item import error.
 - `artwork/` contains original geometric PNG covers. Regenerate them with
   `python3 tests/fixtures/generate-artwork.py`. Artwork tests embed them only in
   disposable media copies; application artwork reading never writes audio tags.
