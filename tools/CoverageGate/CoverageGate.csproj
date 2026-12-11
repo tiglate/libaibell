@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks a Cobertura report against tests/coverage-baseline.json (run by the coverage action of make.sh / make.ps1).
+       It is kept out of libaibell.slnx, and its assembly name has no "Aibell." prefix, so the collector never measures it. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>CoverageGate</AssemblyName>
+    <RootNamespace>CoverageGate</RootNamespace>
+  </PropertyGroup>
+</Project>

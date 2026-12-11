@@ -3,11 +3,12 @@
 #
 #   make build CONFIGURATION=Release
 #   make test ARGS="--filter FullyQualifiedName~Flac"
+#   make coverage
 #
 # CONFIGURATION given on the make command line or in the environment
 # is exported to make.sh. Extra arguments go through ARGS.
 
-ACTIONS := build test format clean
+ACTIONS := build test coverage format clean
 
 .PHONY: $(ACTIONS) help
 .DEFAULT_GOAL := help

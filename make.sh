@@ -8,8 +8,9 @@ configuration="${CONFIGURATION:-Debug}"
 action="${1:-}"
 
 usage() {
-    echo "Usage: ./make.sh {build|test|format|clean} [arguments]"
+    echo "Usage: ./make.sh {build|test|coverage|format|clean} [arguments]"
     echo "Set CONFIGURATION=Release to override the default Debug configuration."
+    echo "coverage measures the codecs on Linux x64 with CONFIGURATION=Debug and checks tests/coverage-baseline.json."
 }
 
 case "$action" in
@@ -20,6 +21,21 @@ case "$action" in
     test)
         shift
         dotnet test "$solution" --configuration "$configuration" --maxcpucount:1 "$@"
+        ;;
+    coverage)
+        shift
+        if [[ "$(uname -s)" != "Linux" || "$(uname -m)" != "x86_64" || "$configuration" != "Debug" ]]; then
+            echo "The coverage baseline uses Linux x64 and CONFIGURATION=Debug." >&2
+            exit 2
+        fi
+        cd "$repo_root"
+        dotnet tool restore
+        dotnet build "$solution" --configuration Debug --maxcpucount:1 "$@"
+        env DOTNET_COVERAGE_TELEMETRY_OPTOUT=1 \
+            dotnet tool run dotnet-coverage -- collect --settings tests/coverage.settings.xml \
+            --output-format cobertura --output artifacts/coverage/codecs.cobertura.xml --nologo \
+            "$repo_root/make.sh" test --no-build --no-restore
+        dotnet run --project tools/CoverageGate --configuration Debug -- artifacts/coverage/codecs.cobertura.xml
         ;;
     format)
         shift
