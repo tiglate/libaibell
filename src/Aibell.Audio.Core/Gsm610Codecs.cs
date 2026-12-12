@@ -43,6 +43,7 @@ public sealed class Gsm610PacketCodec : IResumablePacketCodec, IDisposable
     public void ScanPacketsLater(Stream stream, long[] offsets, int[] sizes) =>
         points.ScanPacketsLater(stream, offsets, sizes, static (decoder, unit, parameters, pcm) => DecodeFrames(decoder, unit, parameters, pcm) >= 0);
 
+    /// <summary>Stops the background seek scan, if one is running.</summary>
     public void Dispose() => points.Dispose();
 
     // The plain frames of a packet in order, up to the first without the signature (the packet is then damaged); the frames decoded.
@@ -57,22 +58,34 @@ public sealed class Gsm610PacketCodec : IResumablePacketCodec, IDisposable
         return frames;
     }
 
+    /// <inheritdoc />
+    /// <value>Always 8000.</value>
     public int SampleRate => 8000;
 
+    /// <inheritdoc />
+    /// <value>Always 1.</value>
     public int Channels => 1;
 
+    /// <inheritdoc />
     public int MaxPacketFrames { get; }
 
+    /// <inheritdoc />
     public int PreRollPackets => 0;
 
+    /// <inheritdoc />
+    /// <value><see cref="SeekPreRollFrames"/>.</value>
     public int PreRollFrames => SeekPreRollFrames;
 
+    /// <inheritdoc />
     public void Reset() => decoder.Reset();
 
+    /// <inheritdoc />
     public int ResumeAt(int target) => (int)points.Resume(target);
 
+    /// <inheritdoc />
     public void BeforePacket(int index) => points.Before(index);
 
+    /// <inheritdoc />
     public int Decode(ReadOnlySpan<byte> packet, Span<float> output)
     {
         if (packet.Length == 0 || packet.Length % Gsm610Frames.StandardBytes != 0) return -1;
@@ -98,6 +111,7 @@ public sealed class Gsm610BlockCodec : BlockCodec, IDisposable
     private readonly short[] parameters = new short[Gsm610Decoder.Parameters];
     private readonly Gsm610SeekPoints points;
 
+    /// <summary>A codec for mono blocks of one 33-byte GSM frame each.</summary>
     public Gsm610BlockCodec()
         : base(1, Gsm610Decoder.FrameSamples)
     {
@@ -107,12 +121,16 @@ public sealed class Gsm610BlockCodec : BlockCodec, IDisposable
     /// <summary>The seek pre-roll of <see cref="Gsm610PacketCodec.SeekPreRollFrames"/>, in blocks.</summary>
     public override int PreRollBlocks => Gsm610PacketCodec.SeekPreRollFrames / Gsm610Decoder.FrameSamples;
 
+    /// <inheritdoc />
     public override int FramesIn(int bytes) => bytes >= Gsm610Frames.StandardBytes ? FramesPerBlock : 0;
 
+    /// <inheritdoc />
     protected override void OnReset() => decoder.Reset();
 
+    /// <inheritdoc />
     protected override long StartBlock(long targetBlock) => points.Resume(targetBlock) is long from and >= 0 ? from : targetBlock - PreRollBlocks;
 
+    /// <inheritdoc />
     protected override void BeforeBlock(long block) => points.Before(block);
 
     /// <summary>The background scan of the seek points (tests), once started.</summary>
@@ -127,8 +145,10 @@ public sealed class Gsm610BlockCodec : BlockCodec, IDisposable
             return true;
         });
 
+    /// <summary>Stops the background seek scan, if one is running.</summary>
     public void Dispose() => points.Dispose();
 
+    /// <inheritdoc />
     protected override int Decode(ReadOnlySpan<byte> block, Span<short> output)
     {
         if (block.Length < Gsm610Frames.StandardBytes) return 0;
@@ -147,6 +167,8 @@ public static class GsmDecoders
     private static readonly uint AgsmEntry = Mp4AudioTrack.Tag("agsm");
 
     /// <summary>True when <paramref name="head"/> starts with two GSM frames in the plain packing (each opens with the signature 0xD).</summary>
+    /// <param name="head">The first bytes of the file, at least 66.</param>
+    /// <returns>True when the bytes look like a raw .gsm file.</returns>
     public static bool StartsWithRawFrames(ReadOnlySpan<byte> head) =>
         head.Length > Gsm610Frames.StandardBytes && head[0] >> 4 == 0xD && head[Gsm610Frames.StandardBytes] >> 4 == 0xD;
 
@@ -154,6 +176,16 @@ public static class GsmDecoders
     /// A raw .gsm file (seekable): 33-byte frames back to back, 8 kHz mono, with no header. A trailing partial frame is ignored. Throws
     /// <see cref="InvalidDataException"/> when the file does not start with a GSM frame.
     /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>An 8 kHz mono decoder with exact seeking.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using IAudioDecoder decoder = GsmDecoders.OpenRaw(File.OpenRead("message.gsm"));
+    /// Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} ch, {decoder.TotalFrames} frames");
+    /// </code>
+    /// </example>
     public static IAudioDecoder OpenRaw(Stream stream)
     {
         if (!stream.CanSeek) throw new NotSupportedException("Raw GSM needs a seekable stream.");
@@ -182,6 +214,10 @@ public static class GsmDecoders
     /// The first 'agsm' track of a QuickTime or MP4 file (seekable), each sample whole 33-byte frames. A single media edit trims the presentation.
     /// Throws <see cref="NotSupportedException"/> when the file has no such track, or one that is not 8 kHz mono or counts its samples in bytes.
     /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>An 8 kHz mono decoder with exact seeking.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
     public static IAudioDecoder OpenMp4(Stream stream)
     {
         Mp4AudioTrack track = Mp4AudioTrack.Read(stream, type => type == AgsmEntry);

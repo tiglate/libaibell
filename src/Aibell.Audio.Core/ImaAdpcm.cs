@@ -26,6 +26,9 @@ public struct ImaAdpcm
     /// <summary>The step index, 0 to 88.</summary>
     public int StepIndex { readonly get; private set; }
 
+    /// <summary>A decoder state starting from a block header's predictor and step index.</summary>
+    /// <param name="predictor">The initial 16-bit sample.</param>
+    /// <param name="stepIndex">The initial step index; it is clamped to 0..88.</param>
     public ImaAdpcm(int predictor, int stepIndex)
     {
         Predictor = predictor;

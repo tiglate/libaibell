@@ -8,9 +8,10 @@ configuration="${CONFIGURATION:-Debug}"
 action="${1:-}"
 
 usage() {
-    echo "Usage: ./make.sh {build|test|coverage|format|clean} [arguments]"
+    echo "Usage: ./make.sh {build|test|coverage|format|clean|docs} [arguments]"
     echo "Set CONFIGURATION=Release to override the default Debug configuration."
     echo "coverage measures the codecs on Linux x64 with CONFIGURATION=Debug and checks tests/coverage-baseline.json."
+    echo "docs builds the documentation site into docs/_site with docfx; add --serve to browse it on http://localhost:8080."
 }
 
 case "$action" in
@@ -49,6 +50,12 @@ case "$action" in
             "$repo_root/artifacts") rm -rf -- "$artifacts_dir" ;;
             *) echo "Refusing to clean unexpected path: $artifacts_dir" >&2; exit 1 ;;
         esac
+        ;;
+    docs)
+        shift
+        cd "$repo_root"
+        dotnet tool restore
+        dotnet tool run docfx -- docs/docfx.json "$@"
         ;;
     *)
         usage

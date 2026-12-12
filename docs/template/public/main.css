@@ -1,0 +1,130 @@
+/* libaibell docs theme: a violet-to-cyan palette on top of the docfx modern template. */
+:root,
+[data-bs-theme="light"] {
+  --aibell-violet: #7c3aed;
+  --aibell-cyan: #0891b2;
+  --aibell-surface: #f5f3ff;
+  --bs-link-color: #6d28d9;
+  --bs-link-color-rgb: 109, 40, 217;
+  --bs-link-hover-color: #0e7490;
+  --bs-link-hover-color-rgb: 14, 116, 144;
+  --bs-primary: #7c3aed;
+  --bs-primary-rgb: 124, 58, 237;
+}
+
+[data-bs-theme="dark"] {
+  --aibell-violet: #a78bfa;
+  --aibell-cyan: #22d3ee;
+  --aibell-surface: #1e1b2e;
+  --bs-link-color: #c4b5fd;
+  --bs-link-color-rgb: 196, 181, 253;
+  --bs-link-hover-color: #67e8f9;
+  --bs-link-hover-color-rgb: 103, 232, 249;
+  --bs-primary: #a78bfa;
+  --bs-primary-rgb: 167, 139, 250;
+}
+
+/* A gradient strip under the navigation bar. */
+header.bg-body {
+  border-bottom: 3px solid transparent;
+  border-image: linear-gradient(90deg, var(--aibell-violet), var(--aibell-cyan)) 1;
+}
+
+.navbar-brand #logo {
+  border-radius: 6px;
+}
+
+article h1 {
+  background: linear-gradient(90deg, var(--aibell-violet), var(--aibell-cyan));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-weight: 800;
+}
+
+article h2 {
+  border-bottom: 1px solid rgba(var(--bs-primary-rgb), 0.25);
+  padding-bottom: 0.3rem;
+  margin-top: 2.2rem;
+}
+
+/* Tables: a tinted header and zebra rows. */
+article table {
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+article table thead th {
+  background: rgba(var(--bs-primary-rgb), 0.12);
+}
+
+article table tbody tr:nth-child(even) {
+  background: rgba(var(--bs-primary-rgb), 0.04);
+}
+
+/* Code blocks sit on a soft surface with a coloured edge. */
+article pre {
+  border-left: 4px solid var(--aibell-violet);
+  border-radius: 6px;
+}
+
+/* Landing page feature cards. */
+.aibell-hero {
+  padding: 2.5rem 1.5rem;
+  margin-bottom: 2rem;
+  border-radius: 16px;
+  color: #fff;
+  background: linear-gradient(135deg, #5b21b6 0%, #7c3aed 45%, #0891b2 100%);
+}
+
+.aibell-hero h1,
+.aibell-hero p {
+  color: #fff;
+  background: none;
+  -webkit-text-fill-color: #fff;
+}
+
+.aibell-hero .btn {
+  margin: 0.25rem 0.5rem 0.25rem 0;
+}
+
+.aibell-hero .btn-light,
+.aibell-hero .btn-light:hover {
+  color: #4c1d95;
+  -webkit-text-fill-color: #4c1d95;
+  background-color: #fff;
+  border-color: #fff;
+  text-decoration: none;
+}
+
+.aibell-hero .btn-outline-light {
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  border-color: rgba(255, 255, 255, 0.75);
+  text-decoration: none;
+}
+
+.aibell-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0 2rem;
+}
+
+.aibell-card {
+  padding: 1rem 1.2rem;
+  border-radius: 12px;
+  background: var(--aibell-surface);
+  border: 1px solid rgba(var(--bs-primary-rgb), 0.18);
+}
+
+.aibell-card h3 {
+  margin-top: 0;
+  font-size: 1.1rem;
+}
+
+/* Small coloured labels used in the codec tables. */
+.badge-lossless { background: #059669; }
+.badge-lossy { background: #2563eb; }
+.badge-synth { background: #d97706; }
+.badge-container { background: #7c3aed; }

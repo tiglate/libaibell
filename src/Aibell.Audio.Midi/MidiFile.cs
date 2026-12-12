@@ -36,8 +36,10 @@ public sealed class MidiFile
         Title = title;
     }
 
+    /// <summary>The file format: 0 (one track), 1 (simultaneous tracks) or 2 (independent sequences).</summary>
     public int Format { get; }
 
+    /// <summary>The number of tracks read.</summary>
     public int TrackCount => Tracks.Count;
 
     /// <summary>Ticks per quarter note, or 0 when the file counts SMPTE time.</summary>
@@ -52,6 +54,8 @@ public sealed class MidiFile
     internal List<MidiTrack> Tracks { get; }
 
     /// <summary>True when the bytes start a Standard MIDI File or an RMID wrapper around one.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) =>
         head.Length >= 4 && head[..4].SequenceEqual("MThd"u8)
         || head.Length >= 12 && head[..4].SequenceEqual("RIFF"u8) && head.Slice(8, 4).SequenceEqual("RMID"u8);

@@ -5,10 +5,22 @@ namespace Aibell.Audio.Cdda;
 /// track's sector range from an <see cref="ICdAudioReader"/> in small chunks and converts the samples to float. A sector the drive cannot read is
 /// retried and then played as silence, so a scratch costs a click instead of the track; a long run of unreadable sectors stops playback.
 /// </summary>
+/// <example>
+/// <code language="csharp">
+/// ICdAudioReader drive = CdAudioReader.Open(OperatingSystem.IsWindows() ? "E:" : "/dev/sr0");
+/// // Track sectors come from the disc's table of contents (read it with your own tool or library).
+/// using CddaDecoder track = new(drive, startLba: 0, endLba: 75 * 60 * 4);
+/// </code>
+/// </example>
 public sealed class CddaDecoder : IAudioDecoder
 {
+    /// <summary>The bytes of one audio sector: 588 stereo frames of two 16-bit little-endian samples.</summary>
     public const int SectorBytes = 2352;
+
+    /// <summary>The stereo frames in one sector (588).</summary>
     public const int FramesPerSector = SectorBytes / 4;
+
+    /// <summary>The sample rate of CD audio, 44,100 Hz.</summary>
     public const int Rate = 44100;
 
     // About 0.2 s per drive request: small enough to start and seek quickly, large enough to keep the drive streaming.
@@ -27,9 +39,12 @@ public sealed class CddaDecoder : IAudioDecoder
     private int badRun;
     private bool disposed;
 
+    /// <summary>Plays the sectors [<paramref name="startLba"/>, <paramref name="endLba"/>) of the disc in <paramref name="reader"/>.</summary>
     /// <param name="reader">Owned: disposed with the decoder.</param>
     /// <param name="startLba">First sector of the track.</param>
     /// <param name="endLba">Sector after the last one of the track.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="reader"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="startLba"/> is negative, or <paramref name="endLba"/> is not after it.</exception>
     public CddaDecoder(ICdAudioReader reader, int startLba, int endLba)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -41,12 +56,16 @@ public sealed class CddaDecoder : IAudioDecoder
         nextLba = startLba;
     }
 
+    /// <inheritdoc />
     public int SampleRate => Rate;
 
+    /// <inheritdoc />
     public int Channels => 2;
 
+    /// <inheritdoc />
     public long TotalFrames => (long)(endLba - startLba) * FramesPerSector;
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -66,6 +85,7 @@ public sealed class CddaDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -80,6 +100,7 @@ public sealed class CddaDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and the drive reader it plays from.</summary>
     public void Dispose()
     {
         if (disposed) return;

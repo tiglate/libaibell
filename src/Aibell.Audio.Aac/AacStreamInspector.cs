@@ -1,15 +1,29 @@
 namespace Aibell.Audio.Aac;
 
+/// <summary>The container <see cref="AacStreamInspector.Inspect"/> recognized.</summary>
 public enum AacContainer
 {
+    /// <summary>Not an AAC container the inspector knows.</summary>
     Unknown,
+
     /// <summary>Raw ADTS frames (Icecast/Shoutcast AAC, HLS packed audio).</summary>
     Adts,
+
+    /// <summary>An MPEG transport stream (HLS segments), whose audio is demultiplexed with <see cref="TransportStreamDemuxer"/>.</summary>
     MpegTs,
+
+    /// <summary>An MP4 file, played with <see cref="Mp4AacDecoder"/>.</summary>
     Mp4
 }
 
 /// <summary>What <see cref="AacStreamInspector.Inspect"/> found out about a stretch of stream.</summary>
+/// <param name="Container">The container recognized.</param>
+/// <param name="Codec">The codec the stream carries: <c>"AAC"</c>, or the name of another (such as <c>"MP3"</c> or <c>"AC-3"</c> in a transport stream).</param>
+/// <param name="ObjectType">The AAC audio object type: 1 Main, 2 LC, 3 SSR, 4 LTP; 0 when unknown.</param>
+/// <param name="SampleRate">The core sample rate in hertz, or 0 when unknown.</param>
+/// <param name="Channels">The core channel count, or 0 when unknown.</param>
+/// <param name="Sbr">True when SBR (HE-AAC) was seen, false when the frames carry none, null when no frame decoded.</param>
+/// <param name="Problem">Why the stream cannot be played, or null.</param>
 /// <param name="Ps">Parametric stereo (HE-AAC v2) was seen in the inspected frames: ps_data in the SBR payload of a mono core.</param>
 public sealed record AacStreamInfo(
     AacContainer Container, string Codec, int ObjectType, int SampleRate, int Channels, bool? Sbr, string? Problem, bool Ps = false)
@@ -24,6 +38,8 @@ public sealed record AacStreamInfo(
     /// carries it, else the same signal twice; Errata D15).</summary>
     public int OutputChannels => Sbr == true && Channels == 1 ? 2 : Channels;
 
+    /// <summary>A one-line description, such as <c>Adts AAC-LC + SBR (HE-AAC) core 22.05 kHz 2 ch → 44.1 kHz 2 ch</c>.</summary>
+    /// <returns>The description.</returns>
     public override string ToString()
     {
         if (Container == AacContainer.Unknown) return "unknown";

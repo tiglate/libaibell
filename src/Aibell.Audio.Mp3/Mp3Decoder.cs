@@ -50,13 +50,18 @@ public sealed class Mp3Decoder : IAudioDecoder
         outputFrom = startSkip;
     }
 
+    /// <inheritdoc />
     public int SampleRate => reference.SampleRate;
 
+    /// <inheritdoc />
     public int Channels => channels;
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
     /// <summary>True when the bytes look like the start of an MP3 stream (an ID3v2 tag, or two valid frame headers in a row).</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head)
     {
         if (AudioSniffer.Id3v2Length(head) > 0) return true;
@@ -116,6 +121,24 @@ public sealed class Mp3Decoder : IAudioDecoder
         return false;
     }
 
+    /// <summary>
+    /// Skips an ID3v2 tag, finds the first frame and reads the Xing/Info/LAME tag when there is one. On a seekable stream the frames are indexed
+    /// so that <see cref="TotalFrames"/> is exact and seeks land on the right sample; on a forward-only stream the decoder plays from the start.
+    /// </summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not MPEG audio or its headers are damaged.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using Mp3Decoder decoder = Mp3Decoder.Open(File.OpenRead(path));
+    /// float[] buffer = new float[4096 * decoder.Channels];
+    /// while (decoder.Read(buffer, 4096) is int frames and &gt; 0)
+    /// {
+    ///     // Use buffer[..(frames * decoder.Channels)].
+    /// }
+    /// </code>
+    /// </example>
     public static Mp3Decoder Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -157,6 +180,7 @@ public sealed class Mp3Decoder : IAudioDecoder
         return new Mp3Decoder(stream, source, first, offsets, offsets?.Length ?? 0, startSkip, endSample, total);
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -172,6 +196,7 @@ public sealed class Mp3Decoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -201,6 +226,7 @@ public sealed class Mp3Decoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose()
     {
         if (disposed) return;

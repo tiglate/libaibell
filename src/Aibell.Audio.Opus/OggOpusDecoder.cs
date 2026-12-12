@@ -50,13 +50,18 @@ public sealed class OggOpusDecoder : IAudioDecoder
         skipRemaining = head.PreSkip;
     }
 
+    /// <inheritdoc />
     public int SampleRate => OpusDecoder.SampleRate;
 
+    /// <inheritdoc />
     public int Channels => head.Channels;
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
     /// <summary>True when the bytes start an Ogg stream carrying Opus.</summary>
+    /// <param name="bytes">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < 35 || !bytes[..4].SequenceEqual("OggS"u8)) return false;
@@ -64,6 +69,22 @@ public sealed class OggOpusDecoder : IAudioDecoder
         return bytes.Length >= 27 + segments + 8 && OpusHead.IsHead(bytes[(27 + segments)..]);
     }
 
+    /// <summary>Reads the identification and comment headers. On a seekable stream the length is read from the last page.</summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not Ogg Opus or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream uses a feature the decoder does not implement.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using OggOpusDecoder decoder = OggOpusDecoder.Open(File.OpenRead(path));
+    /// float[] buffer = new float[4096 * decoder.Channels];
+    /// while (decoder.Read(buffer, 4096) is int frames and &gt; 0)
+    /// {
+    ///     // Use buffer[..(frames * decoder.Channels)].
+    /// }
+    /// </code>
+    /// </example>
     public static OggOpusDecoder Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -84,6 +105,7 @@ public sealed class OggOpusDecoder : IAudioDecoder
         return new OggOpusDecoder(stream, packets, head, audioStart, total);
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -105,6 +127,7 @@ public sealed class OggOpusDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -134,6 +157,7 @@ public sealed class OggOpusDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose()
     {
         if (disposed) return;

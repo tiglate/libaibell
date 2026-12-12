@@ -1,0 +1,61 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/docfx/main/schemas/docfx.schema.json",
+  "metadata": [
+    {
+      "src": [
+        {
+          "src": "../src",
+          "files": ["**/*.csproj"]
+        }
+      ],
+      "dest": "api",
+      "outputFormat": "mref",
+      "includePrivateMembers": false,
+      "disableGitFeatures": false,
+      "namespaceLayout": "flattened",
+      "memberLayout": "samePage",
+      "enumSortOrder": "declaringOrder",
+      "properties": {
+        "TargetFramework": "net10.0"
+      }
+    }
+  ],
+  "build": {
+    "content": [
+      { "files": ["api/**.yml", "api/index.md"] },
+      { "files": ["articles/**.md", "articles/**/toc.yml"] },
+      { "files": ["wiki/**.md", "wiki/toc.yml"], "exclude": ["wiki/_*.md"] },
+      { "files": ["toc.yml", "index.md"] }
+    ],
+    "resource": [
+      { "files": ["images/**"] }
+    ],
+    "overwrite": [
+      { "files": ["namespaces/**.md"] }
+    ],
+    "output": "_site",
+    "template": ["default", "modern", "template"],
+    "globalMetadata": {
+      "_appName": "libaibell",
+      "_appTitle": "libaibell",
+      "_appFooter": "libaibell · MIT licensed · Pure C# audio decoders for .NET",
+      "_appLogoPath": "images/logo.svg",
+      "_appFaviconPath": "images/logo.svg",
+      "_enableSearch": true,
+      "_disableContribution": false,
+      "_gitContribute": {
+        "repo": "https://github.com/tiglate/libaibell",
+        "branch": "main"
+      },
+      "pdf": false
+    },
+    "markdownEngineProperties": {
+      "alerts": {
+        "TIP": "alert alert-success"
+      }
+    },
+    "sitemap": {
+      "baseUrl": "https://tiglate.github.io/libaibell"
+    }
+  }
+}

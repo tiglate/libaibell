@@ -1,10 +1,16 @@
 namespace Aibell.Audio;
 
 /// <summary>A codec that turns the packets of one track into interleaved float PCM, packet by packet.</summary>
+/// <remarks>
+/// Implement this to add a codec to the containers built on <see cref="PacketTrackDecoder"/> (MP4, Matroska): the container finds the packets,
+/// the codec decodes them.
+/// </remarks>
 public interface IPacketCodec
 {
+    /// <summary>The sample rate of the decoded audio in hertz.</summary>
     int SampleRate { get; }
 
+    /// <summary>The number of interleaved channels the codec produces.</summary>
     int Channels { get; }
 
     /// <summary>The most frames one packet can produce.</summary>
@@ -20,6 +26,9 @@ public interface IPacketCodec
     void Reset();
 
     /// <summary>Decodes a packet into <paramref name="output"/> (interleaved). Returns the frames produced, or a negative number for a damaged packet.</summary>
+    /// <param name="packet">The packet's bytes.</param>
+    /// <param name="output">Room for <see cref="MaxPacketFrames"/> × <see cref="Channels"/> floats.</param>
+    /// <returns>The frames written to <paramref name="output"/>; a negative number when the packet is damaged.</returns>
     int Decode(ReadOnlySpan<byte> packet, Span<float> output);
 }
 
@@ -30,9 +39,12 @@ public interface IResumablePacketCodec : IPacketCodec
     /// After <see cref="IPacketCodec.Reset"/>, for a seek whose target is in packet <paramref name="target"/>: the packet to decode from, the
     /// codec's state set up for it, or -1 to back off by the pre-roll instead.
     /// </summary>
+    /// <param name="target">The index of the packet holding the seek target.</param>
+    /// <returns>The index of the packet to decode from, at most <paramref name="target"/>; or -1.</returns>
     int ResumeAt(int target);
 
     /// <summary>Called before packet <paramref name="index"/> decodes.</summary>
+    /// <param name="index">The index of the packet about to decode.</param>
     void BeforePacket(int index);
 }
 
@@ -44,6 +56,15 @@ public interface IResumablePacketCodec : IPacketCodec
 /// <see cref="IResumablePacketCodec"/>, decodes on from the earlier packet where the codec restores a saved state. A damaged packet becomes silence
 /// of its length. Decoding allocates nothing once the decoder is made.
 /// </summary>
+/// <example>
+/// Playing a codec of your own from a packet table you have built:
+/// <code language="csharp">
+/// long[] offsets = [44, 1068, 2092];
+/// int[] sizes = [1024, 1024, 980];
+/// long[] starts = [0, 1152, 2304, 3456]; // one more entry than packets
+/// using PacketTrackDecoder decoder = new(stream, myCodec, offsets, sizes, starts, presentStart: 0, presentLength: 3456);
+/// </code>
+/// </example>
 public sealed class PacketTrackDecoder : IAudioDecoder
 {
     private readonly Stream stream;
@@ -70,6 +91,9 @@ public sealed class PacketTrackDecoder : IAudioDecoder
     /// <param name="presentStart">The first media frame presented.</param>
     /// <param name="presentLength">The number of frames presented (cut to the media).</param>
     /// <param name="prefix">Bytes the container stripped from the start of every packet (Matroska header stripping), or null.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> or <paramref name="codec"/> is null.</exception>
+    /// <exception cref="NotSupportedException"><paramref name="stream"/> cannot seek.</exception>
+    /// <exception cref="ArgumentException">The lengths of the packet tables do not match.</exception>
     public PacketTrackDecoder(Stream stream, IPacketCodec codec, long[] offsets, int[] sizes, long[] starts, long presentStart, long presentLength, byte[]? prefix = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -92,12 +116,16 @@ public sealed class PacketTrackDecoder : IAudioDecoder
         Seek(0);
     }
 
+    /// <inheritdoc />
     public int SampleRate => codec.SampleRate;
 
+    /// <inheritdoc />
     public int Channels => codec.Channels;
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -115,6 +143,7 @@ public sealed class PacketTrackDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -137,6 +166,7 @@ public sealed class PacketTrackDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Disposes the codec (when it is <see cref="IDisposable"/>) and the stream.</summary>
     public void Dispose()
     {
         if (disposed) return;

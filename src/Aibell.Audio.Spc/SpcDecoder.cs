@@ -5,8 +5,16 @@ namespace Aibell.Audio.Spc;
 /// emulation never ends by itself, so the length comes from the file's tag: the play time followed by the fade-out (a default is used
 /// when the tag has none). Seeking forward keeps running the emulator; seeking back restarts it from the saved state.
 /// </summary>
+/// <example>
+/// <code language="csharp">
+/// SpcFile spc = SpcFile.Open(File.OpenRead("castle.spc"));
+/// Console.WriteLine($"{spc.Tags.Game}: {spc.Tags.Title}");
+/// using SpcDecoder decoder = SpcDecoder.Open(spc, TimeSpan.FromMinutes(2)); // or null for the tag's length
+/// </code>
+/// </example>
 public sealed class SpcDecoder : IAudioDecoder
 {
+    /// <summary>The S-DSP's output rate, 32,000 Hz; the decoder does not resample.</summary>
     public const int NativeSampleRate = SpcDsp.SampleRate;
 
     private const float Scale = 1f / 32768f;
@@ -28,26 +36,42 @@ public sealed class SpcDecoder : IAudioDecoder
         machine.Load(file);
     }
 
+    /// <summary>The file being played.</summary>
     public SpcFile File => file;
 
+    /// <inheritdoc />
     public int SampleRate => NativeSampleRate;
 
+    /// <inheritdoc />
     public int Channels => 2;
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
     /// <summary>True when the bytes start an SPC file.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => SpcFile.Sniff(head);
 
     /// <summary>Reads the whole file. Throws <see cref="InvalidDataException"/> for anything that is not an SPC file.</summary>
+    /// <param name="stream">The SPC file. It is read to the end and not disposed: the caller keeps it.</param>
+    /// <returns>A decoder that plays the tag's length (or the defaults) with its fade-out.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The data is not an SPC file.</exception>
     public static SpcDecoder Open(Stream stream) => new(SpcFile.Open(stream), null);
 
+    /// <summary>Plays a parsed SPC file, for the tag's length or for one of the caller's.</summary>
+    /// <param name="file">The file to play.</param>
+    /// <param name="length">The play length without a fade-out, or null for the tag's play and fade lengths (<see cref="SpcFile.ResolveLengths"/>).</param>
+    /// <returns>A decoder positioned at the start.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="file"/> is null.</exception>
     public static SpcDecoder Open(SpcFile file, TimeSpan? length = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         return new SpcDecoder(file, length);
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -66,6 +90,7 @@ public sealed class SpcDecoder : IAudioDecoder
         return wanted;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -83,5 +108,6 @@ public sealed class SpcDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Marks the decoder disposed; it holds no stream (the file was read when it was made).</summary>
     public void Dispose() => disposed = true;
 }

@@ -17,4 +17,8 @@
     <Copyright>Copyright (c) 2026 Tiglate Pileser III.</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
+  <!-- The libraries ship XML documentation; a public member without it is a warning (an error in CI). -->
+  <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/src/'))">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
 </Project>

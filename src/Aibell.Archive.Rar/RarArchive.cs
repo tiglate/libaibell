@@ -15,10 +15,13 @@ public sealed class RarEntry
     /// <summary>Unpacked size in bytes.</summary>
     public long Size { get; internal set; }
 
+    /// <summary>Size of the compressed data in bytes (of all its parts, for a file split over volumes).</summary>
     public long PackedSize { get; internal set; }
 
+    /// <summary>True for a directory entry, which has no data to extract.</summary>
     public bool IsDirectory { get; internal set; }
 
+    /// <summary>The modification time stored in the archive (RAR 4.x DOS times are local time); null when it stores none.</summary>
     public DateTime? Modified { get; internal set; }
 
     /// <summary>The CRC-32 of the unpacked data, when the archive stores one.</summary>
@@ -57,8 +60,19 @@ public sealed class RarEntry
 /// thread-safe (it keeps the decoder state of the solid chain). Encrypted entries and headers and the old RAR 1.x/2.x compression are refused with
 /// <see cref="NotSupportedException"/>: no approved source describes RAR encryption. Damaged data raises <see cref="InvalidDataException"/>.
 /// </summary>
+/// <example>
+/// <code language="csharp">
+/// using FileStream file = File.OpenRead("set.part1.rar");
+/// RarArchive archive = RarArchive.Open(file);
+/// foreach (RarEntry entry in archive.Entries)
+/// {
+///     if (!entry.IsDirectory) File.WriteAllBytes(Path.GetFileName(entry.Name), archive.Extract(entry));
+/// }
+/// </code>
+/// </example>
 public sealed class RarArchive
 {
+    /// <summary>The largest archive read (into memory), all volumes together; a larger one is an <see cref="InvalidDataException"/>.</summary>
     public const long MaxArchiveBytes = 1L << 30;
 
     /// <summary>The largest file unpacked (into memory).</summary>
@@ -82,15 +96,22 @@ public sealed class RarArchive
 
     private RarArchive(byte[] data) => this.data = data;
 
+    /// <summary>The files and directories of the archive, in archive order.</summary>
     public IReadOnlyList<RarEntry> Entries => entries;
 
     /// <summary>True when the stream starts a RAR archive (after an optional self-extractor stub).</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => head.StartsWith(Signature4) || head.StartsWith(Signature5);
 
     /// <summary>
     /// Reads an archive. The later volumes of a set are opened next to a local file (a <see cref="FileStream"/>) by <see cref="VolumeName"/>;
     /// from another stream only the first volume is read.
     /// </summary>
+    /// <param name="stream">The first volume. It is read to its end and not disposed.</param>
+    /// <returns>The archive, with its entries listed.</returns>
+    /// <exception cref="InvalidDataException">The data is not a RAR archive, is damaged, or is larger than <see cref="MaxArchiveBytes"/>.</exception>
+    /// <exception cref="NotSupportedException">The headers are encrypted.</exception>
     public static RarArchive Open(Stream stream) =>
         Open(stream, stream is FileStream { Name: { } name } && Path.IsPathRooted(name) ? index => OpenVolumeFile(name, index) : null);
 
@@ -98,6 +119,12 @@ public sealed class RarArchive
     /// Reads an archive whose later volumes <paramref name="openVolume"/> opens by index (1 for the second volume), returning null for a volume
     /// that is not there: the files that go on in it are listed but cannot be extracted. The streams it returns are disposed here.
     /// </summary>
+    /// <param name="stream">The first volume. It is read to its end and not disposed.</param>
+    /// <param name="openVolume">Opens a later volume by index, or returns null when it is missing; null to read the first volume only.</param>
+    /// <returns>The archive, with its entries listed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The data is not a RAR archive, is damaged, or is larger than <see cref="MaxArchiveBytes"/>.</exception>
+    /// <exception cref="NotSupportedException">The headers are encrypted.</exception>
     public static RarArchive Open(Stream stream, Func<int, Stream?>? openVolume)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -111,6 +138,12 @@ public sealed class RarArchive
         return archive;
     }
 
+    /// <summary>Reads a single-volume archive that is already in memory; the array is used as it is, not copied.</summary>
+    /// <param name="bytes">The whole archive.</param>
+    /// <returns>The archive, with its entries listed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="bytes"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The data is not a RAR archive or is damaged.</exception>
+    /// <exception cref="NotSupportedException">The headers are encrypted.</exception>
     public static RarArchive Parse(byte[] bytes)
     {
         ArgumentNullException.ThrowIfNull(bytes);
@@ -560,6 +593,12 @@ public sealed class RarArchive
     // --- Extraction -----------------------------------------------------------------------------------------------------------
 
     /// <summary>Unpacks one entry. Files of a solid archive are decoded from the first file of their chain unless the previous file was just decoded.</summary>
+    /// <param name="entry">An entry of this archive's <see cref="Entries"/>.</param>
+    /// <returns>The unpacked bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
+    /// <exception cref="ArgumentException">The entry belongs to another archive.</exception>
+    /// <exception cref="NotSupportedException">The entry is encrypted, uses RAR 1.x/2.x compression, or is larger than <see cref="MaxEntryBytes"/>.</exception>
+    /// <exception cref="InvalidDataException">The data is damaged, its CRC does not match, or it goes on in a volume that is missing.</exception>
     public byte[] Extract(RarEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);

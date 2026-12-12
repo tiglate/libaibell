@@ -69,6 +69,11 @@ public sealed class Gsm610SeekPoints : IDisposable
     private long expected;
     private bool exact = true;
 
+    /// <summary>Seek points for the stream <paramref name="decoder"/> plays.</summary>
+    /// <param name="decoder">The decoder whose state is saved and restored; the caller keeps decoding on it.</param>
+    /// <param name="framesPerUnit">The GSM frames in each unit the container counts in (block or packet), at least 1.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="decoder"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="framesPerUnit"/> is less than 1.</exception>
     public Gsm610SeekPoints(Gsm610Decoder decoder, int framesPerUnit)
     {
         ArgumentNullException.ThrowIfNull(decoder);

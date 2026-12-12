@@ -68,17 +68,37 @@ public sealed class AiffDecoder : IAudioDecoder
         TotalFrames = blocks < 0 ? -1 : codec is null ? blocks : blocks * codec.FramesPerBlock;
     }
 
+    /// <inheritdoc />
     public int SampleRate { get; }
 
+    /// <inheritdoc />
     public int Channels { get; }
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
     /// <summary>True when the bytes start a FORM/AIFF or FORM/AIFC file.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) =>
         head.Length >= 12 && head[..4].SequenceEqual("FORM"u8) && (head.Slice(8, 4).SequenceEqual("AIFF"u8) || head.Slice(8, 4).SequenceEqual("AIFC"u8));
 
     /// <summary>Reads the header and leaves the stream at the first sample. Throws <see cref="InvalidDataException"/> or <see cref="NotSupportedException"/>.</summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not AIFF or AIFF-C or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream uses a compression type or feature the decoder does not implement.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using AiffDecoder decoder = AiffDecoder.Open(File.OpenRead(path));
+    /// float[] buffer = new float[4096 * decoder.Channels];
+    /// while (decoder.Read(buffer, 4096) is int frames and &gt; 0)
+    /// {
+    ///     // Use buffer[..(frames * decoder.Channels)].
+    /// }
+    /// </code>
+    /// </example>
     public static AiffDecoder Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -157,6 +177,7 @@ public sealed class AiffDecoder : IAudioDecoder
         }
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -174,6 +195,7 @@ public sealed class AiffDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         if (!canSeek || frame < 0) return false;
@@ -194,6 +216,7 @@ public sealed class AiffDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder, its block codec and the stream it reads.</summary>
     public void Dispose()
     {
         disposed = true;

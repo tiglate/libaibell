@@ -1,12 +1,23 @@
 namespace Aibell.Audio.Aac;
 
 /// <summary>A parsed ADTS fixed + variable header (ISO/IEC 14496-3 subclause 1.A.2.2).</summary>
+/// <param name="ObjectType">The audio object type: profile + 1 (1 Main, 2 LC, 3 SSR, 4 LTP).</param>
+/// <param name="SamplingIndex">The sampling_frequency_index (see <see cref="SamplingRates"/>).</param>
+/// <param name="ChannelConfiguration">The channel_configuration: 1 to 7 for the standard layouts, 0 when a program config element gives it.</param>
+/// <param name="FrameLength">The size of the whole frame in bytes, header included.</param>
+/// <param name="HeaderLength">The size of the header in bytes (7, or 9 and more with a CRC).</param>
+/// <param name="HasCrc">True when the frame is CRC-protected.</param>
+/// <param name="RawBlocks">The raw data blocks in the frame, 1 to 4.</param>
 public readonly record struct AdtsHeader(
     int ObjectType, int SamplingIndex, int ChannelConfiguration, int FrameLength, int HeaderLength, bool HasCrc, int RawBlocks)
 {
+    /// <summary>The size of a header without CRC, the least <see cref="TryParse"/> needs.</summary>
     public const int MinimumHeaderLength = 7;
+
+    /// <summary>The largest frame the 13-bit frame length field can describe.</summary>
     public const int MaximumFrameLength = 8191;
 
+    /// <summary>The sample rate of <see cref="SamplingIndex"/> in hertz.</summary>
     public int SampleRate => SamplingRates.FromIndex(SamplingIndex);
 
     /// <summary>Everything after the header; with several blocks, also the CRCs that follow each block.</summary>

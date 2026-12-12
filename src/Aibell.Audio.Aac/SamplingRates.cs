@@ -5,10 +5,18 @@ public static class SamplingRates
 {
     private static readonly int[] Rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
+    /// <summary>The number of indices with a rate (13: 0 to 12).</summary>
     public static int Count => Rates.Length;
 
+    /// <summary>The rate of a sampling frequency index.</summary>
+    /// <param name="index">The index, 0 to 12.</param>
+    /// <returns>The rate in hertz.</returns>
+    /// <exception cref="AacException">The index is reserved (13 or more) or negative.</exception>
     public static int FromIndex(int index) => (uint)index < (uint)Rates.Length ? Rates[index] : throw new AacException("The AAC sampling frequency index is reserved.");
 
+    /// <summary>The index of a sample rate of the table.</summary>
+    /// <param name="rate">The rate in hertz.</param>
+    /// <returns>The index, or -1 when the rate is not in the table.</returns>
     public static int ToIndex(int rate) => Array.IndexOf(Rates, rate);
 
     // Table 4.82 (ISO/IEC 14496-3, 4.5.1.1): the lower bound of the frequency range each table rate serves, from 96,000 Hz down to 8,000 Hz.

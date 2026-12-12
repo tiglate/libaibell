@@ -3,6 +3,10 @@ using System.Buffers.Binary;
 namespace Aibell.Audio;
 
 /// <summary>An entry of an MP4 edit list: segment_duration in movie ticks, media_time in media ticks (−1 for an empty edit), and the media rate.</summary>
+/// <param name="SegmentDuration">The edit's duration in movie ticks.</param>
+/// <param name="MediaTime">Where the edit starts in the media, in media ticks; -1 for an empty edit (silence).</param>
+/// <param name="RateInteger">The integer part of the media rate (1 for normal play).</param>
+/// <param name="RateFraction">The fractional part of the media rate.</param>
 public readonly record struct Mp4EditListEntry(long SegmentDuration, long MediaTime, int RateInteger, int RateFraction);
 
 /// <summary>
@@ -33,26 +37,39 @@ public sealed class Mp4AudioTrack
     /// <summary>The sample entry's content after its box header: the audio sample entry fields, then its child boxes.</summary>
     public byte[] Entry { get; }
 
+    /// <summary>The ticks per second of the track's media (mdhd), the unit of <see cref="Durations"/> and of the edits' media time.</summary>
     public uint MediaTimescale { get; }
 
+    /// <summary>The ticks per second of the movie (mvhd), the unit of the edits' segment duration.</summary>
     public uint MovieTimescale { get; }
 
+    /// <summary>The file offset of each sample.</summary>
     public long[] Offsets { get; }
 
+    /// <summary>The size of each sample in bytes.</summary>
     public int[] Sizes { get; }
 
     /// <summary>The duration of each sample in media ticks.</summary>
     public long[] Durations { get; }
 
+    /// <summary>The track's edit list (elst), empty when it has none.</summary>
     public Mp4EditListEntry[] Edits { get; }
 
     /// <summary>A four-character code as a big-endian number.</summary>
+    /// <param name="name">Four ASCII characters, such as <c>"mp4a"</c>.</param>
+    /// <returns>The code as <see cref="EntryType"/> holds it.</returns>
     public static uint Tag(string name) => BinaryPrimitives.ReadUInt32BigEndian(System.Text.Encoding.ASCII.GetBytes(name));
 
     /// <summary>
     /// Reads the first sound track whose first sample entry has a type <paramref name="accept"/> takes. Throws <see cref="NotSupportedException"/>
     /// when there is none (or it holds no samples) and <see cref="InvalidDataException"/> for a damaged file.
     /// </summary>
+    /// <param name="stream">The MP4 file, seekable. It is not disposed.</param>
+    /// <param name="accept">Tells whether a sample entry type (see <see cref="Tag"/>) is one the caller decodes.</param>
+    /// <returns>The track's sample table.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> or <paramref name="accept"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file has no accepted track with samples.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
     public static Mp4AudioTrack Read(Stream stream, Func<uint, bool> accept)
     {
         ArgumentNullException.ThrowIfNull(stream);

@@ -49,19 +49,39 @@ public sealed class AlacDecoder : IAudioDecoder
         }
     }
 
+    /// <inheritdoc />
     public int SampleRate => decoder.Config.SampleRate;
 
+    /// <inheritdoc />
     public int Channels => decoder.Config.Channels;
 
+    /// <inheritdoc />
     public long TotalFrames => segments is null ? track.TotalFrames : segmentStarts[^1];
 
     /// <summary>Bits per sample of the encoded audio (16, 20, 24 or 32).</summary>
     public int BitDepth => decoder.Config.BitDepth;
 
     /// <summary>True when the first bytes look like an MP4 file (an 'ftyp' box); whether it holds ALAC is only known after <see cref="Open"/>.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => head.Length >= 12 && head.Slice(4, 4).SequenceEqual("ftyp"u8);
 
     /// <summary>Reads the movie box of the file from <paramref name="stream"/> (seekable, positioned at its start). Throws <see cref="InvalidDataException"/> or <see cref="NotSupportedException"/> (also for MP4 files without ALAC).</summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not an MP4 file or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file uses a feature the decoder does not implement (including an MP4 file without an ALAC track).</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using AlacDecoder decoder = AlacDecoder.Open(File.OpenRead(path));
+    /// float[] buffer = new float[4096 * decoder.Channels];
+    /// while (decoder.Read(buffer, 4096) is int frames and &gt; 0)
+    /// {
+    ///     // Use buffer[..(frames * decoder.Channels)].
+    /// }
+    /// </code>
+    /// </example>
     public static AlacDecoder Open(Stream stream)
     {
         if (!stream.CanSeek) throw new NotSupportedException("ALAC decoding needs a seekable stream.");
@@ -69,6 +89,7 @@ public sealed class AlacDecoder : IAudioDecoder
         return new AlacDecoder(stream, track);
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         if (segments is null) return ReadMedia(destination, frames);
@@ -96,6 +117,7 @@ public sealed class AlacDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         if (segments is null) return SeekMedia(frame);
@@ -149,6 +171,7 @@ public sealed class AlacDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose() => stream.Dispose();
 
     private bool LoadNextPacket()

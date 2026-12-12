@@ -72,6 +72,8 @@ internal sealed class MatroskaTrack
     public long DurationNanoseconds { get; private set; } = -1;
 
     /// <summary>True when the bytes start an EBML document (Matroska and WebM files do).</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => head.Length >= 4 && head[0] == 0x1A && head[1] == 0x45 && head[2] == 0xDF && head[3] == 0xA3;
 
     /// <summary>Reads the file. Throws <see cref="NotSupportedException"/> for a file without an audio track this reader handles.</summary>

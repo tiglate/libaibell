@@ -76,6 +76,8 @@ internal sealed class AsfReader
     public bool Discontinuity { get; set; }
 
     /// <summary>True when the bytes start an ASF Header Object.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => head.Length >= 16 && new Guid(head[..16]) == HeaderObject;
 
     /// <summary>Parses the header and chooses the first WMA Standard audio stream. Throws <see cref="InvalidDataException"/> or <see cref="NotSupportedException"/>.</summary>

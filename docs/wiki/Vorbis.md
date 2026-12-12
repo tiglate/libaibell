@@ -1,0 +1,66 @@
+# Vorbis
+
+![Lossy](https://img.shields.io/badge/type-lossy-2563eb)
+![Library](https://img.shields.io/badge/library-Aibell.Audio.Vorbis-7c3aed)
+![Spec](https://img.shields.io/badge/spec-Vorbis%20I-0891b2)
+
+Ogg Vorbis I, written from the Vorbis I specification and RFC 3533.
+
+## At a glance
+
+| | |
+| --- | --- |
+| **Class** | `Aibell.Audio.Vorbis.VorbisDecoder` |
+| **Entry point** | `VorbisDecoder.Open(Stream)` |
+| **Detection** | `AudioContainer.OggVorbis` |
+| **Channels** | as many as the stream declares, output in WAVE order |
+| **Seeking** | page bisection by granule position, exact |
+| **Forward-only streams** | yes |
+| **Gapless** | granule positions trim the start and end |
+
+## Features
+
+- Header parsing (identification, comment, setup) and codebooks with lookup types 1 and 2.
+- **Floor 1** and **floor 0** — the LSP envelope of encoders before libVorbis 1.0.
+- Residue types 0, 1 and 2, channel coupling.
+- Inverse MDCT with window overlap-add for both block sizes.
+- Chained streams of the same format play on.
+- No allocation once a block of each size has played.
+
+## Quick start
+
+```csharp
+using Aibell.Audio.Vorbis;
+
+using VorbisDecoder vorbis = VorbisDecoder.Open(File.OpenRead("game.ogg"));
+float[] buffer = new float[4096 * vorbis.Channels];
+while (vorbis.Read(buffer, 4096) is int frames and > 0)
+{
+    // buffer[..(frames * vorbis.Channels)]
+}
+```
+
+## Decoding an audio packet
+
+```mermaid
+flowchart LR
+    P[Packet] --> M[Mode → block size,<br/>mapping]
+    M --> FL[Floor per channel<br/>type 0 or 1]
+    M --> RS[Residue vectors<br/>type 0 / 1 / 2]
+    RS --> CP[Inverse coupling]
+    FL --> MUL[floor × residue]
+    CP --> MUL
+    MUL --> IM[IMDCT + window]
+    IM --> OA[Overlap-add with<br/>previous block]
+    OA --> O[WAVE order float]
+```
+
+## Limitations
+
+- Comment headers (`TITLE`, `ARTIST`, `REPLAYGAIN_*`, `METADATA_BLOCK_PICTURE`…) are skipped, not exposed.
+- Chained streams must keep the same channel count and sample rate.
+- Vorbis in Matroska is supported through [Matroska](Matroska.md); Vorbis in MP4 is not.
+
+## See also
+
+[Ogg](Ogg.md) · [Opus](Opus.md) · [MIDI](MIDI.md) (SoundFont 3 samples are Vorbis) · [Home](Home.md)

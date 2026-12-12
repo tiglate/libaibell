@@ -17,6 +17,12 @@ public enum SbrOutputMode
 /// The PCM format a decoder commits to: rates, block length, channel count and the seek preroll hint. <see cref="Mode"/> is the single source of
 /// truth for the synthesis bank, the delay and the preroll (docs/he-aac-sbr-plan.md §4.2).
 /// </summary>
+/// <param name="CoreRate">The sample rate of the AAC core in hertz.</param>
+/// <param name="OutputRate">The sample rate of the decoded output: the core rate, or twice it with dual-rate SBR.</param>
+/// <param name="OutputFrameLength">Output samples per channel of each block: 1024, or 2048 with dual-rate SBR.</param>
+/// <param name="OutputChannels">The channels of the output (a mono SBR core gives two).</param>
+/// <param name="PrerollSamples">Output samples to decode and drop before a seek target for the output to settle.</param>
+/// <param name="Mode">How SBR shapes the output.</param>
 public readonly record struct AacOutputFormat(int CoreRate, int OutputRate, int OutputFrameLength, int OutputChannels, int PrerollSamples, SbrOutputMode Mode)
 {
     /// <summary>True when SBR shapes the output.</summary>

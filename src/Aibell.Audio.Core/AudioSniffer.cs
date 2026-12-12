@@ -1,14 +1,78 @@
 namespace Aibell.Audio;
 
-public enum AudioContainer { Unknown, Wav, Aiff, Flac, OggVorbis, OggOpus, OggFlac, OggOther, Mp4, Midi, Spc, Asf, Dsf, Dff, Matroska, Tta }
+/// <summary>The file formats <see cref="AudioSniffer.Detect"/> tells apart, each read by one of the decoder libraries.</summary>
+public enum AudioContainer
+{
+    /// <summary>None of the formats below (raw MP3, ADTS AAC and raw GSM have no fixed signature: try their decoders).</summary>
+    Unknown,
+
+    /// <summary>RIFF/WAVE or RF64 (<c>Aibell.Audio.Wav</c>).</summary>
+    Wav,
+
+    /// <summary>AIFF or AIFF-C (<c>Aibell.Audio.Aiff</c>).</summary>
+    Aiff,
+
+    /// <summary>Native FLAC, starting with <c>fLaC</c> (<c>Aibell.Audio.Flac</c>).</summary>
+    Flac,
+
+    /// <summary>Ogg whose first stream is Vorbis (<c>Aibell.Audio.Vorbis</c>).</summary>
+    OggVorbis,
+
+    /// <summary>Ogg whose first stream is Opus (<c>Aibell.Audio.Opus</c>).</summary>
+    OggOpus,
+
+    /// <summary>Ogg whose first stream is FLAC (<c>Aibell.Audio.Flac</c>).</summary>
+    OggFlac,
+
+    /// <summary>Ogg holding another codec, or a first page too short to tell.</summary>
+    OggOther,
+
+    /// <summary>ISO base media (MP4, M4A, M4B, MOV, 3GP): AAC, ALAC, Opus or GSM inside (<c>Aibell.Audio.Aac</c>, <c>Aibell.Audio.Alac</c>, <c>Aibell.Audio.Opus</c>).</summary>
+    Mp4,
+
+    /// <summary>Standard MIDI file, plain or in a RIFF RMID wrapper (<c>Aibell.Audio.Midi</c>).</summary>
+    Midi,
+
+    /// <summary>SNES SPC700 sound file (<c>Aibell.Audio.Spc</c>).</summary>
+    Spc,
+
+    /// <summary>Advanced Systems Format: WMA (<c>Aibell.Audio.Wma</c>).</summary>
+    Asf,
+
+    /// <summary>Sony DSD Stream File (<c>Aibell.Audio.Dsd</c>).</summary>
+    Dsf,
+
+    /// <summary>Philips DSDIFF, plain or DST-compressed (<c>Aibell.Audio.Dsd</c>).</summary>
+    Dff,
+
+    /// <summary>Matroska or WebM (<c>Aibell.Audio.Matroska</c>).</summary>
+    Matroska,
+
+    /// <summary>TTA (True Audio) version 1 (<c>Aibell.Audio.Tta</c>).</summary>
+    Tta,
+}
 
 /// <summary>Recognizes the managed decoders' formats from their first bytes.</summary>
+/// <remarks>
+/// Read <see cref="HeadLength"/> bytes, skip an ID3v2 tag if <see cref="Id3v2Length"/> finds one, and pass the bytes after it to
+/// <see cref="Detect"/>. Formats without a signature (MP3, ADTS AAC, raw GSM) come back as <see cref="AudioContainer.Unknown"/>.
+/// </remarks>
+/// <example>
+/// <code language="csharp">
+/// using FileStream file = File.OpenRead(path);
+/// byte[] head = new byte[AudioSniffer.HeadLength];
+/// int read = file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+/// AudioContainer container = AudioSniffer.Detect(head.AsSpan(0, read));
+/// </code>
+/// </example>
 public static class AudioSniffer
 {
     /// <summary>Bytes needed to tell the formats apart.</summary>
     public const int HeadLength = 64;
 
     /// <summary>The size of an ID3v2 tag at the start of <paramref name="head"/> (header and footer included), or 0 when there is none.</summary>
+    /// <param name="head">The first bytes of the file, at least 10 for a tag to be found.</param>
+    /// <returns>The number of bytes to skip to reach the audio after the tag.</returns>
     public static int Id3v2Length(ReadOnlySpan<byte> head)
     {
         if (head.Length < 10 || !head[..3].SequenceEqual("ID3"u8) || head[3] == 0xFF || head[4] == 0xFF) return 0;
@@ -23,6 +87,9 @@ public static class AudioSniffer
     // The ASF Header Object GUID 75B22630-668E-11CF-A6D9-00AA0062CE6C as it is serialized.
     private static ReadOnlySpan<byte> AsfHeaderGuid => [0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C];
 
+    /// <summary>Tells which format a file is from its first bytes.</summary>
+    /// <param name="head">The first bytes of the file (after any ID3v2 tag); <see cref="HeadLength"/> bytes are enough for every format.</param>
+    /// <returns>The format, or <see cref="AudioContainer.Unknown"/> when no signature matches.</returns>
     public static AudioContainer Detect(ReadOnlySpan<byte> head)
     {
         if (head.Length >= 4 && head[..4].SequenceEqual("MThd"u8)) return AudioContainer.Midi;

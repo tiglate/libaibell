@@ -2,24 +2,44 @@ using System.Buffers.Binary;
 
 namespace Aibell.Audio.Ogg;
 
+/// <summary>The header type flags of an Ogg page (RFC 3533 section 6).</summary>
 [Flags]
 public enum OggPageKind : byte
 {
+    /// <summary>A fresh packet starts the page; it neither begins nor ends the stream.</summary>
     None = 0,
+
+    /// <summary>The page starts with the rest of a packet from the page before.</summary>
     Continued = 1,
+
+    /// <summary>The first page of a logical stream.</summary>
     BeginOfStream = 2,
+
+    /// <summary>The last page of a logical stream.</summary>
     EndOfStream = 4
 }
 
 /// <summary>The fixed fields of one Ogg page (RFC 3533 section 6).</summary>
+/// <param name="Flags">The header type flags.</param>
+/// <param name="Granule">The granule position (codec-defined, usually the sample count at the end of the page), or -1 when no packet ends on the page.</param>
+/// <param name="Serial">The serial number of the logical stream the page belongs to.</param>
+/// <param name="Sequence">The page sequence number within its logical stream.</param>
+/// <param name="SegmentCount">The number of entries in the lacing table.</param>
+/// <param name="BodyLength">The size of the page body in bytes.</param>
+/// <param name="Offset">The stream offset where the page starts.</param>
+/// <param name="HeaderLength">The size of the header with its lacing table.</param>
 public readonly record struct OggPageHeader(OggPageKind Flags, long Granule, uint Serial, uint Sequence, int SegmentCount, int BodyLength, long Offset, int HeaderLength)
 {
+    /// <summary>The size of the whole page: header, lacing table and body.</summary>
     public int PageLength => HeaderLength + BodyLength;
 
+    /// <summary>True when the page continues a packet from the page before.</summary>
     public bool IsContinued => (Flags & OggPageKind.Continued) != 0;
 
+    /// <summary>True for the first page of a logical stream.</summary>
     public bool IsFirst => (Flags & OggPageKind.BeginOfStream) != 0;
 
+    /// <summary>True for the last page of a logical stream.</summary>
     public bool IsLast => (Flags & OggPageKind.EndOfStream) != 0;
 }
 
@@ -29,6 +49,7 @@ public readonly record struct OggPageHeader(OggPageKind Flags, long Granule, uin
 /// </summary>
 public sealed class OggPageReader
 {
+    /// <summary>The largest page the format allows: a 27-byte header, 255 lacing values and 255 segments of 255 bytes.</summary>
     public const int MaximumPageLength = 27 + 255 + 255 * 255;
     private const int BufferLength = 4 * MaximumPageLength;
 
@@ -41,6 +62,9 @@ public sealed class OggPageReader
     private readonly long length;
     private OggPageHeader current;
 
+    /// <summary>Creates a reader starting at the stream's current position.</summary>
+    /// <param name="stream">The Ogg data; it is not disposed by the reader.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     public OggPageReader(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -50,13 +74,16 @@ public sealed class OggPageReader
         bufferOrigin = length >= 0 ? stream.Position : 0;
     }
 
+    /// <summary>True when the stream can seek and has a known length; a stream that claims to seek without one is read forward only.</summary>
     public bool CanSeek => length >= 0;
 
+    /// <summary>The length of the stream, or -1 when it is read forward only.</summary>
     public long Length => length;
 
     /// <summary>The stream offset of the first byte not yet consumed.</summary>
     public long Position => bufferOrigin + start;
 
+    /// <summary>The header of the page last read.</summary>
     public OggPageHeader Header => current;
 
     /// <summary>The segment (lacing) table of the page last read.</summary>

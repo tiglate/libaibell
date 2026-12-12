@@ -6,8 +6,16 @@ namespace Aibell.Audio.Midi;
 /// Seeking restores the controller state (program, volume, pan, bend, ...) at the target; notes already sounding at that point are not
 /// restarted.
 /// </summary>
+/// <example>
+/// <code language="csharp">
+/// SoundFont bank = SoundFont.Load("GeneralUser.sf2"); // optional: omit it for the built-in synthesizer
+/// using FileStream file = File.OpenRead("song.mid");
+/// using MidiDecoder decoder = MidiDecoder.Open(file, sampleRate: 48000, soundFont: bank);
+/// </code>
+/// </example>
 public sealed class MidiDecoder : IAudioDecoder
 {
+    /// <summary>The sample rate <see cref="Open"/> renders at when none is given, 44,100 Hz.</summary>
     public const int DefaultSampleRate = 44100;
 
     private const double TailSeconds = 3.0;
@@ -27,18 +35,30 @@ public sealed class MidiDecoder : IAudioDecoder
         TotalFrames = sequence.Events.Length == 0 ? 0 : sequence.EndFrame + (long)(TailSeconds * sampleRate);
     }
 
+    /// <summary>The parsed MIDI file.</summary>
     public MidiFile File { get; }
 
+    /// <inheritdoc />
     public int SampleRate { get; }
 
+    /// <inheritdoc />
     public int Channels => 2;
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
     /// <summary>True when the bytes start a Standard MIDI File or an RMID file.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => MidiFile.Sniff(head);
 
     /// <summary>Reads the whole file. Throws <see cref="InvalidDataException"/> for anything that is not a MIDI file.</summary>
+    /// <param name="stream">The MIDI file. It is read to the end and not disposed: the caller keeps it.</param>
+    /// <param name="sampleRate">The output sample rate, 8,000 to 192,000 Hz.</param>
+    /// <param name="soundFont">A SoundFont bank to play the instruments with, or null for the built-in wave-table synthesizer.</param>
+    /// <returns>A stereo decoder positioned at the start of the song.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="sampleRate"/> is outside 8,000 to 192,000.</exception>
     public static MidiDecoder Open(Stream stream, int sampleRate = DefaultSampleRate, SoundFont? soundFont = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -55,6 +75,7 @@ public sealed class MidiDecoder : IAudioDecoder
         return new MidiDecoder(MidiFile.Parse(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)), sampleRate, soundFont);
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -75,6 +96,7 @@ public sealed class MidiDecoder : IAudioDecoder
         return wanted;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -87,5 +109,6 @@ public sealed class MidiDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Marks the decoder disposed; it holds no stream (the file was read when it was made).</summary>
     public void Dispose() => disposed = true;
 }
