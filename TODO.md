@@ -10,6 +10,8 @@ here. Items are grouped by library and tagged by kind:
 | 🧰 **API** | something you can only do through internals or a workaround |
 | 🖥️ **platform** | an operating system that is not covered |
 
+[Ranking by effort and usefulness](#ranking-by-effort-and-usefulness), at the end, orders the items by how much work they take.
+
 ## Cross-cutting
 
 - [ ] 🏷️ **A common metadata API.** Only Matroska (`MatroskaTags`, `MatroskaPictures`) and SPC (`SpcTags`) expose tags today. Add a shared
@@ -129,6 +131,77 @@ here. Items are grouped by library and tagged by kind:
 - [ ] 🎵 RAR 3.x custom filter programs (RarVM bytecode other than the standard filters) are refused.
 - [ ] 🧰 Entries of unknown size and entries over 512 MiB (`MaxEntryBytes`) are refused; archives are limited to 1 GiB (`MaxArchiveBytes`)
       and extracted in memory, with no streaming extraction.
+
+## Ranking by effort and usefulness
+
+The items above, ordered from least to most effort; items of the same effort are ordered by usefulness. The estimates are rough and were
+made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and the MP4 `ilst` tags shared by ALAC, AAC and Opus.
+
+- **Effort:** XS = under a day · S = 1–3 days · M = about 1–2 weeks · L = several weeks · XL = a month or more
+- **Usefulness:** ★ (niche) to ★★★★★ (most users will notice)
+- **☞ #n:** cheap only once item #n exists. No shared tag parser exists yet (Core only has `Id3v2Length`), so most tag items wait on
+  #21 and #22.
+
+| # | Feature | Library | Effort | Usefulness | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Optional check of the STREAMINFO MD5 | FLAC | XS | ★★ | .NET's incremental MD5 over the decoded samples |
+| 2 | Apply xid6 muted-voice and mixing-level fields | SPC | XS | ★ | |
+| 3 | MP4 edit lists whose media rate is not 1 | ALAC | XS | ★ | Almost never seen in audio files |
+| 4 | Built-in dispatcher `AudioDecoders.Open(Stream)` | Cross-cutting | S | ★★★★★ | Needs a new umbrella assembly, because Core can't reference the decoders |
+| 5 | `IAudioDecoder` for raw ADTS `.aac` files | AAC | S | ★★★★★ | The frame reader exists; add seeking by scanning plus a length estimate |
+| 6 | Vorbis comment and `PICTURE` reader (FLAC, then Vorbis and Opus) | FLAC / Vorbis / Opus | S | ★★★★★ | One parser covers three formats; each extra format is about XS. Best done after #21 |
+| 7 | MP4 `ilst` tags and cover art | ALAC / AAC / Opus | S–M | ★★★★ | The MP4 box reader already exists |
+| 8 | ReplayGain / R128 values | Cross-cutting | S ☞ #6, #7, #22 | ★★★★ | Opus output gain is already in the header |
+| 9 | Make the raw `OpusDecoder` public | Opus | S | ★★★ | Mainly API hardening, docs and tests |
+| 10 | Track selection | Matroska | S | ★★★ | |
+| 11 | Header-stripped (content compression) tracks | Matroska | S | ★★★ | Header stripping means adding the stripped bytes back; zlib is in the base library |
+| 12 | ASF content description and extended description tags | WMA | S | ★★★ | |
+| 13 | GS and XG SysEx | MIDI | S | ★★ | Reset messages plus the common parameters |
+| 14 | VBRI seek table and encoder delay | MP3 | S | ★★ | |
+| 15 | Variable-size ASF data packets | WMA | S | ★★ | |
+| 16 | Chapters | Matroska | S | ★★ | |
+| 17 | `LIST/INFO`, `bext`, `cue ` and `smpl` chunks | WAV | S | ★★ | `id3 ` chunk ☞ #22 |
+| 18 | `NAME`/`AUTH`/`ANNO`/`MARK`/`INST` chunks | AIFF | S | ★★ | `ID3 ` chunk ☞ #22 |
+| 19 | Stereo GSM and other block sizes | WAV / AIFF | S | ★ | Rare in real files |
+| 20 | Yamaha ADPCM, and G.721/G.723 ADPCM | WAV | S each | ★ | Fits `BlockCodec`; G.726 is a public ITU spec |
+| 21 | **Common metadata model** | Cross-cutting | M | ★★★★★ | Mostly design work; every tag item depends on it |
+| 22 | ID3v1, ID3v2 (2.2/2.3/2.4) and APEv2 parser | MP3 | M | ★★★★★ | Reused by TTA, DSF, AIFF and WAV |
+| 23 | Table-of-contents reader | CDDA | M | ★★★★ | Separate system call per OS (Linux and Windows) |
+| 24 | Resampler (the 32 kHz output) | SPC (better in Core) | S–M | ★★★ | A resampler in Core could serve other formats too |
+| 25 | Restart notes still sounding after a seek | MIDI | M | ★★★ | |
+| 26 | TTA tags | TTA | XS ☞ #22 | ★★ | |
+| 27 | DSF ID3v2 and DSDIFF `DIIN` / comment chunks | DSD | XS–S ☞ #22 | ★ | |
+| 28 | Backward seek with snapshots | SPC | M | ★★ | Save and restore the SPC700 and DSP state |
+| 29 | Sostenuto, soft pedal, portamento, NRPN and tuning RPNs | MIDI | M | ★★ | Portamento is most of the work |
+| 30 | Chained streams that change sample rate or channel count | Vorbis | M | ★★ | Clashes with the fixed `SampleRate`/`Channels` in `IAudioDecoder` |
+| 31 | DoP and native 1-bit output | DSD | M | ★★ | Mostly API design |
+| 32 | CAF container | ALAC | M | ★★ | |
+| 33 | CD-Text, ISRC and subchannel data | CDDA | M | ★★ | Uses the same OS plumbing as #23 |
+| 34 | DST at 48 kHz-family rates | DSD | S–M | ★ | Few real files exist |
+| 35 | LATM/LOAS | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
+| 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
+| 37 | Tagging live files and files with data after the Segment | Matroska | M | ★ | |
+| 38 | Streaming extraction and higher size limits | RAR | M–L | ★ | `.rsn` sets are tiny, so the current limits rarely matter |
+| 39 | macOS support | CDDA | L | ★★ | IOKit from C# is a lot of OS plumbing |
+| 40 | Secure rip (re-reads, offset correction, AccurateRip) | CDDA | L | ★★ | Needs #23 first |
+| 41 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Needs new synthesized instrument data |
+| 42 | SoundFont ROM samples, SF3 samples beyond mono Vorbis, DLS banks | MIDI | L | ★ | DLS is most of the work |
+| 43 | RAR 1.x/2.x compression | RAR | L | ★ | |
+| 44 | AAC 960-sample frames, ER, SSR and scalable profiles | AAC | XL (960 alone: M) | ★★ | The 960 frame length (DAB+) is the useful part |
+| 45 | RarVM custom filter programs | RAR | XL | ★ | A bytecode VM for a near-empty set of files |
+
+Blocked by policy or by the format itself, so not ranked:
+
+| Feature | Why |
+| --- | --- |
+| WMA Pro, Lossless and Voice | Useful (★★★), but there is no approved public specification |
+| Encrypted RAR entries and headers | No approved source |
+| WMA DRM, encrypted MP4 (`enca`, common encryption), encrypted Matroska tracks | Need key handling; refused by design |
+| TrueSpeech (WAV), `QDMC` / `Qclp` / `MAC3` / `MAC6` (AIFF-C) | No published specification |
+| WebM pictures | The WebM specification has no attachments |
+
+Suggested order: #4, #5, #21 → #22 → #6 / #7 → #8. That is roughly a month of work and covers the five ★★★★★ items, ReplayGain and most
+of the per-format tag items.
 
 ---
 
