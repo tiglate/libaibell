@@ -12,6 +12,11 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # A new SDK major brings new analyzers (errors under CI=true) and must move together with Aibell's
+    # global.json, so major upgrades are done by hand.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
