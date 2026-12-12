@@ -14,6 +14,17 @@ public static class Mp4OpusDecoder
     private static readonly uint OpusEntry = Mp4AudioTrack.Tag("Opus");
 
     /// <summary>Opens the first Opus track of an MP4 file (seekable). Throws <see cref="NotSupportedException"/> when the file has none.</summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A 48 kHz decoder positioned at the first frame of the presentation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file has no Opus track.</exception>
+    /// <exception cref="InvalidDataException">The file or its 'dOps' box is damaged.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using IAudioDecoder decoder = Mp4OpusDecoder.Open(File.OpenRead("voice.mp4"));
+    /// Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} ch, {decoder.TotalFrames} frames");
+    /// </code>
+    /// </example>
     public static IAudioDecoder Open(Stream stream)
     {
         Mp4AudioTrack track = Mp4AudioTrack.Read(stream, type => type == OpusEntry);

@@ -3,6 +3,10 @@ namespace Aibell.Audio.Cdda;
 /// <summary>Opens the audio reader for a drive id: a device path such as <c>/dev/sr0</c> on Linux, a drive letter such as <c>E:</c> on Windows.</summary>
 public static class CdAudioReader
 {
+    /// <summary>Opens a drive for digital audio extraction.</summary>
+    /// <param name="driveId">A device path such as <c>/dev/sr0</c> on Linux, or a drive letter such as <c>E:</c> on Windows.</param>
+    /// <returns>A reader the caller owns; pass it to <see cref="CddaDecoder"/>, which disposes it.</returns>
+    /// <exception cref="ArgumentException"><paramref name="driveId"/> is null, empty or white space.</exception>
     /// <exception cref="IOException">The drive cannot be opened.</exception>
     /// <exception cref="PlatformNotSupportedException">The system is neither Linux nor Windows.</exception>
     public static ICdAudioReader Open(string driveId)

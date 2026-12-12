@@ -9,6 +9,7 @@ namespace Aibell.Audio.Spc;
 /// </summary>
 public static class RsnArchive
 {
+    /// <summary>The file extension of RSN archives, <c>.rsn</c>.</summary>
     public const string Extension = ".rsn";
 
     private const string EntryKey = "entry=";

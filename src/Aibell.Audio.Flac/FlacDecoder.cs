@@ -48,21 +48,42 @@ public sealed class FlacDecoder : IAudioDecoder
         frameDecoder = new FlacFrameDecoder(info.Channels, info.BitsPerSample, info.MaxBlockSize);
     }
 
+    /// <inheritdoc />
     public int SampleRate => info.SampleRate;
 
+    /// <inheritdoc />
     public int Channels => info.Channels;
 
+    /// <inheritdoc />
     public long TotalFrames => info.TotalSamples > 0 ? info.TotalSamples : -1;
 
     /// <summary>The MD5 signature of the unencoded audio stored in STREAMINFO (all zero when the encoder did not compute it).</summary>
     public ReadOnlySpan<byte> AudioMd5 => info.Md5;
 
+    /// <summary>Bits per sample of the encoded audio (4 to 32), from STREAMINFO.</summary>
     public int BitsPerSample => info.BitsPerSample;
 
     /// <summary>True when the bytes start a native FLAC stream.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => head.Length >= 4 && head[..4].SequenceEqual("fLaC"u8);
 
     /// <summary>Reads the metadata blocks and leaves the stream at the first frame. Throws <see cref="InvalidDataException"/> or <see cref="NotSupportedException"/>.</summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not native FLAC or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream uses a feature the decoder does not implement.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using FlacDecoder decoder = FlacDecoder.Open(File.OpenRead(path));
+    /// float[] buffer = new float[4096 * decoder.Channels];
+    /// while (decoder.Read(buffer, 4096) is int frames and &gt; 0)
+    /// {
+    ///     // Use buffer[..(frames * decoder.Channels)].
+    /// }
+    /// </code>
+    /// </example>
     public static FlacDecoder Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -124,6 +145,7 @@ public sealed class FlacDecoder : IAudioDecoder
         return decoder;
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -140,6 +162,7 @@ public sealed class FlacDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -171,6 +194,7 @@ public sealed class FlacDecoder : IAudioDecoder
         }
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose()
     {
         if (disposed) return;

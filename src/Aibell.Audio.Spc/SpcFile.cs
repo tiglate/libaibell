@@ -3,6 +3,16 @@ using System.Text;
 namespace Aibell.Audio.Spc;
 
 /// <summary>Text from the ID666 tag and the extended (xid6) chunk of an SPC file; unset fields are null.</summary>
+/// <param name="Title">The song title.</param>
+/// <param name="Game">The game title.</param>
+/// <param name="Artist">The composer.</param>
+/// <param name="Dumper">Who made the dump.</param>
+/// <param name="Comments">Free comments.</param>
+/// <param name="Publisher">The publisher (xid6).</param>
+/// <param name="OstTitle">The official soundtrack title (xid6).</param>
+/// <param name="Year">The copyright year (xid6), or 0.</param>
+/// <param name="DiscNumber">The soundtrack disc number (xid6), or 0.</param>
+/// <param name="TrackNumber">The soundtrack track number (xid6), or 0.</param>
 public sealed record SpcTags(
     string? Title, string? Game, string? Artist, string? Dumper, string? Comments, string? Publisher, string? OstTitle,
     int Year, int DiscNumber, int TrackNumber);
@@ -13,11 +23,13 @@ public sealed record SpcTags(
 /// </summary>
 public sealed class SpcFile
 {
+    /// <summary>The size of the header before the RAM: signature, registers and the ID666 tag.</summary>
     public const int HeaderLength = 0x100;
 
     /// <summary>The smallest valid file: header, RAM, DSP registers, unused bytes and the extra RAM.</summary>
     public const int MinimumLength = 0x10200;
 
+    /// <summary>The largest file read (1 MiB); a larger one is an <see cref="InvalidDataException"/>.</summary>
     public const int MaxFileBytes = 1 << 20;
 
     /// <summary>Ticks per second in xid6 lengths.</summary>
@@ -26,6 +38,7 @@ public sealed class SpcFile
     /// <summary>Played when the file gives no length.</summary>
     public const int DefaultSeconds = 180;
 
+    /// <summary>The fade-out used with <see cref="DefaultSeconds"/> when the file gives no length.</summary>
     public const int DefaultFadeMilliseconds = 10000;
 
     private static readonly byte[] Magic = "SNES-SPC700 Sound File Data"u8.ToArray();
@@ -34,33 +47,43 @@ public sealed class SpcFile
 
     internal byte[] Data { get; }
 
+    /// <summary>The saved program counter of the SPC700 CPU.</summary>
     public int Pc => Data[0x25] | Data[0x26] << 8;
 
+    /// <summary>The saved accumulator.</summary>
     public byte A => Data[0x27];
 
+    /// <summary>The saved X index register.</summary>
     public byte X => Data[0x28];
 
+    /// <summary>The saved Y index register.</summary>
     public byte Y => Data[0x29];
 
+    /// <summary>The saved processor status word.</summary>
     public byte Psw => Data[0x2A];
 
+    /// <summary>The saved stack pointer (low byte; the stack lives in page 1).</summary>
     public byte Sp => Data[0x2B];
 
     /// <summary>The 64 KB of sound RAM as saved.</summary>
     public ReadOnlySpan<byte> Ram => Data.AsSpan(0x100, 0x10000);
 
+    /// <summary>The 128 saved registers of the S-DSP.</summary>
     public ReadOnlySpan<byte> DspRegisters => Data.AsSpan(0x10100, 128);
 
     /// <summary>The 64 bytes of RAM hidden under the boot ROM at FFC0h.</summary>
     public ReadOnlySpan<byte> ExtraRam => Data.AsSpan(0x101C0, 64);
 
+    /// <summary>True when the header says it holds an ID666 tag.</summary>
     public bool HasId666 => Data[0x23] == 26;
 
+    /// <summary>The text of the ID666 tag and the xid6 chunk; every field is null (or 0) when the file has none.</summary>
     public SpcTags Tags { get; private set; } = new(null, null, null, null, null, null, null, 0, 0, 0);
 
     /// <summary>Length of the part before the fade, or zero when the file does not say.</summary>
     public TimeSpan PlayLength { get; private set; }
 
+    /// <summary>Length of the fade-out after <see cref="PlayLength"/>, or zero when the file does not say.</summary>
     public TimeSpan FadeLength { get; private set; }
 
     /// <summary>The play and fade lengths to use: those of the tag, or the defaults when the tag has no play length.</summary>
@@ -71,6 +94,8 @@ public sealed class SpcFile
     }
 
     /// <summary>True when the bytes start an SPC file.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => head.Length >= Magic.Length && head[..Magic.Length].SequenceEqual(Magic);
 
     /// <summary>Parses a whole file. Throws <see cref="InvalidDataException"/> when it is not an SPC file or is cut short.</summary>
@@ -83,6 +108,11 @@ public sealed class SpcFile
         return spc;
     }
 
+    /// <summary>Reads a whole SPC file from a stream.</summary>
+    /// <param name="stream">The file. It is read to the end and not disposed.</param>
+    /// <returns>The parsed file.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The data is not an SPC file, is cut short, or is larger than <see cref="MaxFileBytes"/>.</exception>
     public static SpcFile Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);

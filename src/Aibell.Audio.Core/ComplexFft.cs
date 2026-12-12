@@ -20,6 +20,9 @@ public sealed class ComplexFft
     private readonly float[] twiddle;
     private readonly int[] radices;
 
+    /// <summary>Precomputes the twiddles and the factorization for transforms of <paramref name="size"/> points.</summary>
+    /// <param name="size">The number of complex points, at least 1.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is less than 1.</exception>
     public ComplexFft(int size)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(size, 1);
@@ -42,9 +45,13 @@ public sealed class ComplexFft
         radices = [.. factors];
     }
 
+    /// <summary>The number of complex points per transform.</summary>
     public int Size => size;
 
     /// <summary>Transforms <paramref name="input"/> (size complex values) into <paramref name="output"/>; the two must not overlap.</summary>
+    /// <param name="input">At least 2 × <see cref="Size"/> floats: interleaved (re, im) pairs.</param>
+    /// <param name="output">At least 2 × <see cref="Size"/> floats for the spectrum, interleaved the same way; unscaled.</param>
+    /// <exception cref="ArgumentException">A buffer is shorter than 2 × <see cref="Size"/> floats.</exception>
     public void Transform(ReadOnlySpan<float> input, Span<float> output)
     {
         if (input.Length < 2 * size || output.Length < 2 * size) throw new ArgumentException("The buffers are too small for the transform.");

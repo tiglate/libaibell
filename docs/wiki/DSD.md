@@ -1,0 +1,72 @@
+# DSD (DSF and DSDIFF)
+
+![1-bit](https://img.shields.io/badge/type-1--bit%20DSD%20%E2%86%92%20PCM-059669)
+![Library](https://img.shields.io/badge/library-Aibell.Audio.Dsd-7c3aed)
+![DST](https://img.shields.io/badge/DST%20compressed-yes-0891b2)
+
+Direct Stream Digital — the 1-bit format of the SACD — converted to PCM at 1/32 of the DSD rate.
+
+## At a glance
+
+| | DSF | DSDIFF |
+| --- | --- | --- |
+| **Class** | `DsfDecoder` | `DffDecoder` |
+| **Entry point** | `DsfDecoder.Open(Stream)` | `DffDecoder.Open(Stream)` |
+| **Detection** | `AudioContainer.Dsf` | `AudioContainer.Dff` |
+| **Compression** | raw DSD | raw DSD and **DST** (lossless, ISO/IEC 14496-3 Subpart 10) |
+| **Specification** | Sony DSF 1.01 | Philips DSDIFF 1.5 |
+| **Channels** | 1–8, WAVE order | 1–8, reordered to WAVE order |
+| **Seeking** | exact | exact (DST frames are 1/75 s and stand alone) |
+
+Both need a seekable stream.
+
+## Output rates
+
+| DSD rate | Name | PCM output |
+| --- | --- | --- |
+| 2.8224 MHz | DSD64 | 88.2 kHz |
+| 5.6448 MHz | DSD128 | 176.4 kHz |
+| 11.2896 MHz | DSD256 | 352.8 kHz |
+| 3.072 MHz (48 kHz family) | DSD64 × 48k | 96 kHz |
+
+Any DSD rate that is a multiple of 32 works: `SampleRate = DsdRate / 32`.
+
+## Quick start
+
+```csharp
+using Aibell.Audio.Dsd;
+
+using DsfDecoder dsf = DsfDecoder.Open(File.OpenRead("track.dsf"));
+Console.WriteLine($"DSD{dsf.DsdRate / 44100} → {dsf.SampleRate} Hz PCM");
+
+using DffDecoder dff = DffDecoder.Open(File.OpenRead("track.dff")); // plain or DST
+```
+
+## How the conversion works
+
+```mermaid
+flowchart LR
+    B[1-bit DSD<br/>per channel] --> T[8 bits at a time<br/>through per-byte tables]
+    T --> F[2048-tap linear-phase<br/>Kaiser-windowed sinc<br/>cut-off 0.3 × output rate]
+    F --> D[÷32 decimation]
+    D --> O[float PCM]
+```
+
+- **No filter delay**: output sample *m* is centred on DSD sample 32*m*, so the PCM keeps the DSD's timing and seeks land exactly.
+- **No gain**: 50 % modulation (the SACD 0 dB reference) comes out at 0.5.
+- Checked against FFmpeg's DSD decoder: 73.5 dB agreement below 20 kHz at unity gain.
+
+## Extending
+
+`DsdDecoder` is an abstract base: derive from it and implement `ReadBytes` and `DisposeStream` to convert DSD from another container.
+
+## Limitations
+
+- DSF files whose `fmt ` chunk declares anything but raw DSD are refused.
+- DST is decoded at DSD64, DSD128 and DSD256 (44.1 kHz family), the rates the standard defines; others throw `NotSupportedException`.
+- DSDIFF edit masters, markers and comments, and ID3 tags in DSF, are not exposed.
+- No DoP (DSD over PCM) output: the decoder always converts to PCM.
+
+## See also
+
+[Home](Home.md)

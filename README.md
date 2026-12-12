@@ -1,48 +1,255 @@
-# libaibell
+<div align="center">
 
-Audio decoders and container readers written entirely in C# (.NET 10), with no native codecs or system decoders.
-They were split out of the Aibell music player so they can be used on their own.
+# 🔔 libaibell
 
-## Projects
+**Audio decoders and container readers written entirely in C# — no FFmpeg, no native codecs, no system decoders.**
 
-| Project | What it decodes / reads |
+[![CI](https://github.com/tiglate/libaibell/actions/workflows/ci.yml/badge.svg)](https://github.com/tiglate/libaibell/actions/workflows/ci.yml)
+![.NET 10](https://img.shields.io/badge/.NET-10-512bd4?logo=dotnet)
+![Formats](https://img.shields.io/badge/formats-15%20%2B%203%20containers-7c3aed)
+![Native code](https://img.shields.io/badge/native%20code-none-16a34a)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0891b2)](LICENSE)
+
+[Getting started](docs/articles/getting-started.md) ·
+[Playing audio](docs/articles/playback.md) ·
+[Codec guide](docs/wiki/Home.md) ·
+[Recipes](docs/articles/recipes.md) ·
+[Architecture](docs/articles/architecture.md) ·
+[TODO](TODO.md)
+
+</div>
+
+libaibell turns audio files into floating-point samples. It was split out of the Aibell music player so that any .NET application —
+a player, a game, a tagger, an analyser, a server — can read FLAC, MP3, AAC, Opus, Vorbis, WMA, ALAC, DSD, MIDI and more with nothing
+but managed code.
+
+## ✨ Highlights
+
+| | |
 | --- | --- |
-| `Aibell.Audio.Core` | Shared decoder interfaces, format sniffing, MP4 track reading, MDCT/FFT, IMA ADPCM and GSM 6.10 |
-| `Aibell.Audio.Aac` | AAC (LC, Main, LTP, HE-AAC/SBR) in ADTS, MP4/M4A and with program config elements |
-| `Aibell.Audio.Aiff` | AIFF and AIFF-C (including `ima4` and GSM) |
-| `Aibell.Audio.Alac` | Apple Lossless (Apache-2.0, see below) |
-| `Aibell.Audio.Cdda` | Audio CD tracks (Linux and Windows drive readers) |
-| `Aibell.Audio.Dsd` | DSD (`.dsf`, `.dff`, DST-compressed `.dff`) to PCM |
-| `Aibell.Audio.Flac` | FLAC, native and in Ogg |
-| `Aibell.Audio.Matroska` | Matroska/WebM audio with the codecs above |
-| `Aibell.Audio.Midi` | MIDI synthesis with SF2/SF3 sound fonts |
-| `Aibell.Audio.Mp3` | MPEG-1/2/2.5 Layer I, II and III |
-| `Aibell.Audio.Ogg` | Ogg container |
-| `Aibell.Audio.Opus` | Opus (SILK, CELT, hybrid, multichannel) |
-| `Aibell.Audio.Spc` | SNES SPC (also `.rsn` RAR sets) |
-| `Aibell.Audio.Tta` | TTA (True Audio), including password-protected files |
-| `Aibell.Audio.Vorbis` | Ogg Vorbis |
-| `Aibell.Audio.Wav` | WAV/RF64 (PCM, float, A-law, mu-law, ADPCM, GSM) |
-| `Aibell.Audio.Wma` | Windows Media Audio 1 to 9 Standard in ASF |
-| `Aibell.Archive.Rar` | RAR 3.x/4.x and RAR 5 decompression (used by `Aibell.Audio.Spc`) |
+| 🎧 **One interface** | Every decoder is an `IAudioDecoder`: interleaved `float` samples in −1…+1, WAVE channel order, `Read` and `Seek`. |
+| 🧩 **Pure C#** | No P/Invoke into codecs. Runs wherever .NET 10 runs: Windows, Linux, macOS, x64 and ARM64. |
+| 🎯 **Sample-exact seeking** | Seek tables, frame indexes, pre-roll and saved decoder states land on the exact sample a full decode would give. |
+| 🔇 **Gapless** | Encoder delay and padding are trimmed: LAME/iTunes headers, MP4 edit lists, Opus pre-skip, Matroska `CodecDelay`. |
+| ♻️ **Allocation-free decoding** | Once a file is open, `Read` allocates nothing — no GC pauses on your audio thread (asserted by tests for FLAC, Ogg FLAC, Opus, AIFF and WAV). |
+| 🛡️ **Robust** | Damaged frames play as silence of the right length; every header field is validated as untrusted input. |
+| 📚 **Built from specifications** | RFCs, ISO standards and reference documents, verified against conformance vectors and FFmpeg. |
 
-Each project has a matching NUnit project under `tests/`. Test media lives in `tests/fixtures/`; its
-[README](tests/fixtures/README.md) explains how each set was made, and the `generate-*.sh` scripts next to it regenerate them.
-The Python scripts in `scripts/` regenerate the decoders' constant tables.
+## 🎼 Supported formats
 
-## Build and test
+| Format | Project | Kind | Highlights |
+| --- | --- | :-: | --- |
+| [WAV / RF64](docs/wiki/WAV.md) | `Aibell.Audio.Wav` | 🟢 PCM | 8–32-bit integer, float, A-law, μ-law, IMA & MS ADPCM, GSM 6.10 |
+| [AIFF / AIFF-C](docs/wiki/AIFF.md) | `Aibell.Audio.Aiff` | 🟢 PCM | big/little-endian, float, A-law, μ-law, `ima4`, GSM |
+| [FLAC](docs/wiki/FLAC.md) | `Aibell.Audio.Flac` | 🟢 lossless | native and Ogg FLAC, 4–32-bit, CRC checks |
+| [ALAC](docs/wiki/ALAC.md) | `Aibell.Audio.Alac` | 🟢 lossless | 16/20/24/32-bit, up to 8 channels, MP4 edit lists |
+| [TTA](docs/wiki/TTA.md) | `Aibell.Audio.Tta` | 🟢 lossless | including password-protected files |
+| [DSD](docs/wiki/DSD.md) | `Aibell.Audio.Dsd` | 🟢 1-bit | DSF, DSDIFF and DST-compressed DSDIFF to PCM |
+| [Audio CD](docs/wiki/CDDA.md) | `Aibell.Audio.Cdda` | 🟢 PCM | digital extraction on Linux and Windows |
+| [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming |
+| [AAC](docs/wiki/AAC.md) | `Aibell.Audio.Aac` | 🟠 lossy | LC, Main, LTP, HE-AAC v1/v2 in MP4, ADTS and MPEG-TS |
+| [Opus](docs/wiki/Opus.md) | `Aibell.Audio.Opus` | 🟠 lossy | SILK, CELT, hybrid, surround, in Ogg and MP4 |
+| [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams |
+| [WMA](docs/wiki/WMA.md) | `Aibell.Audio.Wma` | 🟠 lossy | WMA 1 and WMA 2–9 Standard in ASF |
+| [GSM 06.10](docs/wiki/GSM-610.md) | `Aibell.Audio.Core` | 🟠 speech | raw `.gsm`, WAV, AIFF-C, QuickTime |
+| [MIDI](docs/wiki/MIDI.md) | `Aibell.Audio.Midi` | 🟣 synthesis | built-in GM synthesizer or SoundFont 2/3 banks |
+| [SPC](docs/wiki/SPC.md) | `Aibell.Audio.Spc` | 🟣 emulation | SNES SPC700 + S-DSP, ID666 tags, `.rsn` sets |
+| [Matroska / WebM](docs/wiki/Matroska.md) | `Aibell.Audio.Matroska` | 🔵 container | nine codec families, tags and cover art, read **and write** |
+| [Ogg](docs/wiki/Ogg.md) | `Aibell.Audio.Ogg` | 🔵 container | page and packet readers, bisection seeking |
+| [RAR](docs/wiki/RAR.md) | `Aibell.Archive.Rar` | 🔵 archive | RAR 1.5–4.x and RAR 5, solid and multi-volume |
+
+🟢 PCM / lossless · 🟠 lossy · 🟣 synthesized · 🔵 container / archive
+
+## 🚀 Quick start
+
+Reference the projects you need — each format is its own assembly, and the projects it builds on (`Aibell.Audio.Core`, `Aibell.Audio.Ogg`…)
+come along through their own references ([dependency graph](docs/articles/getting-started.md)):
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../libaibell/src/Aibell.Audio.Flac/Aibell.Audio.Flac.csproj" />
+  <ProjectReference Include="../libaibell/src/Aibell.Audio.Mp3/Aibell.Audio.Mp3.csproj" />
+</ItemGroup>
+```
+
+Open a file, read samples:
+
+```csharp
+using Aibell.Audio;
+using Aibell.Audio.Flac;
+
+using IAudioDecoder decoder = FlacDecoder.Open(File.OpenRead("song.flac"));
+Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} channels, {decoder.TotalFrames} frames");
+
+float[] buffer = new float[4096 * decoder.Channels];
+int frames;
+while ((frames = decoder.Read(buffer, 4096)) > 0)
+{
+    // buffer[..(frames * decoder.Channels)] holds interleaved samples in -1..+1
+}
+```
+
+Every format works the same way — swap `FlacDecoder` for `Mp3Decoder`, `VorbisDecoder`, `Mp4AacDecoder`, `MatroskaDecoder`… To open
+*any* file, detect it first with `AudioSniffer.Detect`: [Getting started](docs/articles/getting-started.md#5-detect-the-format) has a
+complete `AudioFile.Open` helper.
+
+## 🔊 Play a file
+
+libaibell decodes; the operating system plays. Hand the samples to any sound API.
+
+**🐧 Linux** — no packages, just pipe to `aplay` (or `pw-play`, `paplay`):
+
+```csharp
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Aibell.Audio;
+using Aibell.Audio.Flac;
+
+using IAudioDecoder decoder = FlacDecoder.Open(File.OpenRead("song.flac"));
+
+using Process aplay = Process.Start(new ProcessStartInfo("aplay",
+    $"-q -t raw -f FLOAT_LE -c {decoder.Channels} -r {decoder.SampleRate} -") { RedirectStandardInput = true })!;
+using Stream speakers = aplay.StandardInput.BaseStream;
+
+float[] buffer = new float[4096 * decoder.Channels];
+int frames;
+while ((frames = decoder.Read(buffer, 4096)) > 0)
+    speakers.Write(MemoryMarshal.AsBytes(buffer.AsSpan(0, frames * decoder.Channels)));
+```
+
+**🪟 Windows** — with the [NAudio](https://www.nuget.org/packages/NAudio) package:
+
+```csharp
+using Aibell.Audio;
+using Aibell.Audio.Flac;
+using NAudio.Wave;
+
+using IAudioDecoder decoder = FlacDecoder.Open(File.OpenRead("song.flac"));
+using WaveOutEvent output = new();
+output.Init(new DecoderProvider(decoder));
+output.Play();
+while (output.PlaybackState == PlaybackState.Playing) Thread.Sleep(100);
+
+sealed class DecoderProvider(IAudioDecoder decoder) : ISampleProvider
+{
+    public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(decoder.SampleRate, decoder.Channels);
+    public int Read(float[] buffer, int offset, int count) =>
+        decoder.Read(buffer.AsSpan(offset, count), count / decoder.Channels) * decoder.Channels;
+}
+```
+
+> **More players:** the [Playing audio](docs/articles/playback.md) guide has complete console players with pause and seek for
+> **ALSA** (`libasound`), **`aplay` / `pw-play` / `paplay`**, **waveOut** (`winmm.dll`, no packages) and **NAudio**, plus surround
+> fold-down. All of them compile; the Linux ones were run against the test fixtures, the Windows ones are not yet tested on Windows.
+
+## 🧪 More examples
+
+**Seek and fold down to stereo**
+
+```csharp
+TimeSpan length = TimeSpan.FromSeconds((double)decoder.TotalFrames / decoder.SampleRate);
+decoder.Seek(decoder.SampleRate * 90L);               // jump to 1:30, sample-exact
+
+ChannelMixer mixer = new(decoder.Channels, decoder.ChannelMask);
+float[] source = new float[1024 * decoder.Channels], stereo = new float[1024 * 2];
+int frames = decoder.Read(source, 1024);
+mixer.ToStereo(source, stereo, frames);               // 5.1 / 7.1 / mono → stereo
+```
+
+**Render MIDI with a SoundFont**
+
+```csharp
+using Aibell.Audio.Midi;
+
+SoundFont bank = SoundFont.Load("GeneralUser.sf2");
+using FileStream file = File.OpenRead("song.mid");
+using MidiDecoder midi = MidiDecoder.Open(file, sampleRate: 48000, soundFont: bank);
+```
+
+**Read and write Matroska tags**
+
+```csharp
+using Aibell.Audio.Matroska;
+
+using (FileStream original = File.OpenRead("song.mka"))
+{
+    MatroskaTags tags = MatroskaTags.Read(original);
+    Console.WriteLine($"{tags.Artist} – {tags.Title} ({tags.Duration:m\\:ss})");
+}
+
+File.Copy("song.mka", "song.tagged.mka", overwrite: true);          // the writer edits in place: work on a copy
+using FileStream file = new("song.tagged.mka", FileMode.Open, FileAccess.ReadWrite);
+if (MatroskaTagWriter.Restriction(file) is string reason) throw new NotSupportedException(reason);
+file.Position = 0;
+MatroskaTagWriter.Write(file, new MatroskaTagEdit(Title: "New title", Year: 2026));
+```
+
+The [Recipes](docs/articles/recipes.md) page adds WAV export, background decoding, ADTS radio streams and custom codecs; each
+[codec page](docs/wiki/Home.md) has its own examples.
+
+## 🏗️ How it fits together
+
+```mermaid
+flowchart LR
+    F[(File or stream)] --> S{AudioSniffer.Detect}
+    S -->|Wav, Flac, Ogg, Asf...| D1[FlacDecoder, Mp3Decoder,<br/>VorbisDecoder, WmaDecoder...]
+    S -->|Mp4| D2[Mp4AacDecoder, AlacDecoder,<br/>Mp4OpusDecoder]
+    S -->|Matroska| D3[MatroskaDecoder]
+    S -->|Midi, Spc| D4[MidiDecoder, SpcDecoder]
+    D1 & D2 & D3 & D4 --> I[[IAudioDecoder]]
+    I -->|Read| P[float PCM,<br/>WAVE channel order]
+    P --> M[ChannelMixer]
+    P --> O[🔊 Sound device · 💾 file · 📈 analyser]
+    M --> O
+```
+
+| Member | Meaning |
+| --- | --- |
+| `SampleRate`, `Channels`, `ChannelMask` | the output format (WAVE speaker mask) |
+| `TotalFrames` | the length in frames, or −1 when the stream does not say |
+| `Read(Span<float>, int frames)` | decodes up to `frames` interleaved frames; 0 at the end |
+| `Seek(long frame)` | moves to an exact frame; false when the source cannot seek |
+| `Dispose()` | releases the decoder and the stream it owns |
+
+> [!IMPORTANT]
+> A decoder **owns** the stream you give it once `Open` succeeds, and disposes it with itself. If `Open` throws, the stream is still yours.
+
+## 📖 Documentation
+
+| | |
+| --- | --- |
+| [Getting started](docs/articles/getting-started.md) | references, opening files, reading, seeking, errors |
+| [Playing audio](docs/articles/playback.md) | Linux and Windows players |
+| [Architecture](docs/articles/architecture.md) | decoding models, channel order, seeking and gapless strategies |
+| [Recipes](docs/articles/recipes.md) | ready-made code for common jobs |
+| [Codec guide](docs/wiki/Home.md) | one page per format: features, examples, limitations |
+| API reference | every public type and member, generated by docfx: `./make.sh docs --serve` |
+| [TODO](TODO.md) | what the supported formats do not cover yet |
+
+## 🛠️ Build and test
+
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download) (see `global.json`).
 
 ```bash
 ./make.sh build       # or: make build, ./make.ps1 build
 ./make.sh test        # make test ARGS="--filter FullyQualifiedName~Flac"
+./make.sh docs        # documentation site in docs/_site; add --serve to preview it
 ./make.sh format      # add --verify-no-changes to only check
 ./make.sh clean
 ```
 
-`CONFIGURATION=Release` overrides the default Debug configuration, and `CI=true` treats warnings as errors. Some tests compare against FFmpeg run as an external process and are skipped
-when it is not installed.
+`CONFIGURATION=Release` overrides the default Debug configuration, and `CI=true` treats warnings — including a public member without a
+documentation comment — as errors. Some tests compare against FFmpeg run as an external process and are skipped when it is not
+installed.
 
-## Licenses
+| Folder | Contents |
+| --- | --- |
+| `src/` | one project per format, plus `Aibell.Audio.Core` |
+| `tests/` | a matching NUnit project per library; test media in `tests/fixtures/` (its [README](tests/fixtures/README.md) explains how each set was made, and the `generate-*.sh` scripts regenerate them) |
+| `scripts/` | Python scripts that regenerate the decoders' constant tables; `publish-wiki.sh` publishes `docs/wiki` to the GitHub wiki |
+| `docs/` | the docfx site: guide, codec pages, theme |
+
+## ⚖️ Licenses
 
 The library is MIT licensed (see [LICENSE](LICENSE)), except:
 

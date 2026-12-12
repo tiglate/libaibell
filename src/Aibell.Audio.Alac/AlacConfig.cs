@@ -14,6 +14,16 @@ using System.Buffers.Binary;
 namespace Aibell.Audio.Alac;
 
 /// <summary>The ALACSpecificConfig of the magic cookie: how the encoder was set up.</summary>
+/// <param name="FrameLength">Samples per channel in a full packet (normally 4096).</param>
+/// <param name="BitDepth">Bits per sample: 16, 20, 24 or 32.</param>
+/// <param name="Pb">The Rice history multiplier (pb, normally 40).</param>
+/// <param name="Mb">The initial Rice history (mb, normally 10).</param>
+/// <param name="Kb">The Rice parameter limit (kb, normally 14).</param>
+/// <param name="Channels">The number of channels, 1 to 8.</param>
+/// <param name="MaxRun">The longest run of zeros the encoder coded (normally 255).</param>
+/// <param name="MaxFrameBytes">The largest packet in bytes, or 0 when unknown.</param>
+/// <param name="AvgBitRate">The average bit rate in bits per second, or 0 when unknown.</param>
+/// <param name="SampleRate">The sample rate in hertz.</param>
 public sealed record AlacConfig(int FrameLength, int BitDepth, int Pb, int Mb, int Kb, int Channels, int MaxRun, int MaxFrameBytes, int AvgBitRate, int SampleRate)
 {
     /// <summary>Size of the ALACSpecificConfig structure.</summary>

@@ -50,6 +50,8 @@ internal sealed class MsAdpcmCodec : BlockCodec
 
     private readonly short[] coefficients;
 
+    /// <param name="channels">Channels of the stream.</param>
+    /// <param name="framesPerBlock">Frames a full block holds (wSamplesPerBlock).</param>
     /// <param name="coefficients">The coefficient pairs, first and second interleaved.</param>
     public MsAdpcmCodec(int channels, int framesPerBlock, short[] coefficients) : base(channels, framesPerBlock)
     {

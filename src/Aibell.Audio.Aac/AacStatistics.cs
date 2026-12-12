@@ -3,26 +3,37 @@ namespace Aibell.Audio.Aac;
 /// <summary>Counters of which coding tools a decoder has met. They exist so tests can prove a fixture really exercised a tool.</summary>
 public sealed class AacStatistics
 {
+    /// <summary>Channel blocks coded with the ONLY_LONG_SEQUENCE window.</summary>
     public long LongChannels { get; internal set; }
 
+    /// <summary>Channel blocks coded with the LONG_START_SEQUENCE window.</summary>
     public long StartChannels { get; internal set; }
 
+    /// <summary>Channel blocks coded with the EIGHT_SHORT_SEQUENCE window.</summary>
     public long ShortChannels { get; internal set; }
 
+    /// <summary>Channel blocks coded with the LONG_STOP_SEQUENCE window.</summary>
     public long StopChannels { get; internal set; }
 
+    /// <summary>Channel blocks using the Kaiser-Bessel-derived window shape (instead of the sine window).</summary>
     public long KaiserBesselChannels { get; internal set; }
 
+    /// <summary>Channel blocks with temporal noise shaping.</summary>
     public long TnsChannels { get; internal set; }
 
+    /// <summary>Channel blocks with pulse data.</summary>
     public long PulseChannels { get; internal set; }
 
+    /// <summary>Scale factor bands coded as mid/side stereo.</summary>
     public long MidSideBands { get; internal set; }
 
+    /// <summary>Scale factor bands coded with intensity stereo.</summary>
     public long IntensityBands { get; internal set; }
 
+    /// <summary>Coupling channel elements (CCE) decoded.</summary>
     public long CouplingElements { get; internal set; }
 
+    /// <summary>Scale factor bands coded with perceptual noise substitution.</summary>
     public long NoiseBands { get; internal set; }
 
     /// <summary>Blocks that went through the SBR stage.</summary>
@@ -85,10 +96,10 @@ public sealed class AacStatistics
     /// <summary>Payload PCEs whose layout cannot be set up (no channels, more than eight, an element listed twice); the layout in force stays.</summary>
     public long PceRejected { get; internal set; }
 
-    /// <summary>Channel elements the program in force does not list: parsed, never output.</summary>
     /// <summary>ADTS streams of channel configuration 0 that started from a PCE found by looking ahead (<see cref="AacDecoder.AdoptProgramAhead"/>).</summary>
     public long PceAdoptedAhead { get; internal set; }
 
+    /// <summary>Channel elements the program in force does not list: parsed, never output.</summary>
     public long PceUnlistedElements { get; internal set; }
 
     /// <summary>AAC Main channel frames with predictor_data_present set.</summary>

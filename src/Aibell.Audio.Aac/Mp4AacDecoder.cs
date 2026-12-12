@@ -73,13 +73,16 @@ public sealed class Mp4AacDecoder : IAudioDecoder
         block = new float[format.OutputFrameLength * order.Length];
     }
 
+    /// <inheritdoc />
     public int SampleRate => format.OutputRate;
 
+    /// <inheritdoc />
     public int Channels => order.Length;
 
     /// <summary>The speakers of the output channels (see <see cref="IAudioDecoder.ChannelMask"/>): those of the channel configuration or the PCE in force.</summary>
     public int ChannelMask { get; private set; }
 
+    /// <inheritdoc />
     public long TotalFrames => interval.Length;
 
     /// <summary>The decoder delay of dual-rate SBR in output samples: the QMF bank pair (578) plus the HF scheduling offset (384), Table 1.27.</summary>
@@ -100,6 +103,17 @@ public sealed class Mp4AacDecoder : IAudioDecoder
     /// Reads the movie box of the file from <paramref name="stream"/> (seekable, positioned at its start). Throws <see cref="InvalidDataException"/> or
     /// <see cref="NotSupportedException"/> (also for MP4 files without AAC). HE-AAC is decoded.
     /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame of the presentation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file has no AAC track of a profile this decoder plays.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using Mp4AacDecoder decoder = Mp4AacDecoder.Open(File.OpenRead("song.m4a"));
+    /// Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} ch, {decoder.TotalFrames} frames");
+    /// </code>
+    /// </example>
     public static Mp4AacDecoder Open(Stream stream) => Open(stream, SbrHandling.Decode);
 
     /// <summary>
@@ -120,6 +134,15 @@ public sealed class Mp4AacDecoder : IAudioDecoder
     /// CodecDelay and DiscardPadding, in nanoseconds); with HE-AAC the SBR delay is accounted for as in MP4. Throws
     /// <see cref="NotSupportedException"/> for a profile this decoder does not play and <see cref="InvalidDataException"/> for a damaged configuration.
     /// </summary>
+    /// <param name="stream">The file holding the blocks, seekable; owned by the decoder on success.</param>
+    /// <param name="audioSpecificConfig">The track's AudioSpecificConfig.</param>
+    /// <param name="offsets">The file offset of each block.</param>
+    /// <param name="sizes">The size of each block.</param>
+    /// <param name="priming">Ticks to drop at the start.</param>
+    /// <param name="padding">Ticks to drop at the end.</param>
+    /// <param name="timescale">Ticks per second of <paramref name="priming"/> and <paramref name="padding"/>.</param>
+    /// <returns>A decoder positioned at the first presented frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/>, <paramref name="offsets"/> or <paramref name="sizes"/> is null.</exception>
     public static Mp4AacDecoder Open(Stream stream, ReadOnlySpan<byte> audioSpecificConfig, long[] offsets, int[] sizes, long priming, long padding, uint timescale)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -196,6 +219,7 @@ public sealed class Mp4AacDecoder : IAudioDecoder
         return false;
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         int channels = Channels;
@@ -241,6 +265,7 @@ public sealed class Mp4AacDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         if (frame < 0 || frame > TotalFrames) return false;
@@ -285,6 +310,7 @@ public sealed class Mp4AacDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose() => stream.Dispose();
 
     // Decodes the first block now so implicit HE-AAC (SBR signalled inside the data) is refused at open time; then rewinds to the start of the audio.

@@ -5,10 +5,27 @@ namespace Aibell.Audio;
 /// the WAVE order (front left, front right, front centre, LFE, back left, back right, ...), whatever the container uses.
 /// Implementations allocate nothing while decoding once they are open.
 /// </summary>
+/// <remarks>
+/// Every decoder in the library implements this interface, so a player needs one read loop for all formats. A decoder owns the stream it was
+/// opened on and disposes it with itself. Instances are not thread safe.
+/// </remarks>
+/// <example>
+/// <code language="csharp">
+/// using IAudioDecoder decoder = new FlacDecoder(File.OpenRead("song.flac"));
+/// float[] buffer = new float[4096 * decoder.Channels];
+/// int frames;
+/// while ((frames = decoder.Read(buffer, 4096)) &gt; 0)
+/// {
+///     // buffer[..(frames * decoder.Channels)] holds interleaved samples in -1..+1.
+/// }
+/// </code>
+/// </example>
 public interface IAudioDecoder : IDisposable
 {
+    /// <summary>The sample rate of the output in hertz (frames per second).</summary>
     int SampleRate { get; }
 
+    /// <summary>The number of interleaved channels in each output frame.</summary>
     int Channels { get; }
 
     /// <summary>
@@ -23,8 +40,15 @@ public interface IAudioDecoder : IDisposable
     long TotalFrames { get; }
 
     /// <summary>Decodes up to <paramref name="frames"/> frames into <paramref name="destination"/> (at least frames * Channels floats). Returns 0 at the end of the stream; throws <see cref="InvalidDataException"/> on damaged data.</summary>
+    /// <param name="destination">Room for at least <paramref name="frames"/> × <see cref="Channels"/> floats.</param>
+    /// <param name="frames">The most frames to decode.</param>
+    /// <returns>The frames decoded, which may be fewer than asked for; 0 only at the end of the stream.</returns>
+    /// <exception cref="InvalidDataException">The data is damaged beyond what the decoder conceals.</exception>
+    /// <exception cref="ObjectDisposedException">The decoder was disposed.</exception>
     int Read(Span<float> destination, int frames);
 
     /// <summary>Moves to <paramref name="frame"/>; false when the source cannot seek there.</summary>
+    /// <param name="frame">The frame to play next, from 0 to <see cref="TotalFrames"/>.</param>
+    /// <returns>True when the next <see cref="Read"/> starts at <paramref name="frame"/>; false when it is out of range or the stream cannot seek.</returns>
     bool Seek(long frame);
 }

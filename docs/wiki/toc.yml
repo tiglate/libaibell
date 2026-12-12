@@ -1,0 +1,46 @@
+- name: Overview
+  href: Home.md
+- name: PCM and lossless
+  items:
+    - name: WAV / RF64
+      href: WAV.md
+    - name: AIFF / AIFF-C
+      href: AIFF.md
+    - name: FLAC
+      href: FLAC.md
+    - name: ALAC
+      href: ALAC.md
+    - name: TTA
+      href: TTA.md
+    - name: DSD (DSF / DSDIFF)
+      href: DSD.md
+    - name: Audio CD
+      href: CDDA.md
+- name: Lossy
+  items:
+    - name: MP3
+      href: MP3.md
+    - name: AAC
+      href: AAC.md
+    - name: Opus
+      href: Opus.md
+    - name: Vorbis
+      href: Vorbis.md
+    - name: WMA
+      href: WMA.md
+    - name: GSM 06.10
+      href: GSM-610.md
+- name: Synthesized
+  items:
+    - name: MIDI
+      href: MIDI.md
+    - name: SPC
+      href: SPC.md
+- name: Containers and archives
+  items:
+    - name: Matroska / WebM
+      href: Matroska.md
+    - name: Ogg
+      href: Ogg.md
+    - name: RAR
+      href: RAR.md

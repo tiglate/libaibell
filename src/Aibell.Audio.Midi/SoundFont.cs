@@ -40,6 +40,7 @@ public sealed class SoundFont
     /// <summary>The bank name (INAM), or empty.</summary>
     public string Name { get; }
 
+    /// <summary>The number of presets (instruments) in the bank.</summary>
     public int PresetCount => presets.Count;
 
     internal int SampleCount => pcm.Length;

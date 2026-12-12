@@ -8,12 +8,16 @@ namespace Aibell.Audio;
 /// </summary>
 public sealed class Mp4FragmentSamples
 {
+    /// <summary>The file offset of each sample.</summary>
     public List<long> Offsets { get; } = [];
 
+    /// <summary>The size of each sample in bytes.</summary>
     public List<int> Sizes { get; } = [];
 
+    /// <summary>The duration of each sample in media ticks.</summary>
     public List<long> Durations { get; } = [];
 
+    /// <summary>The 1-based sample description index of each sample.</summary>
     public List<int> Descriptions { get; } = [];
 }
 

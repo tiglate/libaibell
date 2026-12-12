@@ -4,6 +4,19 @@ namespace Aibell.Audio;
 /// Folds interleaved multi-channel audio (WAVE channel order) down to interleaved stereo. Create one per layout: a channel count, with the WAVE speaker
 /// mask of its channels when the decoder gives one (see <see cref="IAudioDecoder.ChannelMask"/>); mixing allocates nothing.
 /// </summary>
+/// <remarks>
+/// Front left and right go to their side at full level, the centre and the surround channels at −3 dB, a back centre to both sides at −6 dB, and
+/// the LFE is dropped. With more than two channels the weights are scaled so that no output can exceed the loudest input.
+/// </remarks>
+/// <example>
+/// <code language="csharp">
+/// ChannelMixer mixer = new(decoder.Channels, decoder.ChannelMask);
+/// float[] pcm = new float[1024 * decoder.Channels];
+/// float[] stereo = new float[1024 * 2];
+/// int frames = decoder.Read(pcm, 1024);
+/// mixer.ToStereo(pcm, stereo, frames);
+/// </code>
+/// </example>
 public sealed class ChannelMixer
 {
     private const float Centre = 0.70710678f;
@@ -12,11 +25,17 @@ public sealed class ChannelMixer
     private readonly float[] left;
     private readonly float[] right;
 
+    /// <summary>A mixer for the canonical layout of <paramref name="channels"/> channels.</summary>
+    /// <param name="channels">The channels of the source, at least 1.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channels"/> is less than 1.</exception>
     public ChannelMixer(int channels) : this(channels, 0)
     {
     }
 
     /// <summary>A mixer for <paramref name="channels"/> channels with these WAVE speakers; a mask of another channel count is ignored.</summary>
+    /// <param name="channels">The channels of the source, at least 1.</param>
+    /// <param name="mask">The WAVE speaker mask of the channels (<see cref="IAudioDecoder.ChannelMask"/>), or 0 for the canonical layout.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="channels"/> is less than 1.</exception>
     public ChannelMixer(int channels, int mask)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(channels, 1);
@@ -60,6 +79,7 @@ public sealed class ChannelMixer
         }
     }
 
+    /// <summary>The channels of the source the mixer was made for.</summary>
     public int Channels => channels;
 
     /// <summary>The WAVE speaker mask the mixer was made for (0: the canonical layout of the channel count).</summary>
@@ -78,6 +98,10 @@ public sealed class ChannelMixer
         return roles.ToString();
     }
 
+    /// <summary>Mixes <paramref name="frames"/> frames down to stereo. Mono is copied to both sides; stereo is copied as it is.</summary>
+    /// <param name="source">Interleaved frames of <see cref="Channels"/> channels.</param>
+    /// <param name="stereo">Room for <paramref name="frames"/> interleaved stereo frames; it must not overlap <paramref name="source"/>.</param>
+    /// <param name="frames">The frames to mix.</param>
     public void ToStereo(ReadOnlySpan<float> source, Span<float> stereo, int frames)
     {
         if (channels == 1)

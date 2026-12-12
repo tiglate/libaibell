@@ -52,6 +52,8 @@ public sealed class AlacFrameDecoder
     private readonly int signShift;
     private byte[] packet = new byte[4096 + AlacBitReader.Padding];
 
+    /// <summary>Creates a decoder for packets encoded with <paramref name="config"/>.</summary>
+    /// <param name="config">The stream's configuration, from its magic cookie.</param>
     public AlacFrameDecoder(AlacConfig config)
     {
         Config = config;
@@ -69,6 +71,7 @@ public sealed class AlacFrameDecoder
     {
     }
 
+    /// <summary>The configuration the decoder was made for.</summary>
     public AlacConfig Config { get; }
 
     /// <summary>

@@ -3,6 +3,7 @@ namespace Aibell.Audio.Aac;
 /// <summary>Why a ps_data() payload was rejected (plan §7 PS1, the PS rejection rule).</summary>
 public enum PsInvalidReason
 {
+    /// <summary>The payload was accepted.</summary>
     None,
 
     /// <summary>iid_mode or icc_mode 6 or 7 (reserved, Tables 8.24/8.27).</summary>

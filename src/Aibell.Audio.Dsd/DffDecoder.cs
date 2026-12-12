@@ -51,9 +51,23 @@ public sealed class DffDecoder : DsdDecoder
     }
 
     /// <summary>True when the bytes start a DSDIFF file.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) =>
         head.Length >= 16 && head[..4].SequenceEqual("FRM8"u8) && head.Slice(12, 4).SequenceEqual("DSD "u8);
 
+    /// <summary>Reads the headers and prepares the filter; the PCM rate is the DSD rate / 32.</summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not a DSDIFF file or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file uses a rate, channel count or feature the decoder does not implement.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using DffDecoder decoder = DffDecoder.Open(File.OpenRead(path));
+    /// Console.WriteLine($"DSD{decoder.DsdRate / 44100} → {decoder.SampleRate} Hz PCM");
+    /// </code>
+    /// </example>
     public static DffDecoder Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -190,6 +204,7 @@ public sealed class DffDecoder : DsdDecoder
         return [.. Enumerable.Range(0, ids.Length).OrderBy(c => Rank(ids[c])).ThenBy(c => c)];
     }
 
+    /// <inheritdoc />
     protected override void ReadBytes(long index, int count, byte[][] destination, int offset)
     {
         if (dst is not null)
@@ -250,5 +265,6 @@ public sealed class DffDecoder : DsdDecoder
         }
     }
 
+    /// <inheritdoc />
     protected override void DisposeStream() => stream.Dispose();
 }

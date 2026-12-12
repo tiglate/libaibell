@@ -5,7 +5,7 @@ namespace Aibell.Audio.Tta;
 /// <summary>
 /// Plays TTA1 (True Audio) files, simple or password-protected, from the TTA1 specification (first edition, 2026): an optional leading ID3v2 tag,
 /// the 22-byte header, the seek table and the frames. Frames decode on their own, so seeking is exact and needs no pre-roll; with a damaged seek
-/// table the file still plays from the start but cannot seek (clause 4.4). A current whose CRC fails plays as silence (clause 5.1). Output is
+/// table the file still plays from the start but cannot seek (clause 4.4). A frame whose CRC fails plays as silence (clause 5.1). Output is
 /// interleaved float in the WAVE channel order, which TTA keeps from its source.
 /// </summary>
 public sealed class TtaDecoder : IAudioDecoder
@@ -26,10 +26,13 @@ public sealed class TtaDecoder : IAudioDecoder
     private int consumedSamples;
     private long nextFramePosition;
 
+    /// <inheritdoc />
     public int SampleRate => header.SampleRate;
 
+    /// <inheritdoc />
     public int Channels => header.Channels;
 
+    /// <inheritdoc />
     public long TotalFrames => header.TotalSamples;
 
     /// <summary>The stream header.</summary>
@@ -58,6 +61,8 @@ public sealed class TtaDecoder : IAudioDecoder
     }
 
     /// <summary>True when the bytes (after any ID3v2 tag) start a TTA1 header.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => TtaHeader.Sniff(head);
 
     /// <summary>
@@ -75,6 +80,23 @@ public sealed class TtaDecoder : IAudioDecoder
     /// next: FFmpeg, tested as a black box, derives the key from them, so files it protects play too.
     /// </para>
     /// </summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <param name="password">The password of a protected file (format 2), or null.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not TTA1 or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream uses a feature the decoder does not implement.</exception>
+    /// <exception cref="AudioPasswordException">The file is password-protected and <paramref name="password"/> is null or wrong.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using TtaDecoder decoder = TtaDecoder.Open(File.OpenRead(path));
+    /// float[] buffer = new float[4096 * decoder.Channels];
+    /// while (decoder.Read(buffer, 4096) is int frames and &gt; 0)
+    /// {
+    ///     // Use buffer[..(frames * decoder.Channels)].
+    /// }
+    /// </code>
+    /// </example>
     public static TtaDecoder Open(Stream stream, string? password = null)
     {
         long start = stream.Position;
@@ -151,6 +173,7 @@ public sealed class TtaDecoder : IAudioDecoder
         return fits;
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         int channels = header.Channels;
@@ -224,6 +247,7 @@ public sealed class TtaDecoder : IAudioDecoder
         return filled;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         if (frame < 0 || frame > header.TotalSamples) return false;
@@ -241,5 +265,6 @@ public sealed class TtaDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose() => stream.Dispose();
 }

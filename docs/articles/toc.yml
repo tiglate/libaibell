@@ -1,0 +1,10 @@
+- name: Getting started
+  href: getting-started.md
+- name: Playing audio
+  href: playback.md
+- name: Architecture
+  href: architecture.md
+- name: Recipes
+  href: recipes.md
+- name: Building the documentation
+  href: building-docs.md
