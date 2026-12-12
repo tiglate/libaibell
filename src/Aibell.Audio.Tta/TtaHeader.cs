@@ -5,15 +5,19 @@ namespace Aibell.Audio.Tta;
 /// <summary>The 22-byte TTA1 stream header (TTA1 specification clause 4.2) and the frame partitioning it implies (clause 4.3).</summary>
 public sealed class TtaHeader
 {
+    /// <summary>The size of the header in bytes, its CRC included.</summary>
     public const int Length = 22;
 
     /// <summary>1 for the simple profile, 2 for the password-protected one.</summary>
     public int Format { get; }
 
+    /// <summary>The number of channels.</summary>
     public int Channels { get; }
 
+    /// <summary>Bits per sample, 16 to 24.</summary>
     public int BitsPerSample { get; }
 
+    /// <summary>The sample rate in hertz.</summary>
     public int SampleRate { get; }
 
     /// <summary>Samples per channel.</summary>
@@ -43,6 +47,8 @@ public sealed class TtaHeader
     public int FrameSamples(int frame) => frame < FrameCount - 1 ? FrameLength : (int)(TotalSamples - (long)(FrameCount - 1) * FrameLength);
 
     /// <summary>True when the bytes start a TTA1 header.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => head.Length >= 4 && head[..4].SequenceEqual("TTA1"u8);
 
     /// <summary>Parses and checks a header. Throws <see cref="InvalidDataException"/> when it is damaged or out of the TTA1 limits.</summary>

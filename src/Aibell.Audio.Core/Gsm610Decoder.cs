@@ -24,7 +24,10 @@ public sealed class Gsm610Decoder
         7, 2, 2, 6, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     ];
 
+    /// <summary>The number of parameters in a frame (table 1.1): 8 log-area ratios, then 17 for each of the 4 sub-frames.</summary>
     public const int Parameters = 76;
+
+    /// <summary>The samples one frame decodes to: 20 ms at 8 kHz.</summary>
     public const int FrameSamples = 160;
 
     private readonly short[] previousLarpp = new short[8];

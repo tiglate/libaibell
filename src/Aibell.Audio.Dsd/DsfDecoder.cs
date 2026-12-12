@@ -26,9 +26,23 @@ public sealed class DsfDecoder : DsdDecoder
     }
 
     /// <summary>True when the bytes start a DSF file.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) =>
         head.Length >= 32 && head[..4].SequenceEqual("DSD "u8) && head.Slice(28, 4).SequenceEqual("fmt "u8);
 
+    /// <summary>Reads the headers and prepares the filter; the PCM rate is the DSD rate / 32.</summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not a DSF file or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file uses a rate, channel count or feature the decoder does not implement.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using DsfDecoder decoder = DsfDecoder.Open(File.OpenRead(path));
+    /// Console.WriteLine($"DSD{decoder.DsdRate / 44100} → {decoder.SampleRate} Hz PCM");
+    /// </code>
+    /// </example>
     public static DsfDecoder Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -62,6 +76,7 @@ public sealed class DsfDecoder : DsdDecoder
         return new DsfDecoder(stream, rate, channels, sampleCount, dataStart, blockSize, bits == 1);
     }
 
+    /// <inheritdoc />
     protected override void ReadBytes(long index, int count, byte[][] destination, int offset)
     {
         int channels = Channels;
@@ -82,6 +97,7 @@ public sealed class DsfDecoder : DsdDecoder
         }
     }
 
+    /// <inheritdoc />
     protected override void DisposeStream() => stream.Dispose();
 
     private static void Reverse(Span<byte> bytes)

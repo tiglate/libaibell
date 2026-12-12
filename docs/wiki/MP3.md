@@ -1,0 +1,80 @@
+# MP3 (MPEG audio Layers I, II, III)
+
+![Lossy](https://img.shields.io/badge/type-lossy-2563eb)
+![Library](https://img.shields.io/badge/library-Aibell.Audio.Mp3-7c3aed)
+![Gapless](https://img.shields.io/badge/gapless-LAME%20tag-0891b2)
+
+MPEG-1, MPEG-2 and MPEG-2.5 audio, Layers I, II and III, written from ISO/IEC 11172-3 and 13818-3.
+
+## At a glance
+
+| | |
+| --- | --- |
+| **Class** | `Aibell.Audio.Mp3.Mp3Decoder` |
+| **Entry point** | `Mp3Decoder.Open(Stream)` |
+| **Detection** | no fixed signature: `AudioContainer.Unknown`, then `Mp3Decoder.Sniff(head)` |
+| **Versions** | MPEG-1 (32/44.1/48 kHz), MPEG-2 (16/22.05/24 kHz), MPEG-2.5 (8/11.025/12 kHz) |
+| **Layers** | I, II, III, including free-format bit rates |
+| **Channels** | mono, stereo, joint stereo (M/S and intensity), dual channel |
+| **Seeking** | exact, through an index of the frames (seekable streams) |
+| **Forward-only streams** | yes (plays from the start; no seeking) |
+| **Gapless** | Xing/Info/LAME tag: encoder delay and padding are trimmed (VBRI gives the frame count) |
+
+## Quick start
+
+```csharp
+using Aibell.Audio.Mp3;
+
+using Mp3Decoder mp3 = Mp3Decoder.Open(File.OpenRead("podcast.mp3"));
+Console.WriteLine($"{mp3.SampleRate} Hz, {mp3.Channels} ch, {mp3.TotalFrames} frames");
+```
+
+A leading ID3v2 tag is skipped automatically.
+
+### Sniffing helpers
+
+| Method | True when |
+| --- | --- |
+| `Mp3Decoder.Sniff(head)` | the bytes start with an ID3v2 tag or two valid frame headers in a row |
+| `Mp3Decoder.StartsWithFrame(head)` | the bytes start with a valid Layer III header |
+| `Mp3Decoder.StartsWithFrameAfterPadding(head)` | the same, after zero padding some taggers write |
+| `Mp3Decoder.ContainsFrameRun(data)` | three frames follow one another anywhere — a live stream joined mid-frame |
+
+## Decoding pipeline (Layer III)
+
+```mermaid
+flowchart LR
+    S[Sync + header] --> SI[Side info]
+    SI --> R[Bit reservoir<br/>main data]
+    R --> SF[Scale factors]
+    SF --> H[Huffman decode<br/>big values + count1]
+    H --> Q[Requantize]
+    Q --> ST[Stereo: M/S,<br/>intensity]
+    ST --> RO[Reorder short blocks]
+    RO --> AA[Alias reduction]
+    AA --> IM[IMDCT<br/>long / short / mixed]
+    IM --> PS[Polyphase<br/>synthesis]
+    PS --> O[float PCM]
+```
+
+Layers I and II skip the Huffman and IMDCT stages: subband samples go straight to the synthesis filterbank.
+
+## Gapless playback
+
+When the first frame is a Xing/Info frame with a LAME extension, the decoder drops the encoder delay (plus the decoder's own 529-sample
+delay) at the start and the padding at the end, and `TotalFrames` is the original length. Albums mastered gaplessly then play gaplessly.
+
+## Robustness
+
+The decoder resynchronizes after damage by requiring consecutive compatible frame headers. A frame that cannot be decoded is replaced by
+silence, so timing is preserved.
+
+## Limitations
+
+- ID3v1, ID3v2 and APE tag contents are skipped, not exposed.
+- Of a VBRI (Fraunhofer) header only the frame count is used: its seek table and the encoder delay are ignored, so such files are not trimmed gaplessly.
+- The MPEG-2 BC multichannel extension is not decoded; such files play as their backwards-compatible stereo.
+
+## See also
+
+[Matroska](Matroska.md) (A_MPEG/L1–L3) · [AAC](AAC.md) (MPEG-TS can carry MP3) · [Home](Home.md)

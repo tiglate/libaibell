@@ -76,3 +76,8 @@ __pycache__/
 
 # Runtime-specific lock files written by consumers that publish with -p:NuGetLockFilePath
 packages.*-*.lock.json
+
+# docfx output
+docs/_site/
+docs/api/*.yml
+docs/api/.manifest

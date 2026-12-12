@@ -19,9 +19,10 @@ $solution = Join-Path $repoRoot 'libaibell.slnx'
 $configuration = if ($env:CONFIGURATION) { $env:CONFIGURATION } else { 'Debug' }
 
 function Show-Usage {
-    Write-Host 'Usage: ./make.ps1 {build|test|coverage|format|clean} [arguments]'
+    Write-Host 'Usage: ./make.ps1 {build|test|coverage|format|clean|docs} [arguments]'
     Write-Host 'Set CONFIGURATION=Release to override the default Debug configuration.'
     Write-Host 'coverage measures the codecs on Linux x64 with CONFIGURATION=Debug and checks tests/coverage-baseline.json.'
+    Write-Host 'docs builds the documentation site into docs/_site with docfx; add --serve to browse it on http://localhost:8080.'
 }
 
 function Test-LinuxX64 {
@@ -70,6 +71,11 @@ switch ($Action) {
             exit 1
         }
         if (Test-Path -LiteralPath $artifactsDir) { Remove-Item -LiteralPath $artifactsDir -Recurse -Force }
+    }
+    'docs' {
+        Set-Location $repoRoot
+        Invoke-Native dotnet @('tool', 'restore')
+        Invoke-Native dotnet (@('tool', 'run', 'docfx', '--', 'docs/docfx.json') + $Arguments)
     }
     default {
         Show-Usage

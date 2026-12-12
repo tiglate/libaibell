@@ -38,15 +38,21 @@ public sealed class OggFlacDecoder : IAudioDecoder
         frameDecoder = new FlacFrameDecoder(info.Channels, info.BitsPerSample, info.MaxBlockSize);
     }
 
+    /// <inheritdoc />
     public int SampleRate => info.SampleRate;
 
+    /// <inheritdoc />
     public int Channels => info.Channels;
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
+    /// <summary>Bits per sample of the encoded audio (4 to 32), from STREAMINFO.</summary>
     public int BitsPerSample => info.BitsPerSample;
 
     /// <summary>True when the bytes start an Ogg stream carrying FLAC.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head)
     {
         if (head.Length < 28 || !head[..4].SequenceEqual("OggS"u8)) return false;
@@ -59,6 +65,21 @@ public sealed class OggFlacDecoder : IAudioDecoder
         packet.Length >= 13 && packet[0] == 0x7F && packet.Slice(1, 4).SequenceEqual("FLAC"u8) && packet.Slice(9, 4).SequenceEqual("fLaC"u8);
 
     /// <summary>Reads the header packets and decodes the first frame. Throws <see cref="InvalidDataException"/> or <see cref="NotSupportedException"/>.</summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not Ogg FLAC or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream uses a feature the decoder does not implement.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using OggFlacDecoder decoder = OggFlacDecoder.Open(File.OpenRead(path));
+    /// float[] buffer = new float[4096 * decoder.Channels];
+    /// while (decoder.Read(buffer, 4096) is int frames and &gt; 0)
+    /// {
+    ///     // Use buffer[..(frames * decoder.Channels)].
+    /// }
+    /// </code>
+    /// </example>
     public static OggFlacDecoder Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -79,6 +100,7 @@ public sealed class OggFlacDecoder : IAudioDecoder
         return decoder;
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -95,6 +117,7 @@ public sealed class OggFlacDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -116,6 +139,7 @@ public sealed class OggFlacDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose()
     {
         if (disposed) return;

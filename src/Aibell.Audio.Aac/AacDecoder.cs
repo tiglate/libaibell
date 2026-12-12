@@ -5,8 +5,31 @@ namespace Aibell.Audio.Aac;
 /// decoding a frame allocates nothing in the steady state. A frame that fails to decode throws <see cref="AacException"/>; the decoder stays usable
 /// and the caller decides whether to <see cref="Conceal"/> the gap with silence.
 /// </summary>
+/// <remarks>
+/// This is the frame-level decoder behind <see cref="Mp4AacDecoder"/>. Use it directly for streams that arrive as ADTS frames (internet radio,
+/// HLS), with <see cref="AdtsFrameReader"/> to cut the bytes into frames.
+/// </remarks>
+/// <example>
+/// <code language="csharp">
+/// AdtsFrameReader frames = new();
+/// AacDecoder aac = new();
+/// float[] stereo = new float[2 * 2048];
+/// int read;
+/// while ((read = network.Read(frames.GetWriteBuffer())) &gt; 0)
+/// {
+///     frames.Advance(read);
+///     while (frames.TryRead(out AdtsHeader header, out ReadOnlySpan&lt;byte&gt; payload))
+///     {
+///         try { aac.Decode(header, payload); }
+///         catch (AacException) { aac.Conceal(aac.Channels); }
+///         int count = aac.MixToStereo(stereo); // count frames at aac.OutputSampleRate
+///     }
+/// }
+/// </code>
+/// </example>
 public sealed class AacDecoder
 {
+    /// <summary>The samples per channel of one AAC core block.</summary>
     public const int FrameLength = 1024;
     private const int MaxChannels = 8;
     private const int MaxCouplings = 4;
@@ -100,6 +123,7 @@ public sealed class AacDecoder
     private bool reconfigurePending;
     private bool headerFlagSeen;
 
+    /// <summary>Creates a decoder with buffers for up to eight channels; it configures itself from the first frame.</summary>
     public AacDecoder()
     {
         for (int i = 0; i < MaxChannels; i++)
@@ -192,7 +216,7 @@ public sealed class AacDecoder
     /// <summary>True once a block has decoded: from then on a failed block is concealed at the committed format (P4); before, it publishes nothing (P6).</summary>
     public bool FormatCommitted => formatCommitted;
 
-    /// <summary>The decoded samples of an output channel after <see cref="Decode"/>: <see cref="OutputFrameLength"/> floats in ±1.</summary>
+    /// <summary>The decoded samples of an output channel after <see cref="Decode(in AdtsHeader, ReadOnlySpan{byte})"/>: <see cref="OutputFrameLength"/> floats in ±1.</summary>
     public ReadOnlySpan<float> GetChannel(int channel) => sbrActive ? sbr!.Output(channel) : output[channel];
 
     /// <summary>

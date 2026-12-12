@@ -8,11 +8,13 @@ namespace Aibell.Audio.Dsd;
 /// gain is applied. Checked during development against ffmpeg's DSD decoder (resampled to the same rate): 73.5 dB below 20 kHz, unity gain, with
 /// ffmpeg 1.25 output samples later.
 /// </summary>
+/// <remarks>Open files with <see cref="DsfDecoder.Open"/> or <see cref="DffDecoder.Open"/>; derive from this class to read DSD from another container.</remarks>
 public abstract class DsdDecoder : IAudioDecoder
 {
     /// <summary>DSD samples per PCM sample.</summary>
     public const int Ratio = 32;
 
+    /// <summary>The length of the low-pass filter in DSD samples.</summary>
     public const int Taps = 2048;
 
     private const int BytesPerFrame = Ratio / 8;
@@ -35,6 +37,12 @@ public abstract class DsdDecoder : IAudioDecoder
     private long position;
     private bool disposed;
 
+    /// <summary>Sets up the filter for a stream of <paramref name="channels"/> channels at <paramref name="dsdRate"/>.</summary>
+    /// <param name="dsdRate">The DSD sample rate in hertz, a multiple of <see cref="Ratio"/>.</param>
+    /// <param name="channels">The number of channels, 1 to 8.</param>
+    /// <param name="sampleCount">The DSD samples per channel.</param>
+    /// <exception cref="NotSupportedException">The rate is not a positive multiple of <see cref="Ratio"/>, or the channel count is outside 1 to 8.</exception>
+    /// <exception cref="InvalidDataException"><paramref name="sampleCount"/> is negative.</exception>
     protected DsdDecoder(int dsdRate, int channels, long sampleCount)
     {
         if (dsdRate <= 0 || dsdRate % Ratio != 0) throw new NotSupportedException($"A DSD rate of {dsdRate} Hz is not supported.");
@@ -53,20 +61,29 @@ public abstract class DsdDecoder : IAudioDecoder
     /// <summary>The DSD sample rate (2,822,400 Hz for DSD64).</summary>
     public int DsdRate { get; }
 
+    /// <inheritdoc />
     public int SampleRate { get; }
 
+    /// <inheritdoc />
     public int Channels => channels;
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
     /// <summary>
     /// Copies <paramref name="count"/> bytes of every channel starting at byte <paramref name="index"/> (within the data, before the end) into
     /// <paramref name="destination"/>[c] at <paramref name="offset"/>, most significant bit first (the earliest sample in bit 7).
     /// </summary>
+    /// <param name="index">The first byte to copy, per channel, counted from the start of the data.</param>
+    /// <param name="count">The bytes to copy for each channel.</param>
+    /// <param name="destination">One array per channel.</param>
+    /// <param name="offset">Where in each array to write.</param>
     protected abstract void ReadBytes(long index, int count, byte[][] destination, int offset);
 
+    /// <summary>Disposes the stream the decoder reads; called once, by <see cref="Dispose"/>.</summary>
     protected abstract void DisposeStream();
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -87,6 +104,7 @@ public abstract class DsdDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -94,6 +112,7 @@ public abstract class DsdDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose()
     {
         if (disposed) return;

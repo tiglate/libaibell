@@ -5,6 +5,10 @@ namespace Aibell.Audio.Matroska;
 /// the Matroska cover art convention: the normal cover is named "cover.jpg" or "cover.png" (case-sensitive), its landscape variant "cover_land",
 /// and the small ones are prefixed "small_".
 /// </summary>
+/// <param name="FileName">The attachment's file name (FileName).</param>
+/// <param name="MediaType">The media type, <c>image/jpeg</c> or <c>image/png</c>.</param>
+/// <param name="Description">The attachment's description (FileDescription), or null.</param>
+/// <param name="Data">The image bytes.</param>
 public sealed record MatroskaPicture(string FileName, string MediaType, string? Description, byte[] Data)
 {
     /// <summary>True for the normal (portrait or square) cover.</summary>

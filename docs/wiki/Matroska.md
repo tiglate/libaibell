@@ -1,0 +1,102 @@
+# Matroska and WebM
+
+![Container](https://img.shields.io/badge/type-container-0891b2)
+![Library](https://img.shields.io/badge/library-Aibell.Audio.Matroska-7c3aed)
+![Tags](https://img.shields.io/badge/tags-read%20%2B%20write-16a34a)
+
+Plays the audio of `.mka`, `.mkv` and `.webm` files, reads their tags and cover art, and edits both in place without moving the audio.
+
+## At a glance
+
+| | |
+| --- | --- |
+| **Classes** | `MatroskaDecoder`, `MatroskaTags`, `MatroskaPictures`, `MatroskaPicture`, `MatroskaTagWriter`, `MatroskaTagEdit`, `MatroskaArtworkEdit` |
+| **Entry point** | `MatroskaDecoder.Open(Stream)` — seekable stream at the file start |
+| **Detection** | `AudioContainer.Matroska` (any EBML document) |
+| **Track chosen** | the first audio track with a codec listed below |
+| **Seeking** | exact, on every codec (Opus decodes 160 ms of pre-roll) |
+| **Gapless** | `CodecDelay` trims the start, `DiscardPadding` of the last block trims the end |
+
+## Codecs inside Matroska
+
+| Codec ID | Played by | Notes |
+| --- | --- | --- |
+| `A_OPUS` | [Opus](Opus.md) | pre-skip taken from `CodecDelay` |
+| `A_VORBIS` | [Vorbis](Vorbis.md) | three Xiph-laced headers |
+| `A_AAC`, legacy `A_AAC/MPEG2/…`, `A_AAC/MPEG4/…` | [AAC](AAC.md) | config rebuilt for legacy IDs |
+| `A_FLAC` | [FLAC](FLAC.md) | |
+| `A_ALAC` | [ALAC](ALAC.md) | |
+| `A_TTA1` | [TTA](TTA.md) | |
+| `A_MPEG/L1`, `L2`, `L3` | [MP3](MP3.md) | |
+| `A_PCM/INT/LIT`, `A_PCM/INT/BIG`, `A_PCM/FLOAT/IEEE` | built in | |
+| `A_MS/ACM` | [WAV](WAV.md) | any WAVE format the WAV decoder plays (PCM, float, ADPCM, GSM…) |
+
+## Quick start
+
+```csharp
+using Aibell.Audio.Core;
+using Aibell.Audio.Matroska;
+
+using IAudioDecoder mka = MatroskaDecoder.Open(File.OpenRead("concert.mka"));
+
+using FileStream file = File.OpenRead("concert.mka");
+MatroskaTags tags = MatroskaTags.Read(file);
+Console.WriteLine($"{tags.Artist} – {tags.Title} ({tags.Duration:m\\:ss}), {tags.SampleRate} Hz");
+
+file.Position = 0;
+IReadOnlyList<MatroskaPicture> pictures = MatroskaPictures.Read(file);
+MatroskaPicture? cover = pictures.FirstOrDefault(p => p.IsFrontCover);
+if (cover is not null) File.WriteAllBytes(cover.FileName, cover.Data);
+```
+
+## Reading tags
+
+| `MatroskaTags` field | Matroska tag (track level, then album level) |
+| --- | --- |
+| `Title` | `TITLE`, else the segment title |
+| `Artist`, `Genre`, `Composer`, `Comment` | `ARTIST`, `GENRE`, `COMPOSER`, `COMMENT` |
+| `Album` | `ALBUM`, else `TITLE` of the album Tag (TargetTypeValue 50) |
+| `AlbumArtist` | `ALBUM_ARTIST`, else `ARTIST` of the album Tag |
+| `TrackNumber` / `DiscNumber` | `PART_NUMBER` / `DISC` |
+| `Year` | `DATE_RELEASED`, `DATE_RECORDED`, `DATE` or `YEAR` |
+| `Duration`, `SampleRate`, `Channels` | from the decoder when it can play the track |
+
+## Writing tags and artwork
+
+```csharp
+File.Copy("song.mka", "song.tagged.mka", overwrite: true);
+using FileStream file = new("song.tagged.mka", FileMode.Open, FileAccess.ReadWrite);
+if (MatroskaTagWriter.Restriction(file) is string reason) throw new NotSupportedException(reason);
+file.Position = 0;
+MatroskaTagWriter.Write(file, new MatroskaTagEdit(Title: "New title", Year: 2026,
+    Artwork: new MatroskaArtworkEdit(null, File.ReadAllBytes("cover.jpg"))));
+```
+
+| `MatroskaArtworkEdit` | Effect |
+| --- | --- |
+| `(null, bytes)` | adds a picture (the front cover when there is none) |
+| `(index, bytes)` | replaces picture `index` of `MatroskaPictures.Read` |
+| `(index, null)` | removes picture `index` |
+
+```mermaid
+flowchart TD
+    W[MatroskaTagWriter.Write] --> F{New Tags element<br/>fits in the old place<br/>+ following Void?}
+    F -- yes --> R[Overwrite in place,<br/>leftover becomes Void]
+    F -- no --> A[Old Tags → Void,<br/>new Tags appended,<br/>Segment size + SeekHead updated]
+    R --> D[Audio clusters never move]
+    A --> D
+```
+
+> [!WARNING]
+> `Write` changes the file in place. Work on a copy, or make sure you can recover the original, as the example does.
+
+## Limitations
+
+- Only the first playable audio track is decoded; there is no track selection.
+- Header-stripped (content compression) and encrypted tracks are not played.
+- Files written live (unknown-size Segment or elements) or with data after the Segment cannot be tagged.
+- WebM has no attachments, so its pictures cannot be changed (`MatroskaTagWriter.ArtworkRestriction` says so).
+
+## See also
+
+[Ogg](Ogg.md) · [Opus](Opus.md) · [Vorbis](Vorbis.md) · [Home](Home.md)

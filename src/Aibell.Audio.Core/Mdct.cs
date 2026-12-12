@@ -13,6 +13,9 @@ public sealed class Dct4
     private readonly float[] work;
     private readonly float[] spectrum;
 
+    /// <summary>Precomputes the rotations and the FFT for transforms of <paramref name="size"/> points.</summary>
+    /// <param name="size">The transform size M, even and at least 2.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is odd or less than 2.</exception>
     public Dct4(int size)
     {
         if (size < 2 || (size & 1) != 0) throw new ArgumentOutOfRangeException(nameof(size));
@@ -34,8 +37,12 @@ public sealed class Dct4
         spectrum = new float[2 * n];
     }
 
+    /// <summary>The transform size M.</summary>
     public int Size => m;
 
+    /// <summary>Computes the unscaled DCT-IV of <paramref name="input"/> into <paramref name="output"/>.</summary>
+    /// <param name="input">M input values.</param>
+    /// <param name="output">Room for M output values; it may be the same buffer as <paramref name="input"/>.</param>
     public void Transform(ReadOnlySpan<float> input, Span<float> output)
     {
         int n = m / 2;
@@ -67,6 +74,9 @@ public sealed class Imdct
     private readonly Dct4 dct;
     private readonly float[] u;
 
+    /// <summary>An inverse MDCT of <paramref name="coefficients"/> coefficients (2 × <paramref name="coefficients"/> output samples).</summary>
+    /// <param name="coefficients">The number of coefficients M, even and at least 2.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="coefficients"/> is odd or less than 2.</exception>
     public Imdct(int coefficients)
     {
         m = coefficients;
@@ -74,8 +84,13 @@ public sealed class Imdct
         u = new float[coefficients];
     }
 
+    /// <summary>The number of coefficients M.</summary>
     public int Coefficients => m;
 
+    /// <summary>Computes the 2M time samples of the M coefficients in <paramref name="spectrum"/>, before windowing and overlap-add.</summary>
+    /// <param name="spectrum">M coefficients.</param>
+    /// <param name="output">Room for 2M samples.</param>
+    /// <param name="scale">The factor every output sample is multiplied by.</param>
     public void Transform(ReadOnlySpan<float> spectrum, Span<float> output, float scale)
     {
         dct.Transform(spectrum, u);

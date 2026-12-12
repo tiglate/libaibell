@@ -36,22 +36,42 @@ public sealed class WmaDecoder : IAudioDecoder
         TotalFrames = reader.DurationFrames;
     }
 
+    /// <inheritdoc />
     public int SampleRate => codec.SampleRate;
 
+    /// <inheritdoc />
     public int Channels => codec.Channels;
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
     /// <summary>The descriptor of the stream being decoded.</summary>
     public WmaFormat Format => reader.Format;
 
     /// <summary>True when the bytes start an ASF file.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => AsfReader.Sniff(head);
 
     /// <summary>
     /// Reads the ASF header from the stream's current position (the stream must seek) and prepares the first WMA Standard audio stream.
     /// Throws <see cref="InvalidDataException"/> or <see cref="NotSupportedException"/>.
     /// </summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not an ASF file or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, the file is protected (DRM), or it holds no WMA Standard stream (WMA Professional, Lossless and Voice).</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using WmaDecoder decoder = WmaDecoder.Open(File.OpenRead(path));
+    /// float[] buffer = new float[4096 * decoder.Channels];
+    /// while (decoder.Read(buffer, 4096) is int frames and &gt; 0)
+    /// {
+    ///     // Use buffer[..(frames * decoder.Channels)].
+    /// }
+    /// </code>
+    /// </example>
     public static WmaDecoder Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -60,6 +80,7 @@ public sealed class WmaDecoder : IAudioDecoder
         return new WmaDecoder(stream, reader);
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -172,6 +193,7 @@ public sealed class WmaDecoder : IAudioDecoder
         firstFrames.Add(firstFrames[^1] + codec.CompletedFrames(data));
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -225,6 +247,7 @@ public sealed class WmaDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose()
     {
         if (disposed) return;

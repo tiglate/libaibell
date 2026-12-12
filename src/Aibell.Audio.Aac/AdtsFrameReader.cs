@@ -22,6 +22,7 @@ public sealed class AdtsFrameReader
     /// <summary>Bytes discarded since the start because they were not part of a frame.</summary>
     public long SkippedBytes { get; private set; }
 
+    /// <summary>Frames returned by <see cref="TryRead"/> since the start.</summary>
     public long Frames { get; private set; }
 
     /// <summary>Offset, counted from the first byte ever written, of the frame most recently returned by <see cref="TryRead"/>.</summary>
@@ -57,6 +58,9 @@ public sealed class AdtsFrameReader
         return buffer.AsSpan(end);
     }
 
+    /// <summary>Commits <paramref name="count"/> bytes written into the span from <see cref="GetWriteBuffer"/>.</summary>
+    /// <param name="count">The bytes written, at most the length of that span.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is negative or larger than the free space.</exception>
     public void Advance(int count)
     {
         if (count < 0 || end + count > buffer.Length) throw new ArgumentOutOfRangeException(nameof(count));

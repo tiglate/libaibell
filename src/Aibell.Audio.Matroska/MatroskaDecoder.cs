@@ -23,12 +23,24 @@ namespace Aibell.Audio.Matroska;
 public static class MatroskaDecoder
 {
     /// <summary>True when the bytes start an EBML document, as Matroska and WebM files do.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => MatroskaTrack.Sniff(head);
 
     /// <summary>
     /// Opens a Matroska or WebM file (seekable, positioned at its start). Throws <see cref="NotSupportedException"/> when it holds no track this
     /// player can decode and <see cref="InvalidDataException"/> when it is damaged.
     /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder for the first audio track with a supported codec, positioned at its first frame.</returns>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file has no audio track with a supported codec.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using IAudioDecoder decoder = MatroskaDecoder.Open(File.OpenRead("concert.mka"));
+    /// Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} ch, {decoder.TotalFrames} frames");
+    /// </code>
+    /// </example>
     public static IAudioDecoder Open(Stream stream)
     {
         MatroskaTrack track = MatroskaTrack.Read(stream);

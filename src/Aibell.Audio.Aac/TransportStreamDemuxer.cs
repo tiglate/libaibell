@@ -5,10 +5,20 @@ public enum TransportAudioKind
 {
     /// <summary>No program map seen yet, or it lists no audio.</summary>
     None,
+
+    /// <summary>AAC in ADTS frames (stream_type 0x0F): feed the output to <see cref="AdtsFrameReader"/>.</summary>
     AacAdts,
+
+    /// <summary>AAC in LATM/LOAS (stream_type 0x11), which this library does not parse.</summary>
     AacLatm,
+
+    /// <summary>MPEG-1/2 audio (stream_type 0x03 or 0x04): MP3 and its layers.</summary>
     MpegAudio,
+
+    /// <summary>Dolby AC-3 or E-AC-3.</summary>
     Ac3,
+
+    /// <summary>Another audio format.</summary>
     Other
 }
 
@@ -44,15 +54,20 @@ public sealed class TransportStreamDemuxer
         this.onDiscontinuity = onDiscontinuity;
     }
 
+    /// <summary>The format of the chosen audio stream, from the program map.</summary>
     public TransportAudioKind Kind { get; private set; }
 
     /// <summary>The PMT stream_type of the chosen audio stream, or -1.</summary>
     public int StreamType { get; private set; } = -1;
 
+    /// <summary>Bytes discarded because they did not line up with transport packets.</summary>
     public long SkippedBytes { get; private set; }
 
+    /// <summary>Transport packets processed.</summary>
     public long Packets { get; private set; }
 
+    /// <summary>Feeds more transport stream bytes, in any chunking; elementary stream bytes go to the sink as they are found.</summary>
+    /// <param name="data">The next bytes of the stream.</param>
     public void Push(ReadOnlySpan<byte> data)
     {
         while (!data.IsEmpty)

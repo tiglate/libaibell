@@ -5,6 +5,17 @@ namespace Aibell.Audio.Matroska;
 /// <summary>
 /// The library fields <see cref="MatroskaTagWriter"/> can change. A null field is left as it is; an empty text (or 0 for a number) removes it.
 /// </summary>
+/// <param name="Title">The new TITLE.</param>
+/// <param name="Artist">The new ARTIST.</param>
+/// <param name="Album">The new album title.</param>
+/// <param name="AlbumArtist">The new ALBUM_ARTIST.</param>
+/// <param name="Genre">The new GENRE.</param>
+/// <param name="Composer">The new COMPOSER.</param>
+/// <param name="Comment">The new COMMENT.</param>
+/// <param name="Year">The new year (DATE).</param>
+/// <param name="TrackNumber">The new track number (PART_NUMBER).</param>
+/// <param name="DiscNumber">The new disc number (DISC).</param>
+/// <param name="Artwork">A change to the pictures, or null to leave them.</param>
 public sealed record MatroskaTagEdit(
     string? Title = null,
     string? Artist = null,
@@ -23,6 +34,8 @@ public sealed record MatroskaTagEdit(
 /// replaced by <see cref="ImageData"/> (JPEG or PNG), or removed when it is null; a null index adds the image, as the normal cover ("cover.jpg"
 /// or "cover.png", first in storage order) when the file has none, else as another picture.
 /// </summary>
+/// <param name="Index">The picture to replace or remove, or null to add one.</param>
+/// <param name="ImageData">The JPEG or PNG bytes, or null to remove the picture at <paramref name="Index"/>.</param>
 public sealed record MatroskaArtworkEdit(int? Index, byte[]? ImageData);
 
 /// <summary>
@@ -36,6 +49,16 @@ public sealed record MatroskaArtworkEdit(int? Index, byte[]? ImageData);
 /// attachments (Attachments / AttachedFile, RFC 9559 section 5.1.6) and are placed the same way; other attached files are kept byte for byte.
 /// WebM has no attachments, so its pictures cannot be changed.
 /// </summary>
+/// <example>
+/// <code language="csharp">
+/// File.Copy("song.mka", "song.tagged.mka", overwrite: true);
+/// using FileStream file = new("song.tagged.mka", FileMode.Open, FileAccess.ReadWrite);
+/// if (MatroskaTagWriter.Restriction(file) is string reason) throw new NotSupportedException(reason);
+/// file.Position = 0;
+/// MatroskaTagWriter.Write(file, new MatroskaTagEdit(Title: "New title", Year: 2026,
+///     Artwork: new MatroskaArtworkEdit(null, File.ReadAllBytes("cover.jpg"))));
+/// </code>
+/// </example>
 public static class MatroskaTagWriter
 {
     private const long EbmlHeader = 0x1A45DFA3, Segment = 0x18538067, SeekHead = 0x114D9B74, Seek = 0x4DBB, SeekIdElement = 0x53AB, SeekPosition = 0x53AC;

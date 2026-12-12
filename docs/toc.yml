@@ -1,0 +1,9 @@
+- name: Home
+  href: index.md
+- name: Guide
+  href: articles/
+- name: Codecs
+  href: wiki/toc.yml
+- name: API Reference
+  href: api/
+  homepage: api/index.md

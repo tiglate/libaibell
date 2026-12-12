@@ -8,6 +8,26 @@ namespace Aibell.Audio.Matroska;
 /// track (else the segment duration). A Tag's TargetTypeValue says what it describes: 50 the album, 30 the track; a Tag without one is read as
 /// describing the track, as FFmpeg and most taggers write them.
 /// </summary>
+/// <param name="Title">TITLE of the track, else the segment title; null when there is none.</param>
+/// <param name="Artist">ARTIST, or null.</param>
+/// <param name="Album">ALBUM of the track, else TITLE of the album-level Tag (TargetTypeValue 50); null when there is none.</param>
+/// <param name="AlbumArtist">ALBUM_ARTIST of the track, else ARTIST of the album-level Tag; null when there is none.</param>
+/// <param name="Genre">GENRE, or null.</param>
+/// <param name="Composer">COMPOSER, or null.</param>
+/// <param name="Comment">COMMENT, or null.</param>
+/// <param name="TrackNumber">PART_NUMBER (or TRACKNUMBER) of the track, or 0.</param>
+/// <param name="DiscNumber">DISC of the track, else PART_NUMBER of the album level; 0 when there is none.</param>
+/// <param name="Year">The year of DATE_RELEASED, DATE_RECORDED, DATE or YEAR, or 0.</param>
+/// <param name="Duration">The exact length of the audio when <see cref="MatroskaDecoder"/> can play it, else the segment duration.</param>
+/// <param name="SampleRate">The sample rate of the audio track in hertz, or 0.</param>
+/// <param name="Channels">The channels of the audio track, or 0.</param>
+/// <example>
+/// <code language="csharp">
+/// using FileStream file = File.OpenRead("album.mka");
+/// MatroskaTags tags = MatroskaTags.Read(file);
+/// Console.WriteLine($"{tags.Artist} – {tags.Title} ({tags.Duration:m\\:ss})");
+/// </code>
+/// </example>
 public sealed record MatroskaTags(
     string? Title,
     string? Artist,

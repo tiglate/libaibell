@@ -3,6 +3,13 @@ namespace Aibell.Audio.Ogg;
 /// <summary>One packet of the logical stream being followed.</summary>
 public readonly ref struct OggPacket
 {
+    /// <summary>Creates a packet; the reader makes these, and tests may too.</summary>
+    /// <param name="data">The packet's bytes.</param>
+    /// <param name="pageGranule">The granule position of the page it ends on, or -1 (see <see cref="PageGranule"/>).</param>
+    /// <param name="beginOfStream">True for the first packet of a logical stream.</param>
+    /// <param name="endOfStream">True for the last packet of a logical stream.</param>
+    /// <param name="lostBefore">True when data was lost just before this packet.</param>
+    /// <param name="pageOffset">The stream offset of the page it ends on.</param>
     public OggPacket(ReadOnlySpan<byte> data, long pageGranule, bool beginOfStream, bool endOfStream, bool lostBefore, long pageOffset)
     {
         Data = data;
@@ -13,6 +20,7 @@ public readonly ref struct OggPacket
         PageOffset = pageOffset;
     }
 
+    /// <summary>The packet's bytes, valid until the reader's next call.</summary>
     public ReadOnlySpan<byte> Data { get; }
 
     /// <summary>The granule position of the page this packet ends on, when it is the last packet completed on that page; otherwise -1.</summary>
@@ -36,6 +44,16 @@ public readonly ref struct OggPacket
 /// page drops the packet it interrupted. The stream followed is the first one whose opening packet <c>accepts</c> approves; when it ends, the next such
 /// stream (a chained link) is followed.
 /// </summary>
+/// <example>
+/// <code language="csharp">
+/// OggPacketReader reader = new(stream, packet =&gt; packet.StartsWith("OpusHead"u8));
+/// while (reader.ReadPacket(out OggPacket packet))
+/// {
+///     if (packet.LostBefore) { /* conceal the gap */ }
+///     Handle(packet.Data);
+/// }
+/// </code>
+/// </example>
 public sealed class OggPacketReader
 {
     private readonly OggPageReader pages;
@@ -54,16 +72,23 @@ public sealed class OggPacketReader
     private int bodyOffset;
     private bool packetStartsOnPage;
 
+    /// <summary>Creates a reader that follows the streams whose first packet <paramref name="accepts"/> approves.</summary>
+    /// <param name="stream">The Ogg data; it is not disposed by the reader. Seeking needs a seekable stream with a known length.</param>
+    /// <param name="accepts">Tells whether the opening packet of a logical stream is one to follow (a codec's identification header).</param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     public OggPacketReader(Stream stream, Func<ReadOnlySpan<byte>, bool> accepts)
     {
         pages = new OggPageReader(stream);
         this.accepts = accepts;
     }
 
+    /// <summary>The page reader underneath, for seeking by page (see <see cref="OggSeeker"/>).</summary>
     public OggPageReader Pages => pages;
 
+    /// <summary>True when the stream can seek and its length is known.</summary>
     public bool CanSeek => pages.CanSeek;
 
+    /// <summary>The serial number of the logical stream being followed (0 before the first one is found).</summary>
     public uint SerialNumber => serial;
 
     /// <summary>Forgets the packet in progress and continues at the first intact page at or after <paramref name="offset"/> that belongs to the followed stream.</summary>
@@ -244,7 +269,7 @@ public static class OggSeeker
         return offset >= 0;
     }
 
-    /// <summary>Finds the last page of the stream that has a granule position, scanning the final part of the data. Returns the number of pages of other streams seen after it via <paramref name="foreignPagesAfter"/>.</summary>
+    /// <summary>Finds the last page of the stream that has a granule position, scanning the final part of the data. <paramref name="foreignAfter"/> tells whether pages of other streams follow it (a chained link).</summary>
     public static bool FindLastPage(OggPageReader pages, uint serial, long start, long end, out OggPageHeader last, out bool foreignAfter)
     {
         last = default;

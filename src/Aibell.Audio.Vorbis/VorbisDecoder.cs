@@ -37,13 +37,18 @@ public sealed class VorbisDecoder : IAudioDecoder
         streamEnd = packets.CanSeek ? packets.Pages.Length : -1;
     }
 
+    /// <inheritdoc />
     public int SampleRate => identification.SampleRate;
 
+    /// <inheritdoc />
     public int Channels => identification.Channels;
 
+    /// <inheritdoc />
     public long TotalFrames { get; }
 
     /// <summary>True when the bytes start an Ogg stream carrying Vorbis.</summary>
+    /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
+    /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head)
     {
         // "OggS", then the first page's segment table and its first packet: 27 header bytes + one lace + the identification header's first 7 bytes.
@@ -52,6 +57,22 @@ public sealed class VorbisDecoder : IAudioDecoder
         return head.Length >= 27 + segments + 7 && VorbisIdentification.IsIdentification(head[(27 + segments)..]);
     }
 
+    /// <summary>Reads the three Vorbis headers. On a seekable stream the length is read from the last page.</summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not Ogg Vorbis or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream uses a feature the decoder does not implement.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using VorbisDecoder decoder = VorbisDecoder.Open(File.OpenRead(path));
+    /// float[] buffer = new float[4096 * decoder.Channels];
+    /// while (decoder.Read(buffer, 4096) is int frames and &gt; 0)
+    /// {
+    ///     // Use buffer[..(frames * decoder.Channels)].
+    /// }
+    /// </code>
+    /// </example>
     public static VorbisDecoder Open(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -73,6 +94,7 @@ public sealed class VorbisDecoder : IAudioDecoder
         return decoder;
     }
 
+    /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -89,6 +111,7 @@ public sealed class VorbisDecoder : IAudioDecoder
         return produced;
     }
 
+    /// <inheritdoc />
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
@@ -119,6 +142,7 @@ public sealed class VorbisDecoder : IAudioDecoder
         return true;
     }
 
+    /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose()
     {
         if (disposed) return;
