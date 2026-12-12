@@ -11,7 +11,7 @@ namespace Aibell.Audio;
 /// </remarks>
 /// <example>
 /// <code language="csharp">
-/// using IAudioDecoder decoder = new FlacDecoder(File.OpenRead("song.flac"));
+/// using IAudioDecoder decoder = FlacDecoder.Open(File.OpenRead("song.flac"));
 /// float[] buffer = new float[4096 * decoder.Channels];
 /// int frames;
 /// while ((frames = decoder.Read(buffer, 4096)) &gt; 0)

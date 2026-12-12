@@ -8,7 +8,7 @@ namespace Aibell.Audio.Vorbis;
 /// Both floor types are decoded: floor 1, and floor 0 (the LSP envelope of the encoders before libVorbis 1.0). Decoding allocates nothing once the stream
 /// has played a block of each size.
 /// </summary>
-public sealed class VorbisDecoder : IAudioDecoder
+public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
 {
     private readonly Stream stream;
     private readonly OggPacketReader packets;
@@ -46,6 +46,17 @@ public sealed class VorbisDecoder : IAudioDecoder
     /// <inheritdoc />
     public long TotalFrames { get; }
 
+    /// <summary>
+    /// The tags of the comment header (Vorbis I section 5), with any <c>METADATA_BLOCK_PICTURE</c> pictures; those of the first link of a chained
+    /// stream.
+    /// </summary>
+    public VorbisComments Comments { get; private init; } = VorbisComments.Empty;
+
+    /// <summary>The library fields of <see cref="Comments"/>.</summary>
+    public AudioTags Tags => tags ??= AudioTags.FromVorbisComments(Comments);
+
+    private AudioTags? tags;
+
     /// <summary>True when the bytes start an Ogg stream carrying Vorbis.</summary>
     /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
     /// <returns>True when the bytes match; false says nothing about other formats.</returns>
@@ -77,7 +88,7 @@ public sealed class VorbisDecoder : IAudioDecoder
     {
         ArgumentNullException.ThrowIfNull(stream);
         OggPacketReader packets = new(stream, VorbisIdentification.IsIdentification);
-        (VorbisIdentification identification, VorbisSetup setup, long setupPage) = ReadHeaders(packets);
+        (VorbisIdentification identification, VorbisComments comments, VorbisSetup setup, long setupPage) = ReadHeaders(packets);
         // Audio starts on the page where the setup header ends: early encoders put the first audio packets on that page too. Going back there
         // replays the end of the headers, which the synthesizer skips (header packets have bit 0 of their first byte set).
         long audioStart = packets.CanSeek ? setupPage : -1;
@@ -89,7 +100,7 @@ public sealed class VorbisDecoder : IAudioDecoder
             packets.SeekToPage(audioStart);
         }
         VorbisSynthesizer synthesizer = new(identification, setup);
-        VorbisDecoder decoder = new(stream, packets, identification, synthesizer, audioStart, total);
+        VorbisDecoder decoder = new(stream, packets, identification, synthesizer, audioStart, total) { Comments = comments };
         decoder.Prime();
         return decoder;
     }
@@ -150,15 +161,16 @@ public sealed class VorbisDecoder : IAudioDecoder
         stream.Dispose();
     }
 
-    private static (VorbisIdentification, VorbisSetup, long SetupPage) ReadHeaders(OggPacketReader packets)
+    private static (VorbisIdentification, VorbisComments, VorbisSetup, long SetupPage) ReadHeaders(OggPacketReader packets)
     {
         if (!packets.ReadPacket(out OggPacket first) || !VorbisIdentification.IsIdentification(first.Data)) throw new InvalidDataException("This is not an Ogg Vorbis stream.");
         VorbisIdentification identification = VorbisIdentification.Parse(first.Data);
         if (!packets.ReadPacket(out OggPacket comment) || comment.Data.Length < 7 || comment.Data[0] != 3 || !comment.Data.Slice(1, 6).SequenceEqual("vorbis"u8))
             throw new InvalidDataException("The Vorbis comment header is missing.");
+        VorbisComments comments = VorbisComments.Parse(comment.Data[7..]);
         if (!packets.ReadPacket(out OggPacket setupPacket)) throw new InvalidDataException("The Vorbis setup header is missing.");
         VorbisSetup setup = VorbisSetup.Parse(setupPacket.Data, identification.Channels);
-        return (identification, setup, setupPacket.PageOffset);
+        return (identification, comments, setup, setupPacket.PageOffset);
     }
 
     // Decodes the first audio packets now so an unplayable stream is refused up front.

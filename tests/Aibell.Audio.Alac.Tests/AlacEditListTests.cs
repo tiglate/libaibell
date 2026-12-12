@@ -111,10 +111,22 @@ public class AlacEditListTests
     }
 
     [Test]
-    public void ADwell_IsSetAside()
+    public void ADwell_IsSilenceForItsDuration()
+    {
+        // A media_rate of 0 holds the media at media_time for segment_duration (ISO/IEC 14496-12 8.6.6): silence for audio.
+        float[] source = Source();
+        using AlacDecoder decoder = AlacDecoder.Open(new MemoryStream(WithEdits((100, 1000, 0), (0, 0, 1))));
+        float[] decoded = AlacFixtureTests.DecodeAll(decoder);
+        Assert.That(decoder.TotalFrames, Is.EqualTo(Rate / 10 + source.Length / Channels));
+        Assert.That(decoded.AsSpan(0, Rate / 10 * Channels).ToArray(), Is.All.EqualTo(0f));
+        Assert.That(decoded.AsSpan(Rate / 10 * Channels).ToArray(), Is.EqualTo(source));
+    }
+
+    [Test]
+    public void ARateTheStandardDoesNotAllow_SetsTheListAside()
     {
         float[] source = Source();
-        using AlacDecoder decoder = AlacDecoder.Open(new MemoryStream(WithEdits((100, 1000, 0), (400, 0, 1))));
+        using AlacDecoder decoder = AlacDecoder.Open(new MemoryStream(WithEdits((100, 1000, 2), (400, 0, 1))));
         Assert.That(decoder.TotalFrames, Is.EqualTo(source.Length / Channels));
         Assert.That(AlacFixtureTests.DecodeAll(decoder), Is.EqualTo(source));
     }

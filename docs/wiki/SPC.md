@@ -16,6 +16,7 @@ Plays Super Nintendo music by running the console's sound unit — the SPC700 CP
 | **Output** | 32 kHz stereo — the S-DSP's native rate |
 | **Length** | from the ID666 / xid6 tag (play + fade), else 3 min + 10 s fade |
 | **Seeking** | forward runs the emulator on; backward restarts from the saved state |
+| **Muted voices** | the xid6 field is applied; `SpcDecoder.MutedVoices` changes it at any time |
 
 ## Quick start
 
@@ -36,6 +37,19 @@ using SpcDecoder loop = SpcDecoder.Open(spc, TimeSpan.FromMinutes(10));  // your
 | --- | --- |
 | `Title`, `Game`, `Artist`, `Dumper`, `Comments` | ID666 (text or binary layout) |
 | `Publisher`, `OstTitle`, `Year`, `DiscNumber`, `TrackNumber` | xid6 extended chunk |
+
+`SpcDecoder.Tags` gives the same fields as the common `AudioTags` model: the game (or the soundtrack title) becomes the album.
+
+## Muting voices
+
+The xid6 muted-voices field (one bit per voice, bit 0 = voice 0) is in `SpcFile.MutedVoices` and is applied when playback starts.
+`SpcDecoder.MutedVoices` can be changed while playing, for example to solo a voice. Muted voices keep running, so a voice unmuted later comes
+back in time.
+
+```csharp
+using SpcDecoder decoder = SpcDecoder.Open(spc);
+decoder.MutedVoices = 0b1111_1110; // voice 0 alone
+```
 
 ## RSN archives
 
@@ -69,7 +83,8 @@ flowchart LR
 ## Limitations
 
 - No resampling: output is always 32 kHz (resample in your audio pipeline if needed).
-- The xid6 timing fields (intro, loop, loop count, end, fade) set the length; muted-voice and mixing-level fields are not applied.
+- The xid6 timing fields (intro, loop, loop count, end, fade) set the length and the muted-voice field is applied. The mixing-level field
+  is not: the format description gives it no range or meaning.
 - Seeking backwards replays from the start, so it takes time proportional to the target.
 
 ## See also

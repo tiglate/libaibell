@@ -45,8 +45,9 @@ Conventions the decoders share:
 - **Entry point:** a static `XxxDecoder.Open(Stream)` plus a `Sniff(ReadOnlySpan<byte> head)`.
 - **Stream ownership:** on success the decoder owns the stream and disposes it; if `Open` throws, the caller still owns it. MIDI and SPC
   read the whole file and keep no stream.
-- **Format detection:** `AudioSniffer.Detect` / `Id3v2Length` in Core identify a file. There is deliberately no dispatcher, so callers map
-  `AudioContainer` to a decoder themselves.
+- **Format detection:** `AudioSniffer.Detect` / `Id3v2Length` in Core identify a file. `AudioDecoders.Open` in the separate
+  `Aibell.Audio.Decoders` assembly maps it to a decoder; the format libraries never reference it, so callers who want fewer decoders do the
+  mapping themselves.
 - **Damaged data:** bad frames play as silence of the same length rather than throwing. Every header field is validated as untrusted input
   (size caps such as `MaxFileBytes` and `MaxArchiveBytes` exist for this).
 - **Allocations:** once a file is open, `Read` is expected to allocate nothing. Some test projects assert this with
@@ -61,6 +62,11 @@ Conventions the decoders share:
 - `BlockCodec` is the per-block codec model used inside WAV and AIFF (ADPCM, GSM, A-law/μ-law).
 - `Mp4AudioTrack` / `Mp4Fragments` read MP4 sample tables for the AAC, ALAC, Opus and GSM MP4 decoders.
 - `Mdct` and `ComplexFft` serve the transform codecs; `ChannelMixer` folds any layout down to stereo.
+- **Tags:** `AudioTags` is the one tag model, exposed through `IAudioTagSource.Tags` (never null; `AudioTags.Empty` when there are
+  none). Core holds the parsers that feed it: `VorbisComments`, `Id3Tags` (ID3v1/v2), `ApeTags`, `Mp4Metadata` (`ilst`), plus `AudioPicture`
+  and `ReplayGain`. Tags are untrusted input: a damaged tag gives partial tags, never an exception from `Open`. When a file has several tag
+  formats, `AudioTags.MergeWith` fills gaps in priority order. Tags at the end of a file are read only when the stream's length is known,
+  so forward-only streams keep working. ReplayGain values are exposed, never applied.
 
 ### Project dependencies
 
@@ -69,6 +75,7 @@ Each format is its own assembly with a matching `tests/<Project>.Tests`. Some pr
 - `Flac` uses `Ogg` (for Ogg FLAC).
 - `Midi` uses `Vorbis` (SoundFont 3 samples).
 - `Spc` uses `Archive.Rar` (`.rsn` sets).
+- `Decoders` (the `AudioDecoders` dispatcher) references every decoder library except `Cdda`.
 
 `InternalsVisibleTo` exposes internals to each library's own test project.
 

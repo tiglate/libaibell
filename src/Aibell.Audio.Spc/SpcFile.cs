@@ -80,6 +80,9 @@ public sealed class SpcFile
     /// <summary>The text of the ID666 tag and the xid6 chunk; every field is null (or 0) when the file has none.</summary>
     public SpcTags Tags { get; private set; } = new(null, null, null, null, null, null, null, 0, 0, 0);
 
+    /// <summary>The voices the xid6 chunk marks as muted, one bit per voice (bit 0 = voice 0); 0 when the file has no such field.</summary>
+    public byte MutedVoices { get; private set; }
+
     /// <summary>Length of the part before the fade, or zero when the file does not say.</summary>
     public TimeSpan PlayLength { get; private set; }
 
@@ -248,6 +251,7 @@ public sealed class SpcFile
                 case 0x31: loop = Ticks(type, payload); break;
                 case 0x32: tail = Ticks(type, payload); break;
                 case 0x33: fadeTicks = Ticks(type, payload); break;
+                case 0x34: if (type == 0) MutedVoices = (byte)value; break;
                 case 0x35: if (type == 0) loops = Math.Max(1, value & 0xFF); break;
             }
         }

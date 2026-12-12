@@ -52,6 +52,35 @@ public class MatroskaTagsTests
     }
 
     [Test]
+    public void ReplayGain_IsReadAtTheTrackAndAlbumLevels()
+    {
+        byte[] file = Build(
+        [
+            (50, 0, [("TITLE", "The Album"), ("REPLAYGAIN_GAIN", "-4.5 dB"), ("REPLAYGAIN_PEAK", "0.9")]),
+            (30, 77, [("TITLE", "The Song"), ("REPLAYGAIN_GAIN", "-6.25 dB"), ("REPLAYGAIN_PEAK", "0.75")]),
+        ]);
+
+        MatroskaTags tags = MatroskaTags.Read(new MemoryStream(file));
+
+        Assert.That(tags.ReplayGain, Is.EqualTo(new ReplayGain(-6.25, 0.75, -4.5, 0.9)));
+        Assert.That(tags.ToAudioTags().ReplayGain, Is.EqualTo(tags.ReplayGain));
+    }
+
+    [Test]
+    public void ToAudioTags_CarriesTheFieldsAndPictures()
+    {
+        MatroskaTags tags = MatroskaTags.Read(File.OpenRead(Fixture("xiph-containers/tagged_vorbis.mka")));
+        MatroskaPicture cover = new("cover.png", "image/png", "Cover", [1, 2, 3]);
+        AudioTags audio = tags.ToAudioTags([cover, cover with { FileName = "small_cover.png" }]);
+        Assert.That((audio.Title, audio.Artist, audio.Album, audio.AlbumArtist, audio.Genre), Is.EqualTo(("Tagged Title", "Tagged Artist", "Tagged Album", "Tagged Album Artist", "Tagged Genre")));
+        Assert.That((audio.TrackNumber, audio.DiscNumber, audio.Year, audio.Date), Is.EqualTo((3, 2, 2001, "2001")));
+        Assert.That(audio.Pictures.Select(p => p.Type), Is.EqualTo(new[] { PictureType.FrontCover, PictureType.Other }));
+        Assert.That(audio.FrontCover!.Description, Is.EqualTo("Cover"));
+        MatroskaTags untagged = MatroskaTags.Read(File.OpenRead(Fixture("xiph-containers/opus_6ch.mka")));
+        Assert.That(untagged.ToAudioTags(), Is.SameAs(AudioTags.Empty));
+    }
+
+    [Test]
     public void WithoutATitleTag_TheSegmentTitleIsUsed()
     {
         // The Tags element comes after the clusters and there is no SeekHead: the walk over the top level finds it.

@@ -25,6 +25,8 @@ Ogg Vorbis I, written from the Vorbis I specification and RFC 3533.
 - Residue types 0, 1 and 2, channel coupling.
 - Inverse MDCT with window overlap-add for both block sizes.
 - Chained streams of the same format play on.
+- `Comments` holds the comment header's tags, with `METADATA_BLOCK_PICTURE` cover art decoded into `Comments.Pictures`; `Tags` maps
+  them to the common `AudioTags` model, ReplayGain included.
 - No allocation once a block of each size has played.
 
 ## Quick start
@@ -38,6 +40,12 @@ while (vorbis.Read(buffer, 4096) is int frames and > 0)
 {
     // buffer[..(frames * vorbis.Channels)]
 }
+```
+
+Tags are read from the comment header (those of the first link of a chained stream):
+
+```csharp
+Console.WriteLine($"{vorbis.Comments["ARTIST"]} – {vorbis.Comments["TITLE"]} ({vorbis.Comments.Vendor})");
 ```
 
 ## Decoding an audio packet
@@ -57,7 +65,7 @@ flowchart LR
 
 ## Limitations
 
-- Comment headers (`TITLE`, `ARTIST`, `REPLAYGAIN_*`, `METADATA_BLOCK_PICTURE`…) are skipped, not exposed.
+- `REPLAYGAIN_*` values are exposed as comment fields but not applied.
 - Chained streams must keep the same channel count and sample rate.
 - Vorbis in Matroska is supported through [Matroska](Matroska.md); Vorbis in MP4 is not.
 

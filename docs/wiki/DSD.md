@@ -60,11 +60,16 @@ flowchart LR
 
 `DsdDecoder` is an abstract base: derive from it and implement `ReadBytes` and `DisposeStream` to convert DSD from another container.
 
+## Tags
+
+`Tags` (on both classes, through `DsdDecoder`) holds the ID3v2 tag a DSF header's metadata pointer leads to. In DSDIFF it holds the
+`ID3 ` chunk most tools add, with gaps filled from the `DIIN` title (`DITI`) and artist (`DIAR`) and the first general `COMT` comment.
+
 ## Limitations
 
 - DSF files whose `fmt ` chunk declares anything but raw DSD are refused.
 - DST is decoded at DSD64, DSD128 and DSD256 (44.1 kHz family), the rates the standard defines; others throw `NotSupportedException`.
-- DSDIFF edit masters, markers and comments, and ID3 tags in DSF, are not exposed.
+- DSDIFF `DIIN` markers and the edited master ID are not exposed.
 - No DoP (DSD over PCM) output: the decoder always converts to PCM.
 
 ## See also

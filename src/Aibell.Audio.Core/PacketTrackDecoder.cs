@@ -65,7 +65,7 @@ public interface IResumablePacketCodec : IPacketCodec
 /// using PacketTrackDecoder decoder = new(stream, myCodec, offsets, sizes, starts, presentStart: 0, presentLength: 3456);
 /// </code>
 /// </example>
-public sealed class PacketTrackDecoder : IAudioDecoder
+public sealed class PacketTrackDecoder : IAudioDecoder, IAudioTagSource
 {
     private readonly Stream stream;
     private readonly IPacketCodec codec;
@@ -124,6 +124,9 @@ public sealed class PacketTrackDecoder : IAudioDecoder
 
     /// <inheritdoc />
     public long TotalFrames { get; }
+
+    /// <summary>The tags of the file the track came from, as the container reader set them; <see cref="AudioTags.Empty"/> by default.</summary>
+    public AudioTags Tags { get; init; } = AudioTags.Empty;
 
     /// <inheritdoc />
     public int Read(Span<float> destination, int frames)

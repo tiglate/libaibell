@@ -13,7 +13,7 @@ namespace Aibell.Audio.Wav;
 /// documentation and multimedia format notes, EBU Tech 3306 (RF64), ITU-T G.711, the IMA ADPCM recommended practice and ETSI EN 300 961
 /// (GSM 06.10).
 /// </summary>
-public sealed class WavDecoder : IAudioDecoder
+public sealed class WavDecoder : IAudioDecoder, IAudioTagSource
 {
     private const int RawBufferBytes = 32 * 1024;
     private const uint UnknownSize = 0xFFFFFFFF;
@@ -77,6 +77,21 @@ public sealed class WavDecoder : IAudioDecoder
     /// <summary>The dwChannelMask of a WAVE_FORMAT_EXTENSIBLE file when it names one speaker per channel, else 0 (the canonical layout).</summary>
     public int ChannelMask { get; private set; }
 
+    /// <summary>
+    /// The file's tags: an <c>id3 </c> chunk, with gaps filled from <c>LIST/INFO</c> (<c>INAM</c>, <c>IART</c>, <c>IPRD</c>, <c>IGNR</c>,
+    /// <c>ICMT</c>, <c>ICOP</c>, <c>ICRD</c> and the de facto <c>ITRK</c>/<c>IPRT</c>). Chunks after the audio data are read only when the stream can seek.
+    /// </summary>
+    public AudioTags Tags { get; private set; } = AudioTags.Empty;
+
+    /// <summary>The Broadcast Wave <c>bext</c> chunk, or null.</summary>
+    public WavBroadcastExtension? BroadcastExtension { get; private set; }
+
+    /// <summary>The <c>cue </c> points with their <c>LIST/adtl</c> labels, in file order; empty when there are none.</summary>
+    public IReadOnlyList<AudioCuePoint> CuePoints { get; private set; } = [];
+
+    /// <summary>The sampler chunk <c>smpl</c> with its loops, or null.</summary>
+    public WavSampler? Sampler { get; private set; }
+
     private static int ExtensibleMask(byte[] format, int channels)
     {
         if (format.Length < 24 || BinaryPrimitives.ReadUInt16LittleEndian(format) != 0xFFFE) return 0;
@@ -123,6 +138,7 @@ public sealed class WavDecoder : IAudioDecoder
         long ds64DataSize = -1;
         long factFrames = -1;
         byte[] format = [];
+        WavMetadata metadata = new();
         Span<byte> chunk = stackalloc byte[8];
         Span<byte> body = stackalloc byte[40];
         while (true)
@@ -139,8 +155,13 @@ public sealed class WavDecoder : IAudioDecoder
                 if (size32 == UnknownSize && rf64 && ds64DataSize >= 0) size = ds64DataSize;
                 else if (size32 == UnknownSize || size32 == 0) { known = false; size = long.MaxValue; }
                 if (known && StreamLength.TryGet(stream, out long available)) size = Math.Min(size, available - position);
+                if (known && StreamLength.TryGet(stream, out long fileLength)) metadata.ReadTrailing(stream, stream.Position + size + (size & 1), fileLength);
                 WavDecoder decoder = Build(stream, tag, channels, sampleRate, align, bits, position, size, known, format, factFrames);
                 decoder.ChannelMask = ExtensibleMask(format, channels);
+                decoder.Tags = metadata.Tags;
+                decoder.BroadcastExtension = metadata.Broadcast;
+                decoder.CuePoints = metadata.CuePoints;
+                decoder.Sampler = metadata.Sampler;
                 return decoder;
             }
             if (id.SequenceEqual("fmt "u8))
@@ -176,6 +197,13 @@ public sealed class WavDecoder : IAudioDecoder
                 ReadExactly(stream, body[..24]);
                 Skip(stream, size - 24);
                 ds64DataSize = (long)BinaryPrimitives.ReadUInt64LittleEndian(body[8..]);
+                position += size;
+            }
+            else if (WavMetadata.Wants(id) && size <= WavMetadata.MaxChunkBytes)
+            {
+                byte[] data = new byte[size];
+                ReadExactly(stream, data);
+                metadata.Add(id, data);
                 position += size;
             }
             else

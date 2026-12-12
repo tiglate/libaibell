@@ -28,6 +28,7 @@
     <None Include="../fixtures/mp3-synthetic/*" Link="fixtures/mp3-synthetic/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/mp3-layer1/*" Link="fixtures/mp3-layer1/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/mp3-layer2/*" Link="fixtures/mp3-layer2/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/generated/variants/*.mp3" Link="fixtures/variants/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/mp3-freeformat/*" Link="fixtures/mp3-freeformat/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

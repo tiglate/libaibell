@@ -28,6 +28,10 @@
       "linePercentMinimum": 78.5,
       "branchPercentMinimum": 72
     },
+    "Aibell.Audio.Decoders": {
+      "linePercentMinimum": 96,
+      "branchPercentMinimum": 95
+    },
     "Aibell.Audio.Dsd": {
       "linePercentMinimum": 98.5,
       "branchPercentMinimum": 81

@@ -10,7 +10,7 @@ namespace Aibell.Audio.Aiff;
 /// forward-only streams (an unknown data size runs to the end of the stream) and seeks exactly when the stream can seek (GSM from a decoder state saved while decoding, see Gsm610SeekPoints). Format reference: Apple Computer's Audio Interchange File Format
 /// (AIFF) v1.3, AIFF-C (1991), Apple's Sound Manager documentation (ima4), the IMA ADPCM recommended practice and ITU-T G.711.
 /// </summary>
-public sealed class AiffDecoder : IAudioDecoder
+public sealed class AiffDecoder : IAudioDecoder, IAudioTagSource
 {
     private const int RawBufferBytes = 32 * 1024;
     private const uint UnknownSize = 0xFFFFFFFF;
@@ -74,6 +74,27 @@ public sealed class AiffDecoder : IAudioDecoder
     /// <inheritdoc />
     public int Channels { get; }
 
+    /// <summary>
+    /// The file's tags: an <c>ID3 </c> chunk, with gaps filled from the AIFF text chunks (<c>NAME</c> title, <c>AUTH</c> artist,
+    /// <c>(c) </c> copyright, <c>ANNO</c> annotations, else <c>COMT</c> comments, as the comment). Chunks after the sound data are read only
+    /// when the stream's length is known.
+    /// </summary>
+    public AudioTags Tags { get; private set; } = AudioTags.Empty;
+
+    /// <summary>The markers of the <c>MARK</c> chunk, in file order; empty when there are none.</summary>
+    public IReadOnlyList<AudioCuePoint> Markers { get; private set; } = [];
+
+    /// <summary>The Instrument chunk <c>INST</c>, or null.</summary>
+    public AiffInstrument? Instrument { get; private set; }
+
+    private AiffDecoder WithMetadata(AiffMetadata metadata)
+    {
+        Tags = metadata.Tags;
+        Markers = metadata.Markers;
+        Instrument = metadata.Instrument;
+        return this;
+    }
+
     /// <inheritdoc />
     public long TotalFrames { get; }
 
@@ -112,6 +133,7 @@ public sealed class AiffDecoder : IAudioDecoder
         uint numSampleFrames = 0;
         int channels = 0, sampleRate = 0, bits = 0;
         long ssndDataStart = -1, ssndPayload = 0;
+        AiffMetadata metadata = new();
         Span<byte> chunk = stackalloc byte[8];
         Span<byte> body = stackalloc byte[24];
         while (true)
@@ -123,6 +145,7 @@ public sealed class AiffDecoder : IAudioDecoder
             ReadOnlySpan<byte> id = chunk[..4];
             if (id.SequenceEqual("SSND"u8))
             {
+                long ssndBody = stream.CanSeek ? stream.Position : -1;
                 if (size32 != 0 && size < 8) throw new InvalidDataException("The AIFF sound data chunk is too short.");
                 ReadExactly(stream, chunk);
                 uint offset = BinaryPrimitives.ReadUInt32BigEndian(chunk);
@@ -134,7 +157,8 @@ public sealed class AiffDecoder : IAudioDecoder
                     position += 8 + offset;
                     bool known = size32 != UnknownSize && size32 != 0 && !(size == 8 + offset && numSampleFrames is 0 or UnknownSize);
                     long payload = known ? size - 8 - offset : long.MaxValue;
-                    return Build(stream, compression, channels, sampleRate, bits, numSampleFrames, position, payload, known);
+                    if (known && ssndBody >= 0 && StreamLength.TryGet(stream, out long fileLength)) metadata.ReadTrailing(stream, ssndBody + size + (size & 1), fileLength);
+                    return Build(stream, compression, channels, sampleRate, bits, numSampleFrames, position, payload, known).WithMetadata(metadata);
                 }
                 if (!StreamLength.TryGet(stream, out _) || size32 is UnknownSize or 0)
                     throw new InvalidDataException("The AIFF sound data comes before its format.");
@@ -160,9 +184,17 @@ public sealed class AiffDecoder : IAudioDecoder
                 position += size;
                 if (ssndDataStart >= 0)
                 {
+                    if (StreamLength.TryGet(stream, out long fileLength)) metadata.ReadTrailing(stream, stream.Position + (size & 1), fileLength);
                     stream.Seek(ssndDataStart, SeekOrigin.Begin);
-                    return Build(stream, compression, channels, sampleRate, bits, numSampleFrames, ssndDataStart, ssndPayload, true);
+                    return Build(stream, compression, channels, sampleRate, bits, numSampleFrames, ssndDataStart, ssndPayload, true).WithMetadata(metadata);
                 }
+            }
+            else if (AiffMetadata.Wants(id) && size <= AiffMetadata.MaxChunkBytes)
+            {
+                byte[] data = new byte[size];
+                ReadExactly(stream, data);
+                metadata.Add(id, data);
+                position += size;
             }
             else
             {

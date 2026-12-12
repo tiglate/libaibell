@@ -10,12 +10,12 @@ AAC from ISO/IEC 14496-3, in MP4/M4A files, ADTS streams and MPEG transport stre
 
 | | |
 | --- | --- |
-| **File decoder** | `Mp4AacDecoder.Open(Stream)` — MP4, M4A, M4B, 3GP, fragmented MP4 |
+| **File decoders** | `Mp4AacDecoder.Open(Stream)` — MP4, M4A, M4B, 3GP, fragmented MP4 · `AdtsAacDecoder.Open(Stream)` — raw `.aac` (ADTS) files |
 | **Frame decoder** | `AacDecoder` — raw data blocks from ADTS, LATM-free MPEG-TS, Matroska |
 | **Stream helpers** | `AdtsFrameReader`, `TransportStreamDemuxer`, `AacStreamInspector` |
 | **Profiles** | AAC-LC, AAC Main (with prediction), AAC LTP, HE-AAC (SBR), HE-AAC v2 (parametric stereo) |
 | **Channels** | 1–8 (configurations 1–7 and program config elements) |
-| **Seeking** | exact in MP4 (the block before the target rebuilds the overlap) |
+| **Seeking** | exact in MP4 and ADTS files (the block before the target rebuilds the overlap) |
 | **Gapless** | edit lists, iTunes `iTunSMPB`, SBR delay |
 
 ## Supported tools
@@ -46,6 +46,23 @@ Console.WriteLine($"{m4a.SampleRate} Hz, {m4a.Channels} ch, {m4a.Statistics.SbrF
 ```
 
 HE-AAC output runs at twice the core rate; a mono HE-AAC v2 core comes out as stereo.
+
+`m4a.Tags` holds the iTunes item list (`ilst`), with the `covr` cover art and the `----` ReplayGain items. `AdtsAacDecoder.Tags` holds
+the ID3v2 tag at the start of an ADTS file, with gaps filled from APEv2 and ID3v1 tags at the end.
+
+## Playing an ADTS file
+
+A raw `.aac` file is a run of ADTS frames. `AdtsAacDecoder` reads the file once when it opens to index the frames (skipping ID3 tags and
+junk between frames), so `TotalFrames` is exact and `Seek` lands on the exact sample. The configuration comes from the first frame; with
+channel configuration 0 the layout is the program config element that opens it. Playback then works as for an MP4 track, HE-AAC included.
+
+```csharp
+using AdtsAacDecoder aac = AdtsAacDecoder.Open(File.OpenRead("recording.aac"));
+aac.Seek(aac.SampleRate * 60L); // 1:00, sample-exact
+```
+
+ADTS carries no gapless information, so the encoder delay and padding are played (the HE-AAC SBR delay is still removed). The stream must be
+seekable; for a live stream use `AdtsFrameReader` with `AacDecoder` (next section).
 
 ## Internet radio (ADTS)
 
@@ -133,9 +150,8 @@ if (info.IsDecodable) { /* ... */ }
 ## Limitations
 
 - LATM/LOAS framing (DVB, some IPTV) is not parsed.
-- ADTS files (`.aac`) have no ready-made `IAudioDecoder` with seeking; use `AdtsFrameReader` + `AacDecoder`.
+- `AdtsAacDecoder` refuses ADTS frames that hold several raw data blocks; decode those with `AdtsFrameReader` + `AacDecoder.DecodeBlock`.
 - Error-resilient, low-delay and USAC/xHE-AAC profiles are not supported.
-- iTunes metadata and cover art are not exposed.
 
 ## See also
 

@@ -55,6 +55,9 @@ public sealed class Mp4AudioTrack
     /// <summary>The track's edit list (elst), empty when it has none.</summary>
     public Mp4EditListEntry[] Edits { get; }
 
+    /// <summary>The file's iTunes-style tags (<see cref="Mp4Metadata"/>); <see cref="AudioTags.Empty"/> when it has none.</summary>
+    public AudioTags Tags { get; private set; } = AudioTags.Empty;
+
     /// <summary>A four-character code as a big-endian number.</summary>
     /// <param name="name">Four ASCII characters, such as <c>"mp4a"</c>.</param>
     /// <returns>The code as <see cref="EntryType"/> holds it.</returns>
@@ -83,9 +86,24 @@ public sealed class Mp4AudioTrack
         {
             if (trak.Type != Tag("trak")) continue;
             Mp4AudioTrack? track = TryReadTrack(stream, movie, top, trak, movieTimescale, fileLength, accept);
-            if (track is not null) return track;
+            if (track is null) continue;
+            track.Tags = Mp4Metadata.Read(movie);
+            return track;
         }
         throw new NotSupportedException("The MP4 file holds no track of this kind.");
+    }
+
+    // The movie box, or null when the file has none.
+    internal static byte[]? TryReadMovieBox(Stream stream)
+    {
+        try
+        {
+            return ReadMovieBox(stream);
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private static byte[] ReadMovieBox(Stream stream)

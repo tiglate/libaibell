@@ -52,7 +52,7 @@ public static class Mp4OpusDecoder
             start = Scale(media[0].MediaTime, track.MediaTimescale);
             length = media[0].SegmentDuration == 0 ? mediaEnd - start : Scale(media[0].SegmentDuration, track.MovieTimescale);
         }
-        return new PacketTrackDecoder(stream, new OpusPacketCodec(head), track.Offsets, track.Sizes, starts, start, length);
+        return new PacketTrackDecoder(stream, new OpusPacketCodec(head), track.Offsets, track.Sizes, starts, start, length) { Tags = track.Tags };
     }
 
     // Ticks at a track's time scale to 48 kHz frames, to the nearest frame.

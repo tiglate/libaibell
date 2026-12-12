@@ -29,7 +29,16 @@ using Mp3Decoder mp3 = Mp3Decoder.Open(File.OpenRead("podcast.mp3"));
 Console.WriteLine($"{mp3.SampleRate} Hz, {mp3.Channels} ch, {mp3.TotalFrames} frames");
 ```
 
-A leading ID3v2 tag is skipped automatically.
+A leading ID3v2 tag is read into `Tags`, whether or not the stream can seek. On a seekable stream the APEv2 and ID3v1 tags at the end
+are read too and fill the fields the ID3v2 tag leaves empty:
+
+```csharp
+AudioTags tags = mp3.Tags;
+Console.WriteLine($"{tags.Artist} – {tags.Title} ({tags.Year}), {tags.Genre}");
+```
+
+ID3v2.2, 2.3 and 2.4 are read with unsynchronisation, the extended header, zlib-compressed frames and v2.4 tags whose frame sizes were
+written as plain numbers. Encrypted frames are skipped.
 
 ### Sniffing helpers
 
@@ -71,7 +80,8 @@ silence, so timing is preserved.
 
 ## Limitations
 
-- ID3v1, ID3v2 and APE tag contents are skipped, not exposed.
+- ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 tags and the ReplayGain fields of the LAME header are not read.
+
 - Of a VBRI (Fraunhofer) header only the frame count is used: its seek table and the encoder delay are ignored, so such files are not trimmed gaplessly.
 - The MPEG-2 BC multichannel extension is not decoded; such files play as their backwards-compatible stereo.
 

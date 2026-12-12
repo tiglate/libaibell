@@ -73,7 +73,10 @@ public sealed class DsfDecoder : DsdDecoder
             long blocks = Math.Min(available, stream.Length - dataStart) / ((long)blockSize * channels);
             sampleCount = Math.Min(sampleCount, blocks * blockSize * 8);
         }
-        return new DsfDecoder(stream, rate, channels, sampleCount, dataStart, blockSize, bits == 1);
+        // The "DSD " chunk's metadata pointer: the offset of an ID3v2 tag at the end of the file, or 0.
+        long metadata = BinaryPrimitives.ReadInt64LittleEndian(header[20..]);
+        AudioTags tags = metadata > 0 ? ReadId3v2At(stream, origin + metadata, stream.Length) : AudioTags.Empty;
+        return new DsfDecoder(stream, rate, channels, sampleCount, dataStart, blockSize, bits == 1) { Tags = tags };
     }
 
     /// <inheritdoc />

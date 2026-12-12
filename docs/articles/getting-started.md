@@ -28,10 +28,12 @@ flowchart BT
     Spc[Spc] --> Core
     Spc --> Rar
     Mkv[Matroska] --> Aac & Alac & Flac & Mp3 & Opus & Vorbis & Wav & Tta
+    Dec[Decoders] --> Mkv & Aiff & Dsd & Midi & Spc & Wma
 ```
 
 > [!NOTE]
-> MIDI depends on Vorbis because SoundFont 3 banks store their samples as Ogg Vorbis.
+> MIDI depends on Vorbis because SoundFont 3 banks store their samples as Ogg Vorbis. `Aibell.Audio.Decoders` holds only the
+> `AudioDecoders` dispatcher and references every decoder library (Audio CD aside).
 
 Add the projects you need to your solution and reference them:
 
@@ -85,54 +87,27 @@ decoder.Seek(decoder.SampleRate * 30L); // jump to 0:30
 
 `Seek` takes a frame number and returns `false` when the source cannot seek there (for example a forward-only network stream).
 
-## 5. Detect the format
+## 5. Open any format
 
-When you don't know the format in advance, sniff the first bytes with
-[`AudioSniffer`](xref:Aibell.Audio.AudioSniffer) and open the matching decoder:
+When you don't know the format in advance, reference `Aibell.Audio.Decoders` and let
+[`AudioDecoders`](xref:Aibell.Audio.AudioDecoders) pick the decoder:
 
 ```csharp
-public static IAudioDecoder Open(string path)
-{
-    FileStream file = File.OpenRead(path);
-    try
-    {
-        AudioContainer container = Sniff(file);
-        file.Position = 0;
-        switch (container)
-        {
-            case AudioContainer.Wav: return WavDecoder.Open(file);
-            case AudioContainer.Aiff: return AiffDecoder.Open(file);
-            case AudioContainer.Flac: return FlacDecoder.Open(file);
-            case AudioContainer.OggFlac: return OggFlacDecoder.Open(file);
-            case AudioContainer.OggVorbis: return VorbisDecoder.Open(file);
-            case AudioContainer.OggOpus: return OggOpusDecoder.Open(file);
-            case AudioContainer.Mp4: return OpenMp4(file);
-            case AudioContainer.Asf: return WmaDecoder.Open(file);
-            case AudioContainer.Tta: return TtaDecoder.Open(file);
-            case AudioContainer.Dsf: return DsfDecoder.Open(file);
-            case AudioContainer.Dff: return DffDecoder.Open(file);
-            case AudioContainer.Matroska: return MatroskaDecoder.Open(file);
-            case AudioContainer.Midi:
-                using (file) return MidiDecoder.Open(file); // reads the whole file; the decoder keeps no stream
-            case AudioContainer.Spc:
-                using (file) return SpcDecoder.Open(file);
-            default:
-                // No signature: MP3 (with or without an ID3v2 tag) or raw GSM.
-                byte[] head = new byte[66];
-                int read = file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
-                file.Position = 0;
-                return GsmDecoders.StartsWithRawFrames(head.AsSpan(0, read)) ? GsmDecoders.OpenRaw(file) : Mp3Decoder.Open(file);
-        }
-    }
-    catch
-    {
-        file.Dispose();
-        throw;
-    }
-}
+using Aibell.Audio;
 
-// Reads the first bytes, skipping an ID3v2 tag (TTA and MP3 files may start with one).
-private static AudioContainer Sniff(Stream file)
+using IAudioDecoder decoder = AudioDecoders.Open("unknown-file");
+Console.WriteLine($"{decoder.GetType().Name}: {decoder.SampleRate} Hz, {decoder.Channels} ch");
+```
+
+It identifies the file with [`AudioSniffer`](xref:Aibell.Audio.AudioSniffer) (after any ID3v2 tag), tries the AAC, ALAC, Opus and GSM
+decoders on an MP4 file, and opens a file without a signature as ADTS AAC, raw GSM or MP3. `AudioDecoders.Identify(stream)` names the
+format without opening it. The stream must be seekable; ownership follows the usual rule, except that the MIDI and SPC decoders read the
+whole file, so the stream is disposed as soon as they are open.
+
+`Aibell.Audio.Decoders` references every format library. To ship only some decoders, do what it does yourself:
+
+```csharp
+public static IAudioDecoder Open(Stream file)
 {
     byte[] head = new byte[AudioSniffer.HeadLength];
     int read = file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
@@ -142,26 +117,26 @@ private static AudioContainer Sniff(Stream file)
         file.Position = tag;
         read = file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
     }
-    return AudioSniffer.Detect(head.AsSpan(0, read));
-}
-
-// An MP4 file may hold AAC, ALAC, Opus or GSM: each decoder refuses the others with NotSupportedException.
-private static IAudioDecoder OpenMp4(Stream file)
-{
-    Func<Stream, IAudioDecoder>[] candidates = [Mp4AacDecoder.Open, AlacDecoder.Open, Mp4OpusDecoder.Open, GsmDecoders.OpenMp4];
-    foreach (Func<Stream, IAudioDecoder> open in candidates)
+    AudioContainer container = AudioSniffer.Detect(head.AsSpan(0, read));
+    file.Position = 0;
+    return container switch
     {
-        try
-        {
-            file.Position = 0;
-            return open(file);
-        }
-        catch (NotSupportedException)
-        {
-        }
-    }
-    throw new NotSupportedException("The MP4 file has no audio track this library decodes.");
+        AudioContainer.Flac => FlacDecoder.Open(file),
+        AudioContainer.OggVorbis => VorbisDecoder.Open(file),
+        // ... the formats you ship
+        _ => Mp3Decoder.Open(file), // no signature: MP3 (or ADTS AAC, raw GSM)
+    };
 }
+```
+
+### Tags
+
+Decoders that read tags implement [`IAudioTagSource`](xref:Aibell.Audio.IAudioTagSource): test for it and read
+[`AudioTags`](xref:Aibell.Audio.AudioTags), the same model for every format (title, artists, album, track and disc numbers, date, genres,
+pictures, ReplayGain).
+
+```csharp
+if (decoder is IAudioTagSource { Tags: { IsEmpty: false } tags }) Console.WriteLine($"{tags.Artist} – {tags.Title}");
 ```
 
 ## 6. Handle errors

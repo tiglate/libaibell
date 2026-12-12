@@ -19,7 +19,7 @@ works and what is not supported yet.
 | 🟢 | [DSD](DSD.md) | `.dsf` `.dff` | `Aibell.Audio.Dsd` | exact |
 | 🟢 | [Audio CD](CDDA.md) | drive | `Aibell.Audio.Cdda` | exact |
 | 🔵 | [MP3](MP3.md) | `.mp3` `.mp2` `.mp1` | `Aibell.Audio.Mp3` | exact |
-| 🔵 | [AAC](AAC.md) | `.m4a` `.mp4` `.aac` `.ts` | `Aibell.Audio.Aac` | exact (MP4) |
+| 🔵 | [AAC](AAC.md) | `.m4a` `.mp4` `.aac` `.ts` | `Aibell.Audio.Aac` | exact (MP4, ADTS files) |
 | 🔵 | [Opus](Opus.md) | `.opus` `.ogg` `.mp4` | `Aibell.Audio.Opus` | exact |
 | 🔵 | [Vorbis](Vorbis.md) | `.ogg` `.oga` | `Aibell.Audio.Vorbis` | exact |
 | 🔵 | [WMA](WMA.md) | `.wma` `.asf` | `Aibell.Audio.Wma` | exact |
@@ -35,6 +35,10 @@ works and what is not supported yet.
 ¹ Controllers are restored at the target; notes already sounding there are not restarted.
 
 ## Which decoder do I need?
+
+`AudioDecoders.Open(path)` (or `Open(stream)`), in the `Aibell.Audio.Decoders` library, makes this choice for you and returns the right
+decoder. It references every format library; reference the individual libraries instead to ship only the decoders you need, and follow the
+chart below:
 
 ```mermaid
 flowchart TD
@@ -56,10 +60,43 @@ flowchart TD
     B -->|Matroska| MKV[MatroskaDecoder.Open]
     B -->|Midi| MIDI[MidiDecoder.Open]
     B -->|Spc| SPC[SpcDecoder.Open]
-    B -->|Unknown| U{Raw GSM frames?}
+    B -->|Unknown| A2{AdtsAacDecoder.Sniff?}
+    A2 -->|yes| ADTS[AdtsAacDecoder.Open]
+    A2 -->|no| U{Raw GSM frames?}
     U -->|yes| GR[GsmDecoders.OpenRaw]
     U -->|no| MP3[Mp3Decoder.Open]
 ```
+
+## Tags
+
+Decoders that read tags implement `IAudioTagSource`. Its `Tags` property is an `AudioTags`: one model whatever the source format, never
+null (`AudioTags.Empty` when the file has none).
+
+```csharp
+using IAudioDecoder decoder = AudioDecoders.Open("song.m4a");
+if (decoder is IAudioTagSource { Tags: { IsEmpty: false } tags })
+{
+    Console.WriteLine($"{tags.Artist} – {tags.Title} · {tags.Album} ({tags.Year}) · {tags.TrackNumber}/{tags.TrackTotal}");
+    AudioPicture? cover = tags.FrontCover;            // MediaType + Data
+    double? gain = tags.ReplayGain.TrackGain;          // dB to reach −18 LUFS; not applied
+}
+```
+
+| Format | Read from |
+| --- | --- |
+| FLAC, Ogg FLAC, Vorbis, Ogg Opus | Vorbis comments, PICTURE blocks and `METADATA_BLOCK_PICTURE`; Opus R128 gains |
+| MP3, TTA, ADTS AAC | ID3v2 (2.2–2.4) at the start, then APEv2 and ID3v1 at the end (seekable streams only) |
+| AAC, ALAC and Opus in MP4 | the iTunes item list (`ilst`), with `covr` cover art and `----` ReplayGain items |
+| WAV | `id3 ` chunk, then `LIST/INFO` |
+| AIFF / AIFF-C | `ID3 ` chunk, then `NAME`, `AUTH`, `(c) `, `ANNO` / `COMT` |
+| DSF / DSDIFF | ID3v2 metadata chunk (DSF), `ID3 ` chunk then `DIIN` and `COMT` (DSDIFF) |
+| SPC | ID666 and xid6 |
+| Matroska / WebM | `MatroskaTags.Read(file).ToAudioTags(MatroskaPictures.Read(file))` |
+
+When a file carries several tag formats, the first one listed wins field by field (`AudioTags.MergeWith`). The parsers are public too:
+`Id3Tags.ReadV2`, `Id3Tags.ReadV1`, `ApeTags.Read`, `Mp4Metadata.Read` and `AudioTags.FromVorbisComments`. Format-specific data stays
+on the decoder: `Comments` (Vorbis comments), FLAC `Pictures`, `SpcTags`, the WAV `bext` chunk, cue points and sampler loops, the AIFF
+markers and instrument.
 
 ## The common contract
 

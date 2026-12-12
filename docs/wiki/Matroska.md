@@ -60,6 +60,10 @@ if (cover is not null) File.WriteAllBytes(cover.FileName, cover.Data);
 | `TrackNumber` / `DiscNumber` | `PART_NUMBER` / `DISC` |
 | `Year` | `DATE_RELEASED`, `DATE_RECORDED`, `DATE` or `YEAR` |
 | `Duration`, `SampleRate`, `Channels` | from the decoder when it can play the track |
+| `ReplayGain` | `REPLAYGAIN_GAIN` / `REPLAYGAIN_PEAK` at the track and album levels |
+
+`tags.ToAudioTags(MatroskaPictures.Read(file))` gives the same fields as the common `AudioTags` model, with the normal cover as the
+front cover. The decoders `MatroskaDecoder.Open` returns do not carry the tags.
 
 ## Writing tags and artwork
 
