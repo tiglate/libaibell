@@ -7,7 +7,7 @@ namespace Aibell.Audio.Opus;
 /// identification header, end-of-stream trimming by granule position, concealment of lost pages, chained streams with the same channel count, and seeking by bisecting the pages with an
 /// 80 ms pre-roll. Output is 48 kHz. Decoding allocates nothing once the stream is open.
 /// </summary>
-public sealed class OggOpusDecoder : IAudioDecoder
+public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
 {
     private const int PreRollFrames = 3840;
     private const int ConcealChunk = 960;
@@ -59,6 +59,34 @@ public sealed class OggOpusDecoder : IAudioDecoder
     /// <inheritdoc />
     public long TotalFrames { get; }
 
+    /// <summary>
+    /// The tags of the OpusTags header (RFC 7845 section 5.2), with any <c>METADATA_BLOCK_PICTURE</c> pictures; those of the first link of a
+    /// chained stream. <c>R128_TRACK_GAIN</c> and <c>R128_ALBUM_GAIN</c> are among the fields but are not applied.
+    /// </summary>
+    public VorbisComments Comments { get; private init; } = VorbisComments.Empty;
+
+    /// <summary>
+    /// The output gain of the stream being played (the ID header's Q7.8 field, RFC 7845 section 5.1), in decibels. The decoder already applies
+    /// it; it can change where a chained stream begins. The R128 gains of <see cref="Tags"/> are relative to it.
+    /// </summary>
+    public double OutputGainDecibels => 20 * Math.Log10(gain);
+
+    /// <summary>
+    /// The library fields of <see cref="Comments"/>. The ReplayGain values come from <c>R128_TRACK_GAIN</c> and <c>R128_ALBUM_GAIN</c>
+    /// (converted to the −18 LUFS reference, see <see cref="ReplayGain"/>), else from <c>REPLAYGAIN_*</c> fields.
+    /// </summary>
+    public AudioTags Tags => tags ??= OpusTags(Comments);
+
+    private AudioTags? tags;
+
+    internal static AudioTags OpusTags(VorbisComments comments)
+    {
+        AudioTags tags = AudioTags.FromVorbisComments(comments);
+        ReplayGain r128 = ReplayGain.FromR128(comments["R128_TRACK_GAIN"], comments["R128_ALBUM_GAIN"]);
+        if (r128.IsEmpty) return tags;
+        return (tags.IsEmpty ? new AudioTags() : tags) with { ReplayGain = r128 };
+    }
+
     /// <summary>True when the bytes start an Ogg stream carrying Opus.</summary>
     /// <param name="bytes">The first bytes of the file; a few dozen are enough.</param>
     /// <returns>True when the bytes match; false says nothing about other formats.</returns>
@@ -93,6 +121,7 @@ public sealed class OggOpusDecoder : IAudioDecoder
         OpusHead head = OpusHead.Parse(first.Data);
         if (!packets.ReadPacket(out OggPacket tags) || tags.Data.Length < 8 || !tags.Data[..8].SequenceEqual("OpusTags"u8))
             throw new InvalidDataException("The Opus comment header is missing.");
+        VorbisComments comments = VorbisComments.Parse(tags.Data[8..]);
         long audioStart = packets.CanSeek ? packets.Pages.Position : -1;
         long total = -1;
         if (packets.CanSeek)
@@ -102,7 +131,7 @@ public sealed class OggOpusDecoder : IAudioDecoder
                 total = Math.Max(0, last.Granule - head.PreSkip);
             packets.SeekToPage(audioStart);
         }
-        return new OggOpusDecoder(stream, packets, head, audioStart, total);
+        return new OggOpusDecoder(stream, packets, head, audioStart, total) { Comments = comments };
     }
 
     /// <inheritdoc />

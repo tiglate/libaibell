@@ -32,6 +32,16 @@ public class Mp4OpusTests
         Assert.That(DecodeAll(decoder, 777), Is.EqualTo(expected));
     }
 
+    [Test]
+    public void Tags_ComeFromTheItemList()
+    {
+        using IAudioDecoder decoder = Mp4OpusDecoder.Open(File.OpenRead(Fixture("variants/tags-opus.mp4")));
+        AudioTags tags = ((IAudioTagSource)decoder).Tags;
+        Assert.That((tags.Title, tags.Artist), Is.EqualTo(("Boxed Opus", "Opus Artist")));
+        using IAudioDecoder untagged = Mp4OpusDecoder.Open(File.OpenRead(Fixture("xiph-containers/opus_stereo.mp4")));
+        Assert.That(((IAudioTagSource)untagged).Tags, Is.SameAs(AudioTags.Empty));
+    }
+
     [TestCase("xiph-containers/opus_long.mp4")]
     [TestCase("xiph-containers/opus_long_frag.mp4")]
     public void Seek_LandsCloseToPlayingThrough(string file)

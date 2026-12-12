@@ -26,5 +26,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../fixtures/flac/*" Link="fixtures/flac/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/generated/fixture.flac" Link="fixtures/generated/fixture.flac" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/generated/variants/*.flac" Link="fixtures/generated/variants/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

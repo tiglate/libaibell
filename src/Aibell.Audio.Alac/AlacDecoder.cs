@@ -12,7 +12,7 @@ namespace Aibell.Audio.Alac;
 /// order) and its empty edits are silence; a list with a rate other than 1 is set aside and the whole media plays. A damaged packet is replaced by silence of the same length; sixteen in a row end the stream with an
 /// <see cref="InvalidDataException"/>. Decoding allocates nothing once the file is open.
 /// </summary>
-public sealed class AlacDecoder : IAudioDecoder
+public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
 {
     private const int MaxConsecutiveFailures = 16;
 
@@ -57,6 +57,9 @@ public sealed class AlacDecoder : IAudioDecoder
 
     /// <inheritdoc />
     public long TotalFrames => segments is null ? track.TotalFrames : segmentStarts[^1];
+
+    /// <summary>The file's iTunes-style tags and cover art (<see cref="Mp4Metadata"/>); <see cref="AudioTags.Empty"/> when it has none.</summary>
+    public AudioTags Tags => track.Tags;
 
     /// <summary>Bits per sample of the encoded audio (16, 20, 24 or 32).</summary>
     public int BitDepth => decoder.Config.BitDepth;

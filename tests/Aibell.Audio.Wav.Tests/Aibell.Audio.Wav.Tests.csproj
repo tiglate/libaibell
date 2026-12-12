@@ -8,6 +8,7 @@
     <Using Include="NUnit.Framework" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../fixtures/generated/fixture.wav" Link="fixtures/generated/fixture.wav" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/adpcm/*" Link="fixtures/adpcm/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/gsm/*" Link="fixtures/gsm/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

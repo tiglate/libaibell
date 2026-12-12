@@ -48,6 +48,17 @@ while (wav.Read(buffer, 4096) is int frames and > 0)
 }
 ```
 
+### Tags and metadata chunks
+
+| Property | Chunk |
+| --- | --- |
+| `Tags` | `id3 `, with gaps filled from `LIST/INFO` (`INAM`, `IART`, `IPRD`, `IGNR`, `ICMT`, `ICOP`, `ICRD`, `ITRK`/`IPRT`) |
+| `BroadcastExtension` | `bext` (EBU Tech 3285 v0–v2): description, originator, time reference, loudness, coding history |
+| `CuePoints` | `cue `, labelled from `LIST/adtl` `labl` |
+| `Sampler` | `smpl`: unity note, pitch fraction and loops |
+
+Chunks after the `data` chunk are read only when the stream's length is known; on a pipe only the chunks before the audio are read.
+
 ### Reading from a pipe or the network
 
 The decoder never needs to seek just to play, so it works on forward-only streams:
@@ -85,7 +96,7 @@ flowchart LR
 
 - Other compressed format tags (MP3-in-WAV `0x0055`, G.722, G.726, TrueSpeech…) throw `NotSupportedException`.
 - GSM 6.10 must be mono in 65-byte blocks of 320 samples (the Microsoft packing).
-- Metadata chunks (`LIST/INFO`, `bext`, `cue `, `smpl`, `id3 `) are skipped, not exposed.
+- `LIST/adtl` `note` and `ltxt` entries, the `inst` chunk and sampler-specific `smpl` data are not exposed.
 
 ## See also
 

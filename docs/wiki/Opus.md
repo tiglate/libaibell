@@ -32,6 +32,9 @@ The Opus codec (RFC 6716) in Ogg (RFC 7845) and MP4, following the reference dec
 | End trimming by granule position / edit list | ✅ |
 | Chained Ogg streams with the same channel count | ✅ |
 | Fragmented MP4 | ✅ |
+| `OpusTags` comments and `METADATA_BLOCK_PICTURE` cover art (`Comments`, Ogg only) | ✅ |
+| Common tags (`Tags`): `OpusTags` in Ogg, the `ilst` item list in MP4 | ✅ |
+| R128 track and album gains (converted to ReplayGain's −18 LUFS reference) and the header output gain (`OutputGainDecibels`) | ✅ |
 | Ambisonics (mapping families 2 and 3) | ❌ |
 
 ## Quick start
@@ -44,6 +47,11 @@ using IAudioDecoder mp4Opus = Mp4OpusDecoder.Open(File.OpenRead("voice.mp4"));
 ```
 
 Output is always 48 kHz, the rate Opus decodes at internally; the input sample rate in the header is informational.
+
+`OggOpusDecoder.Comments` holds the `OpusTags` fields: `opus.Comments["TITLE"]`, `opus.Comments.GetValues("ARTIST")`, `opus.Comments.Pictures`.
+`opus.Tags` maps them to the common model. Its ReplayGain values come from `R128_TRACK_GAIN` and `R128_ALBUM_GAIN` (RFC 7845 section 5.2.1):
+those target −23 LUFS on top of the output gain the decoder already applies, so 5 dB is added to give ReplayGain's −18 LUFS reference.
+Nothing is applied to the samples. Opus in MP4 (cast the decoder to `IAudioTagSource`) gives its `ilst` tags.
 
 ## Inside an Opus packet
 
@@ -71,7 +79,7 @@ The decoder is tested against the official Opus test vectors (set `AIBELL_OPUS_V
 
 - Ambisonic channel mappings (families 2 and 3) throw `NotSupportedException`.
 - The raw packet decoder is internal: there is no public API to decode bare Opus packets (WebRTC/RTP) yet.
-- `OpusTags` comments are skipped, not exposed.
+- `R128_TRACK_GAIN` and `R128_ALBUM_GAIN` are exposed as comment fields but not applied (the header's output gain is).
 
 ## See also
 

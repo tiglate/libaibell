@@ -95,6 +95,9 @@ internal sealed class SpcDsp
         registers[register] = value;
     }
 
+    /// <summary>One bit per voice (bit 0 = voice 0) whose output is left out of the main and echo mixes; the voice itself keeps running.</summary>
+    public int MutedVoices { get; set; }
+
     /// <summary>Renders one frame into <paramref name="left"/> and <paramref name="right"/> (16-bit scale).</summary>
     public void Step(out int left, out int right)
     {
@@ -144,6 +147,7 @@ internal sealed class SpcDsp
             registers[bank + 8] = (byte)(voice.Envelope >> 4);
             registers[bank + 9] = (byte)(output >> 8);
 
+            if ((MutedVoices >> v & 1) != 0) continue;
             int volL = (sbyte)registers[bank], volR = (sbyte)registers[bank + 1];
             int l = output * volL >> 6, r = output * volR >> 6;
             mainL = Clamp16(mainL + l);

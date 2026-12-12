@@ -21,7 +21,7 @@ Apple Lossless Audio Codec in MP4/M4A files, ported from Apple's open-source ref
 | **Channels** | 1 to 8, output in WAVE order |
 | **Sample rates** | any |
 | **Seeking** | exact, no pre-roll (every packet stands alone) |
-| **Gapless** | edit lists: trims, several pieces in order, empty edits as silence |
+| **Gapless** | edit lists: trims, several pieces in order, empty edits and dwells as silence |
 
 ## Quick start
 
@@ -59,11 +59,16 @@ A damaged packet is replaced by silence of the same length. Sixteen damaged pack
 `InvalidDataException`. A track that switches sample entries is decoded with each packet's own magic cookie (all at one rate and channel
 count).
 
+## Tags
+
+`Tags` holds the iTunes item list (`ilst`): title, artist, album, album artist, composer, genre, comment, copyright, lyrics, date,
+track and disc numbers, every `covr` image, and the `----` ReplayGain items.
+
 ## Limitations
 
 - ALAC in other containers (CAF) is not read; Matroska `A_ALAC` is.
-- Edit lists with a rate other than 1 are ignored (the whole media plays).
-- iTunes metadata (`ilst`) and cover art are not exposed.
+- A dwell (media rate 0) plays as silence for its duration. An edit list with any other rate than 0 or 1, which ISO/IEC 14496-12 does not
+  allow, is ignored and the whole media plays.
 
 ## See also
 

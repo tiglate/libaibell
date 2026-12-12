@@ -37,6 +37,29 @@ internal sealed class Mp3ByteSource(Stream stream)
 
     public void Advance(int count) => start += count;
 
+    /// <summary>Consumes up to <paramref name="count"/> bytes into a new array (shorter at the end of the data).</summary>
+    public byte[] Take(int count)
+    {
+        byte[] bytes = new byte[count];
+        int buffered = Math.Min(count, end - start);
+        buffer.AsSpan(start, buffered).CopyTo(bytes);
+        start += buffered;
+        int filled = buffered;
+        if (filled < count)
+        {
+            origin += end;
+            start = end = 0;
+            while (filled < count)
+            {
+                int read = stream.Read(bytes, filled, count - filled);
+                if (read <= 0) break;
+                filled += read;
+                origin += read;
+            }
+        }
+        return filled == count ? bytes : bytes[..filled];
+    }
+
     /// <summary>Skips forward, seeking when the stream can.</summary>
     public void Skip(long count)
     {

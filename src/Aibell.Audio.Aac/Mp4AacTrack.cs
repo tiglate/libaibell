@@ -46,6 +46,15 @@ internal sealed class Mp4AacTrack
 
     public int PacketCount => Sizes.Length;
 
+    /// <summary>The file's iTunes-style tags; empty for tracks that do not come from an MP4 file (ADTS, Matroska).</summary>
+    public AudioTags Tags { get; private set; } = AudioTags.Empty;
+
+    private Mp4AacTrack WithTags(AudioTags tags)
+    {
+        Tags = tags;
+        return this;
+    }
+
     private readonly record struct Box(uint Type, int Start, int End);
 
     private static uint Type(string name) => BinaryPrimitives.ReadUInt32BigEndian(System.Text.Encoding.ASCII.GetBytes(name));
@@ -63,7 +72,7 @@ internal sealed class Mp4AacTrack
         {
             if (trak.Type != Type("trak")) continue;
             Mp4AacTrack? track = TryReadTrack(stream, movie, top, trak, movieTimescale, fileLength, movieGapless);
-            if (track is not null) return track;
+            if (track is not null) return track.WithTags(Mp4Metadata.Read(movie));
         }
         throw new NotSupportedException("The MP4 file holds no AAC track.");
     }

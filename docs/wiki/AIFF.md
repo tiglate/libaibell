@@ -60,11 +60,21 @@ flowchart LR
 The `ima4` decoder rounds each step the way Apple's reference does (`ImaAdpcm.DecodeExact`), which differs by a few units from the WAVE
 flavour of IMA ADPCM; the output matches the reference sample for sample.
 
+## Tags and metadata chunks
+
+| Property | Chunk |
+| --- | --- |
+| `Tags` | `ID3 `, with gaps filled from `NAME` (title), `AUTH` (artist), `(c) ` (copyright) and `ANNO`, else `COMT` (comment) |
+| `Markers` | `MARK`: ID, position and name of each marker |
+| `Instrument` | `INST`: note and velocity range, gain, and the sustain and release loops resolved through the markers |
+
+Chunks after `SSND` are read only when the stream's length is known.
+
 ## Limitations
 
 - GSM must be mono.
 - Other compression types (`MAC3`, `MAC6`, `QDMC`, `Qclp`, …) throw `NotSupportedException`.
-- `NAME`, `AUTH`, `ANNO`, `MARK`, `INST` and `ID3 ` chunks are skipped, not exposed.
+- `APPL`, `MIDI` and `AESD` chunks are not exposed.
 
 ## See also
 

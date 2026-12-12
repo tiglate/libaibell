@@ -27,5 +27,6 @@
   <ItemGroup>
     <None Include="../fixtures/vorbis/*" Link="fixtures/vorbis/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/generated/fixture.ogg" Link="fixtures/fixture.ogg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/generated/variants/mono-22k.ogg" Link="fixtures/mono-22k.ogg" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

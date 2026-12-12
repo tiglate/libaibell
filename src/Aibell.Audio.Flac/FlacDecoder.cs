@@ -1,16 +1,17 @@
 using System.Buffers.Binary;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 
 namespace Aibell.Audio.Flac;
 
 /// <summary>
-/// Native FLAC decoder written from RFC 9639: STREAMINFO and SEEKTABLE metadata, every subframe type (constant, verbatim, fixed, LPC), partitioned
+/// Native FLAC decoder written from RFC 9639: STREAMINFO, SEEKTABLE, VORBIS_COMMENT and PICTURE metadata, every subframe type (constant, verbatim, fixed, LPC), partitioned
 /// Rice residuals, wasted bits, the three stereo decorrelation modes, CRC-8 and CRC-16 checks, and seeking by seek table or by bisecting the
 /// frame headers. A damaged frame is replaced by silence and decoding resumes at the next valid frame header. The decoder keeps one fixed input
 /// buffer and one set of sample buffers, so decoding allocates nothing. Samples of up to 32 bits are supported in every channel mode.
 /// </summary>
-public sealed class FlacDecoder : IAudioDecoder
+public sealed class FlacDecoder : IAudioDecoder, IAudioTagSource
 {
     private const int MinimumBufferBytes = 64 * 1024;
     private const int MaximumFrameBytes = 16 * 1024 * 1024;
@@ -33,6 +34,8 @@ public sealed class FlacDecoder : IAudioDecoder
     private int frameRead;
     private bool inFailure;
     private bool disposed;
+    // The frame the next Read returns, so VerifyAudioMd5 can come back to it.
+    private long position;
 
     private FlacDecoder(Stream stream, FlacStreamInfo info, long[] seekSamples, long[] seekOffsets, long firstFrameOffset)
     {
@@ -59,6 +62,66 @@ public sealed class FlacDecoder : IAudioDecoder
 
     /// <summary>The MD5 signature of the unencoded audio stored in STREAMINFO (all zero when the encoder did not compute it).</summary>
     public ReadOnlySpan<byte> AudioMd5 => info.Md5;
+
+    /// <summary>
+    /// Decodes the whole stream from its first frame and compares the MD5 of the decoded samples with the signature in STREAMINFO
+    /// (<see cref="AudioMd5"/>). This is an opt-in integrity check that reads the entire file; it never runs on its own. Afterwards the decoder
+    /// returns to the frame it was at, so playback can carry on.
+    /// </summary>
+    /// <returns>True when the decoded audio matches the signature, false when it does not (a damaged frame, played as silence, makes it differ),
+    /// and null when the encoder stored no signature.</returns>
+    /// <exception cref="NotSupportedException">The stream cannot seek, so the decoder cannot read it again from the start.</exception>
+    /// <exception cref="ObjectDisposedException">The decoder has been disposed.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using FlacDecoder decoder = FlacDecoder.Open(File.OpenRead(path));
+    /// if (decoder.VerifyAudioMd5() == false) Console.WriteLine("The file is damaged.");
+    /// </code>
+    /// </example>
+    public bool? VerifyAudioMd5()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (!info.Md5.AsSpan().ContainsAnyExcept((byte)0)) return null;
+        if (!canSeek) throw new NotSupportedException("The FLAC stream cannot seek, so its MD5 signature cannot be checked.");
+        long resume = position;
+        Reposition(firstFrameOffset);
+        frameLength = frameRead = 0;
+        inFailure = false;
+        int bytesPerSample = (info.BitsPerSample + 7) / 8;
+        long remaining = info.TotalSamples > 0 ? info.TotalSamples : long.MaxValue;
+        byte[] scratch = [];
+        // MD5 is what RFC 9639 specifies for this signature; it is an integrity check here, not a security measure.
+#pragma warning disable CA5351
+        using IncrementalHash md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+#pragma warning restore CA5351
+        while (remaining > 0 && DecodeNextFrame())
+        {
+            int count = (int)Math.Min(frameLength, remaining);
+            int bytes = count * info.Channels * bytesPerSample;
+            if (scratch.Length < bytes) scratch = new byte[bytes];
+            frameDecoder.WriteLittleEndian(scratch, bytesPerSample, count);
+            md5.AppendData(scratch, 0, bytes);
+            remaining -= count;
+        }
+        bool match = md5.GetHashAndReset().AsSpan().SequenceEqual(info.Md5);
+        Seek(resume);
+        return match;
+    }
+
+    /// <summary>The tags of the VORBIS_COMMENT block (RFC 9639 section 8.6); <see cref="VorbisComments.Empty"/> when the file has none.</summary>
+    public VorbisComments Comments { get; private init; } = VorbisComments.Empty;
+
+    /// <summary>The pictures of the PICTURE blocks (RFC 9639 section 8.8), in storage order; damaged blocks are left out.</summary>
+    public IReadOnlyList<AudioPicture> Pictures { get; private init; } = [];
+
+    /// <summary>The library fields of the VORBIS_COMMENT block and the PICTURE blocks (then any <c>METADATA_BLOCK_PICTURE</c> comments).</summary>
+    public AudioTags Tags => tags ??= WithPictures(AudioTags.FromVorbisComments(Comments), Pictures);
+
+    private AudioTags? tags;
+
+    // The PICTURE blocks come first; pictures carried in comments follow.
+    internal static AudioTags WithPictures(AudioTags tags, IReadOnlyList<AudioPicture> pictures) =>
+        pictures.Count == 0 ? tags : tags with { Pictures = [.. pictures, .. tags.Pictures] };
 
     /// <summary>Bits per sample of the encoded audio (4 to 32), from STREAMINFO.</summary>
     public int BitsPerSample => info.BitsPerSample;
@@ -93,6 +156,8 @@ public sealed class FlacDecoder : IAudioDecoder
         FlacStreamInfo? info = null;
         long[] seekSamples = [];
         long[] seekOffsets = [];
+        VorbisComments? comments = null;
+        List<AudioPicture> pictures = [];
         bool last;
         do
         {
@@ -129,6 +194,20 @@ public sealed class FlacDecoder : IAudioDecoder
                         seekOffsets = [.. offsets];
                         break;
                     }
+                case 4 when comments is null:
+                    {
+                        byte[] block = new byte[length];
+                        ReadExactly(stream, block);
+                        comments = VorbisComments.Parse(block);
+                        break;
+                    }
+                case 6:
+                    {
+                        byte[] block = new byte[length];
+                        ReadExactly(stream, block);
+                        if (AudioPicture.TryParse(block) is { } picture) pictures.Add(picture);
+                        break;
+                    }
                 case 127:
                     throw new InvalidDataException("The FLAC metadata block type is invalid.");
                 default:
@@ -140,7 +219,11 @@ public sealed class FlacDecoder : IAudioDecoder
         FlacStreamInfo parsed = info ?? throw new InvalidDataException("The FLAC STREAMINFO block is missing.");
         if (parsed.Channels > 8 || parsed.BitsPerSample > 32) throw new NotSupportedException("This FLAC stream's format is not supported.");
         long firstFrame = StreamLength.TryGet(stream, out _) ? stream.Position : -1;
-        FlacDecoder decoder = new(stream, parsed, seekSamples, seekOffsets, firstFrame);
+        FlacDecoder decoder = new(stream, parsed, seekSamples, seekOffsets, firstFrame)
+        {
+            Comments = comments ?? VorbisComments.Empty,
+            Pictures = [.. pictures],
+        };
         decoder.Prime();
         return decoder;
     }
@@ -159,6 +242,7 @@ public sealed class FlacDecoder : IAudioDecoder
             frameRead += count;
             produced += count;
         }
+        position += produced;
         return produced;
     }
 
@@ -175,8 +259,10 @@ public sealed class FlacDecoder : IAudioDecoder
             bufferStart = bufferEnd = 0;
             endOfInput = true;
             frameLength = frameRead = 0;
+            position = total;
             return true;
         }
+        position = frame;
         (long offset, long sample) = LocateStart(frame);
         Reposition(offset);
         frameLength = frameRead = 0;

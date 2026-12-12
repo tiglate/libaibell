@@ -7,7 +7,7 @@ namespace Aibell.Audio.Mp3;
 /// frame synchronization with resynchronization after damage, the bit reservoir, joint stereo, mixed and short blocks, the Xing/Info/LAME tag (frame count and gapless
 /// trimming), and exact seeking through an index of the frames. A frame that cannot be decoded is replaced by silence. Decoding allocates nothing.
 /// </summary>
-public sealed class Mp3Decoder : IAudioDecoder
+public sealed class Mp3Decoder : IAudioDecoder, IAudioTagSource
 {
     private const int PrerollFrames = 10;
     private const int PrerollFramesLayer1 = 2;
@@ -143,7 +143,7 @@ public sealed class Mp3Decoder : IAudioDecoder
     {
         ArgumentNullException.ThrowIfNull(stream);
         Mp3ByteSource source = new(stream);
-        SkipId3v2(source);
+        AudioTags tags = ReadId3v2(source);
         if (!FindFirstFrame(source, out Mp3Header first, out long firstOffset)) throw new InvalidDataException("This is not an MP3 stream.");
 
         // The first frame may be a Xing/Info frame without audio.
@@ -159,6 +159,7 @@ public sealed class Mp3Decoder : IAudioDecoder
         int frameCount = tag.Frames;
         if (StreamLength.TryGet(stream, out long length))
         {
+            tags = tags.MergeWith(Id3Tags.ReadFileEnd(stream));
             offsets = BuildIndex(source, first, audioStart, length);
             frameCount = offsets.Length;
             source.Seek(audioStart);
@@ -177,8 +178,14 @@ public sealed class Mp3Decoder : IAudioDecoder
             else endSample = samples;
             total = Math.Max(0, endSample - startSkip);
         }
-        return new Mp3Decoder(stream, source, first, offsets, offsets?.Length ?? 0, startSkip, endSample, total);
+        return new Mp3Decoder(stream, source, first, offsets, offsets?.Length ?? 0, startSkip, endSample, total) { Tags = tags };
     }
+
+    /// <summary>
+    /// The file's tags: the leading ID3v2 tag, with gaps filled from an APEv2 tag and then an ID3v1 tag at the end of the file. The end of the
+    /// file is read only when the stream can seek; on a forward-only stream only the ID3v2 tag is read.
+    /// </summary>
+    public AudioTags Tags { get; private init; } = AudioTags.Empty;
 
     /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
@@ -236,11 +243,17 @@ public sealed class Mp3Decoder : IAudioDecoder
 
     // ---- stream structure -----------------------------------------------------------------------------------------------------------------
 
-    private static void SkipId3v2(Mp3ByteSource source)
+    private static AudioTags ReadId3v2(Mp3ByteSource source)
     {
-        if (!source.Ensure(10)) return;
+        if (!source.Ensure(10)) return AudioTags.Empty;
         int length = AudioSniffer.Id3v2Length(source.Window[..10]);
-        if (length > 0) source.Skip(length);
+        if (length <= 0) return AudioTags.Empty;
+        if (length > Id3Tags.MaxTagBytes)
+        {
+            source.Skip(length);
+            return AudioTags.Empty;
+        }
+        return Id3Tags.ReadV2(source.Take(length));
     }
 
     private static bool FindFirstFrame(Mp3ByteSource source, out Mp3Header header, out long offset)

@@ -76,6 +76,7 @@ public sealed class DffDecoder : DsdDecoder
         stream.ReadExactly(head);
         if (!Sniff(head)) throw new InvalidDataException("This is not a DSDIFF file.");
         long formEnd = Math.Min(stream.Length, stream.Position - 4 + BinaryPrimitives.ReadInt64BigEndian(head[4..]));
+        AudioTags tags = ReadTags(stream, stream.Position, formEnd);
         int rate = 0;
         string[]? ids = null;
         string? compression = null;
@@ -110,15 +111,92 @@ public sealed class DffDecoder : DsdDecoder
         if (dst)
         {
             if (dstStart < 0) throw new InvalidDataException("The DSDIFF DST sound data is missing.");
-            return OpenDst(stream, rate, order, dstStart, dstEnd);
+            return OpenDst(stream, rate, order, dstStart, dstEnd, tags);
         }
         if (dataStart < 0) throw new InvalidDataException("The DSDIFF sound data is missing.");
         long sampleCount = dataLength / ids.Length * 8;
-        return new DffDecoder(stream, rate, order, sampleCount, dataStart);
+        return new DffDecoder(stream, rate, order, sampleCount, dataStart) { Tags = tags };
+    }
+
+    // The top-level "ID3 " chunk (not in DSDIFF 1.5 but written by most tools), then "DIIN" (3.12: "DITI" title, "DIAR" artist) and the
+    // first general comment of "COMT" (3.11). Damaged chunks are skipped; the stream is left where it was.
+    private static AudioTags ReadTags(Stream stream, long first, long formEnd)
+    {
+        AudioTags id3 = AudioTags.Empty;
+        string? title = null, artist = null, comment = null;
+        Span<byte> chunk = stackalloc byte[12];
+        long position = first;
+        while (position + 12 <= formEnd)
+        {
+            stream.Position = position;
+            stream.ReadExactly(chunk);
+            long size = BinaryPrimitives.ReadInt64BigEndian(chunk[4..]);
+            long start = position + 12;
+            if (size < 0 || start + size > formEnd) break;
+            ReadOnlySpan<byte> id = chunk[..4];
+            if (id.SequenceEqual("ID3 "u8) && id3.IsEmpty) id3 = ReadId3v2At(stream, start, start + size);
+            else if (id.SequenceEqual("DIIN"u8) && size <= MaxTextChunk) ReadEditedMaster(Read(stream, start, size), ref title, ref artist);
+            else if (id.SequenceEqual("COMT"u8) && size <= MaxTextChunk) comment ??= GeneralComment(Read(stream, start, size));
+            position = start + size + (size & 1);
+        }
+        stream.Position = first;
+        AudioTags text = new() { Title = title, Artists = artist is null ? [] : [artist], Comment = comment };
+        return id3.MergeWith(text.IsEmpty ? AudioTags.Empty : text);
+    }
+
+    private const int MaxTextChunk = 1 << 20;
+
+    private static byte[] Read(Stream stream, long start, long size)
+    {
+        byte[] data = new byte[size];
+        stream.Position = start;
+        stream.ReadExactly(data);
+        return data;
+    }
+
+    private static void ReadEditedMaster(ReadOnlySpan<byte> data, ref string? title, ref string? artist)
+    {
+        while (data.Length >= 12)
+        {
+            long size = BinaryPrimitives.ReadInt64BigEndian(data[4..]);
+            if (size < 0 || size > data.Length - 12) return;
+            ReadOnlySpan<byte> id = data[..4], body = data.Slice(12, (int)size);
+            if (id.SequenceEqual("DITI"u8)) title ??= CountedText(body);
+            else if (id.SequenceEqual("DIAR"u8)) artist ??= CountedText(body);
+            data = data[(int)Math.Min(data.Length, 12 + size + (size & 1))..];
+        }
+    }
+
+    // ulong count, then that many bytes of text.
+    private static string? CountedText(ReadOnlySpan<byte> body)
+    {
+        if (body.Length < 4) return null;
+        uint count = BinaryPrimitives.ReadUInt32BigEndian(body);
+        if (count > body.Length - 4) return null;
+        string text = System.Text.Encoding.UTF8.GetString(body.Slice(4, (int)count)).TrimEnd('\0').Trim();
+        return text.Length == 0 ? null : text;
+    }
+
+    // numComments, then per comment: a 6-byte time stamp, cmtType, cmtRef, a count and the text (padded to even). Type 0 is a general comment.
+    private static string? GeneralComment(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 2) return null;
+        int comments = BinaryPrimitives.ReadUInt16BigEndian(data);
+        data = data[2..];
+        for (int i = 0; i < comments && data.Length >= 14; i++)
+        {
+            int type = BinaryPrimitives.ReadUInt16BigEndian(data[6..]);
+            string? text = CountedText(data[10..]);
+            uint count = BinaryPrimitives.ReadUInt32BigEndian(data[10..]);
+            if (count > data.Length - 14) return null;
+            if (type == 0 && text is not null) return text;
+            data = data[(int)Math.Min(data.Length, 14 + count + (count & 1))..];
+        }
+        return null;
     }
 
     // The DST sound chunk: "FRTE" first, then the "DSTF" frames in order ("DSTC" CRCs and unknown chunks are skipped).
-    private static DffDecoder OpenDst(Stream stream, int rate, int[] order, long start, long end)
+    private static DffDecoder OpenDst(Stream stream, int rate, int[] order, long start, long end, AudioTags tags)
     {
         // Frame_Length (Table 10.15): DST is defined for 64, 128 and 256 × 44.1 kHz only.
         if (rate is not (64 * 44100 or 128 * 44100 or 256 * 44100)) throw new NotSupportedException($"DST at {rate} Hz is not supported.");
@@ -144,7 +222,7 @@ public sealed class DffDecoder : DsdDecoder
             stream.Position = at + size + (size & 1);
         }
         if (offsets.Count == 0) throw new InvalidDataException("The DSDIFF DST sound data holds no frames.");
-        return new DffDecoder(stream, rate, order, frameLength, [.. offsets], [.. sizes]);
+        return new DffDecoder(stream, rate, order, frameLength, [.. offsets], [.. sizes]) { Tags = tags };
     }
 
     private static void ReadProperties(Stream stream, long end, ref int rate, ref string[]? ids, ref string? compression)

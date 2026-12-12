@@ -74,9 +74,12 @@ sequenceDiagram
 `TtaHeader` parses the 22-byte header; `TtaFrameDecoder` decodes single frames (used by Matroska's `A_TTA1`) and reports a
 `TtaFrameResult` (`Ok`, `CrcMismatch`, `Truncated`).
 
+## Tags
+
+`Tags` holds the leading ID3v2 tag (clause 4.1), with gaps filled from an APEv2 tag and then an ID3v1 tag at the end of the file.
+
 ## Limitations
 
-- APE and ID3v1 tags at the end of the file are not read.
 - Only TTA1 is supported (TTA2 never shipped).
 
 ## See also

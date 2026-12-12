@@ -9,7 +9,7 @@ namespace Aibell.Audio.Dsd;
 /// ffmpeg 1.25 output samples later.
 /// </summary>
 /// <remarks>Open files with <see cref="DsfDecoder.Open"/> or <see cref="DffDecoder.Open"/>; derive from this class to read DSD from another container.</remarks>
-public abstract class DsdDecoder : IAudioDecoder
+public abstract class DsdDecoder : IAudioDecoder, IAudioTagSource
 {
     /// <summary>DSD samples per PCM sample.</summary>
     public const int Ratio = 32;
@@ -69,6 +69,27 @@ public abstract class DsdDecoder : IAudioDecoder
 
     /// <inheritdoc />
     public long TotalFrames { get; }
+
+    /// <summary>
+    /// The file's tags: the ID3v2 metadata chunk of a DSF file; for DSDIFF the <c>ID3 </c> chunk many tools add, with gaps filled from the
+    /// <c>DIIN</c> title (<c>DITI</c>) and artist (<c>DIAR</c>) and the first general <c>COMT</c> comment.
+    /// </summary>
+    public AudioTags Tags { get; protected init; } = AudioTags.Empty;
+
+    // An ID3v2 tag at a position, read only when it is whole and no larger than the cap.
+    private protected static AudioTags ReadId3v2At(Stream stream, long position, long end)
+    {
+        if (position < 0 || position + 10 > end) return AudioTags.Empty;
+        stream.Position = position;
+        Span<byte> head = stackalloc byte[10];
+        stream.ReadExactly(head);
+        int length = AudioSniffer.Id3v2Length(head);
+        if (length <= 0 || length > Id3Tags.MaxTagBytes || position + length > end) return AudioTags.Empty;
+        byte[] tag = new byte[length];
+        stream.Position = position;
+        stream.ReadExactly(tag);
+        return Id3Tags.ReadV2(tag);
+    }
 
     /// <summary>
     /// Copies <paramref name="count"/> bytes of every channel starting at byte <paramref name="index"/> (within the data, before the end) into

@@ -144,7 +144,42 @@ public sealed record MatroskaTags(
             ParseYear(Track("DATE_RELEASED", "DATE_RECORDED", "DATE", "YEAR") ?? Album("DATE_RELEASED", "DATE_RECORDED", "DATE", "YEAR")),
             duration,
             sampleRate,
-            channels);
+            channels)
+        {
+            // REPLAYGAIN_GAIN / REPLAYGAIN_PEAK at the track and album levels (the Matroska tagging rules); FFmpeg-style
+            // REPLAYGAIN_TRACK_* and REPLAYGAIN_ALBUM_* names are read too.
+            ReplayGain = Audio.ReplayGain.FromFields(
+                Track("REPLAYGAIN_GAIN", "REPLAYGAIN_TRACK_GAIN"), Track("REPLAYGAIN_PEAK", "REPLAYGAIN_TRACK_PEAK"),
+                Album("REPLAYGAIN_GAIN") ?? Track("REPLAYGAIN_ALBUM_GAIN"), Album("REPLAYGAIN_PEAK") ?? Track("REPLAYGAIN_ALBUM_PEAK")),
+        };
+    }
+
+    /// <summary>The ReplayGain values of the track and album levels; <see cref="ReplayGain.None"/> when the file gives none.</summary>
+    public ReplayGain ReplayGain { get; init; } = ReplayGain.None;
+
+    /// <summary>These fields as the library-wide <see cref="AudioTags"/>, with the pictures of <see cref="MatroskaPictures.Read"/> when given.</summary>
+    /// <param name="pictures">The file's pictures, or null; a normal cover (<see cref="MatroskaPicture.IsFrontCover"/>) becomes a front cover.</param>
+    /// <returns>The tags.</returns>
+    public AudioTags ToAudioTags(IReadOnlyList<MatroskaPicture>? pictures = null)
+    {
+        AudioTags tags = new()
+        {
+            Title = Title,
+            Artists = Artist is null ? [] : [Artist],
+            Album = Album,
+            AlbumArtist = AlbumArtist,
+            Composer = Composer,
+            Genres = Genre is null ? [] : [Genre],
+            Comment = Comment,
+            TrackNumber = TrackNumber,
+            DiscNumber = DiscNumber,
+            Year = Year,
+            Date = Year > 0 ? Year.ToString(CultureInfo.InvariantCulture) : null,
+            ReplayGain = ReplayGain,
+            Pictures = pictures is null ? [] : [.. pictures.Select(p => new AudioPicture(p.IsFrontCover ? PictureType.FrontCover : PictureType.Other,
+                p.MediaType, p.Description ?? "", 0, 0, 0, 0, p.Data))],
+        };
+        return tags.IsEmpty ? AudioTags.Empty : tags;
     }
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;

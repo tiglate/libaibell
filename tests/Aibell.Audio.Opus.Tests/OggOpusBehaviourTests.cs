@@ -353,6 +353,14 @@ public class OggOpusBehaviourTests
     }
 
     [Test]
+    public void OutputGainDecibels_ReportsTheHeaderGain()
+    {
+        List<byte[]> audio = Packets("celt_stereo_20ms.opus").Skip(2).ToList();
+        using OggOpusDecoder quieter = OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, gainQ8: -6 * 256 - 128), audio)));
+        Assert.That(quieter.OutputGainDecibels, Is.EqualTo(-6.5).Within(1e-5));
+    }
+
+    [Test]
     public void ReadingInSmallPieces_GivesTheSameSamples()
     {
         using OggOpusDecoder whole = OpenFixture("hybrid_mono_fb.opus");

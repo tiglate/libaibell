@@ -12,7 +12,7 @@ namespace Aibell.Audio.Spc;
 /// using SpcDecoder decoder = SpcDecoder.Open(spc, TimeSpan.FromMinutes(2)); // or null for the tag's length
 /// </code>
 /// </example>
-public sealed class SpcDecoder : IAudioDecoder
+public sealed class SpcDecoder : IAudioDecoder, IAudioTagSource
 {
     /// <summary>The S-DSP's output rate, 32,000 Hz; the decoder does not resample.</summary>
     public const int NativeSampleRate = SpcDsp.SampleRate;
@@ -34,10 +34,46 @@ public sealed class SpcDecoder : IAudioDecoder
         fadeFrames = (long)(fade.TotalSeconds * NativeSampleRate);
         TotalFrames = playFrames + fadeFrames;
         machine.Load(file);
+        MutedVoices = file.MutedVoices;
+    }
+
+    /// <summary>
+    /// The voices left out of the output, one bit per voice (bit 0 = voice 0). It starts as the xid6 muted-voices field
+    /// (<see cref="SpcFile.MutedVoices"/>) and can be changed at any time, for example to solo one voice; muted voices keep running, so
+    /// unmuting one brings it back in time.
+    /// </summary>
+    public byte MutedVoices
+    {
+        get => (byte)machine.Dsp.MutedVoices;
+        set => machine.Dsp.MutedVoices = value;
     }
 
     /// <summary>The file being played.</summary>
     public SpcFile File => file;
+
+    /// <summary>
+    /// The ID666 and xid6 fields as library-wide tags: the song title, the artist, the game (or the official soundtrack title) as the album,
+    /// the comments, year, disc and track. <see cref="SpcFile.Tags"/> has every field, the dumper and publisher included.
+    /// </summary>
+    public AudioTags Tags => tags ??= TagsOf(file.Tags);
+
+    private AudioTags? tags;
+
+    private static AudioTags TagsOf(SpcTags spc)
+    {
+        AudioTags tags = new()
+        {
+            Title = spc.Title,
+            Artists = spc.Artist is null ? [] : [spc.Artist],
+            Album = spc.OstTitle ?? spc.Game,
+            Comment = spc.Comments,
+            Year = spc.Year,
+            Date = spc.Year > 0 ? spc.Year.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+            DiscNumber = spc.DiscNumber,
+            TrackNumber = spc.TrackNumber,
+        };
+        return tags.IsEmpty ? AudioTags.Empty : tags;
+    }
 
     /// <inheritdoc />
     public int SampleRate => NativeSampleRate;

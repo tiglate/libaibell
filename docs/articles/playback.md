@@ -6,8 +6,8 @@ page gives complete, copy-ready players for **Linux** and **Windows**, from a de
 > [!TIP]
 > Every example below compiles as is. The ALSA player was run against the test fixtures (mono, stereo and 8-channel files) and the
 > `aplay` / `pw-play` command lines were checked with raw float input; the Windows backends (waveOut, NAudio) compile but have not yet been
-> run on Windows. They use the `AudioFile.Open` helper from
-> [Getting started](getting-started.md#5-detect-the-format), which detects the format and returns the right decoder.
+> run on Windows. They use `AudioDecoders.Open` (see
+> [Getting started](getting-started.md#5-open-any-format)), which detects the format and returns the right decoder.
 
 ## Choose a backend
 
@@ -20,7 +20,7 @@ page gives complete, copy-ready players for **Linux** and **Windows**, from a de
 
 ```mermaid
 flowchart LR
-    F[(song.flac)] --> A[AudioFile.Open]
+    F[(song.flac)] --> A[AudioDecoders.Open]
     A --> D[IAudioDecoder<br/>float, any channels]
     D --> S[StereoSource<br/>ChannelMixer → stereo]
     S --> P[Player loop<br/>keys: pause / seek]
@@ -439,7 +439,7 @@ public static class NAudioPlayer
 {
     public static void Play(string path)
     {
-        using IAudioDecoder decoder = AudioFile.Open(path);
+        using IAudioDecoder decoder = AudioDecoders.Open(path);
         DecoderSampleProvider provider = new(decoder);
         using WaveOutEvent output = new() { DesiredLatency = 200 };
         output.Init(provider);
@@ -478,7 +478,7 @@ string path = args[0];
 string backend = args.Length > 1 ? args[1] : OperatingSystem.IsWindows() ? "waveout" : "alsa";
 if (backend == "naudio") { NAudioPlayer.Play(path); return; }
 
-using IAudioDecoder decoder = AudioFile.Open(path);
+using IAudioDecoder decoder = AudioDecoders.Open(path);
 Console.WriteLine($"{Path.GetFileName(path)}: {decoder.SampleRate} Hz, {decoder.Channels} ch  [Space] pause  [←/→] seek  [Q] quit");
 using IPcmSink sink = backend switch
 {

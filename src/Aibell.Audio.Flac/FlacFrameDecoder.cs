@@ -409,6 +409,23 @@ internal sealed class FlacFrameDecoder
         }
     }
 
+    /// <summary>
+    /// Writes the first <paramref name="count"/> samples of every channel interleaved as signed little-endian integers of
+    /// <paramref name="bytesPerSample"/> bytes: the layout the STREAMINFO MD5 is computed over (RFC 9639 section 8.2).
+    /// </summary>
+    public void WriteLittleEndian(Span<byte> destination, int bytesPerSample, int count)
+    {
+        int at = 0;
+        for (int i = 0; i < count; i++)
+        {
+            for (int c = 0; c < channels; c++)
+            {
+                int value = channelData[c][i];
+                for (int b = 0; b < bytesPerSample; b++) destination[at++] = (byte)(value >> (8 * b));
+            }
+        }
+    }
+
     /// <summary>Writes <paramref name="count"/> frames of the decoded block, from frame <paramref name="start"/>, as interleaved floats.</summary>
     public void Interleave(Span<float> destination, int start, int count)
     {

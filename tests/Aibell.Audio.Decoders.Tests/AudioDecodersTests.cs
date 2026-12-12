@@ -1,0 +1,164 @@
+using Aibell.Audio.Aac;
+using Aibell.Audio.Aiff;
+using Aibell.Audio.Alac;
+using Aibell.Audio.Dsd;
+using Aibell.Audio.Dsd.Tests;
+using Aibell.Audio.Flac;
+using Aibell.Audio.Midi;
+using Aibell.Audio.Mp3;
+using Aibell.Audio.Opus;
+using Aibell.Audio.Spc;
+using Aibell.Audio.Spc.Tests;
+using Aibell.Audio.Tta;
+using Aibell.Audio.Vorbis;
+using Aibell.Audio.Wav;
+using Aibell.Audio.Wma;
+
+namespace Aibell.Audio.Decoders.Tests;
+
+public class AudioDecodersTests
+{
+    private static string Fixture(string path) => Path.Combine(TestContext.CurrentContext.TestDirectory, "fixtures", path);
+
+    private static void AssertPlays(IAudioDecoder decoder)
+    {
+        float[] buffer = new float[1024 * decoder.Channels];
+        Assert.That(decoder.Read(buffer, 1024), Is.GreaterThan(0));
+    }
+
+    [TestCase("generated/fixture.wav", typeof(WavDecoder))]
+    [TestCase("generated/fixture.flac", typeof(FlacDecoder))]
+    [TestCase("generated/fixture.mp3", typeof(Mp3Decoder))]
+    [TestCase("generated/fixture.ogg", typeof(VorbisDecoder))]
+    [TestCase("generated/fixture.opus", typeof(OggOpusDecoder))]
+    [TestCase("generated/fixture.m4a", typeof(Mp4AacDecoder))]
+    [TestCase("flac/s16_mono_8k.oga", typeof(OggFlacDecoder))]
+    [TestCase("aac/ms_22k_stereo.aac", typeof(AdtsAacDecoder))]
+    [TestCase("alac/s16_stereo_44k.m4a", typeof(AlacDecoder))]
+    [TestCase("gsm/tone_8k.aifc", typeof(AiffDecoder))]
+    [TestCase("tta/id3v2-mono16-impulse.tta", typeof(TtaDecoder))]
+    [TestCase("wma/v2_stereo_44k_128.wma", typeof(WmaDecoder))]
+    public void Open_PicksTheDecoderOfTheFormat(string path, Type expected)
+    {
+        using IAudioDecoder decoder = AudioDecoders.Open(Fixture(path));
+        Assert.That(decoder, Is.TypeOf(expected));
+        AssertPlays(decoder);
+    }
+
+    [Test]
+    public void Open_PlaysMatroska()
+    {
+        // MatroskaDecoder.Open returns the decoder of the track's codec.
+        using IAudioDecoder decoder = AudioDecoders.Open(Fixture("matroska-codecs/flac_stereo.mka"));
+        Assert.That(decoder.Channels, Is.EqualTo(2));
+        AssertPlays(decoder);
+    }
+
+    [TestCase("gsm/sine_8k.gsm")]
+    [TestCase("gsm/tone_8k.mov")]
+    public void Open_PlaysGsmFiles(string path)
+    {
+        using IAudioDecoder decoder = AudioDecoders.Open(Fixture(path));
+        Assert.That((decoder.SampleRate, decoder.Channels), Is.EqualTo((8000, 1)));
+        AssertPlays(decoder);
+    }
+
+    [Test]
+    public void Open_PlaysDsdFiles()
+    {
+        byte[][] bits = DsdTestFiles.Modulate(2_822_400, 2, 28_224 * 4, (c, t) => 0.3 * Math.Sin(2 * Math.PI * 1000 * t));
+        using (IAudioDecoder dsf = AudioDecoders.Open(new MemoryStream(DsdTestFiles.Dsf(2_822_400, bits)))) Assert.That(dsf, Is.TypeOf<DsfDecoder>());
+        using IAudioDecoder dff = AudioDecoders.Open(new MemoryStream(DsdTestFiles.Dff(2_822_400, bits)));
+        Assert.That(dff, Is.TypeOf<DffDecoder>());
+    }
+
+    [Test]
+    public void Open_ReadsMidiAndSpcWholeAndReleasesTheStream()
+    {
+        byte[] midi = [.. "MThd"u8, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, .. "MTrk"u8, 0, 0, 0, 4, 0, 0xFF, 0x2F, 0];
+        MemoryStream midiStream = new(midi);
+        using (IAudioDecoder decoder = AudioDecoders.Open(midiStream)) Assert.That(decoder, Is.TypeOf<MidiDecoder>());
+        Assert.That(midiStream.CanRead, Is.False);
+
+        MemoryStream spcStream = new(SpcBuilder.SquareVoice().Build());
+        using (IAudioDecoder decoder = AudioDecoders.Open(spcStream))
+        {
+            Assert.That(decoder, Is.TypeOf<SpcDecoder>());
+            AssertPlays(decoder);
+        }
+        Assert.That(spcStream.CanRead, Is.False);
+    }
+
+    [Test]
+    public void Open_PassesOnTheTtaPasswordException()
+    {
+        Assert.Throws<AudioPasswordException>(() => AudioDecoders.Open(Fixture("tta/encrypted-stereo16.tta")));
+    }
+
+    [Test]
+    public void Open_StartsWhereTheStreamIsPositioned()
+    {
+        byte[] flac = File.ReadAllBytes(Fixture("generated/fixture.flac"));
+        MemoryStream stream = new([.. new byte[100], .. flac]) { Position = 100 };
+        using IAudioDecoder decoder = AudioDecoders.Open(stream);
+        Assert.That(decoder, Is.TypeOf<FlacDecoder>());
+    }
+
+    [Test]
+    public void Open_LeavesARefusedStreamToTheCaller()
+    {
+        MemoryStream stream = new(new byte[3000]) { Position = 10 };
+        Assert.Catch(() => AudioDecoders.Open(stream));
+        Assert.That(stream.CanRead, Is.True);
+        Assert.That(stream.Position, Is.EqualTo(10));
+    }
+
+    [Test]
+    public void Open_RefusesWhatItCannotRead()
+    {
+        Assert.Throws<ArgumentNullException>(() => AudioDecoders.Open((Stream)null!));
+        Assert.Throws<ArgumentNullException>(() => AudioDecoders.Open((string)null!));
+        Assert.Throws<NotSupportedException>(() => AudioDecoders.Open(new ForwardOnly(File.ReadAllBytes(Fixture("generated/fixture.flac")))));
+        byte[] oggOther = File.ReadAllBytes(Fixture("generated/fixture.ogg"));
+        "notvorbi"u8.CopyTo(oggOther.AsSpan(28));
+        Assert.Throws<NotSupportedException>(() => AudioDecoders.Open(new MemoryStream(oggOther)));
+    }
+
+    [Test]
+    public void Identify_NamesTheFormatAndRestoresThePosition()
+    {
+        using FileStream file = File.OpenRead(Fixture("generated/fixture.opus"));
+        Assert.That(AudioDecoders.Identify(file), Is.EqualTo(AudioContainer.OggOpus));
+        Assert.That(file.Position, Is.Zero);
+        using FileStream mp3 = File.OpenRead(Fixture("generated/fixture.mp3"));
+        Assert.That(AudioDecoders.Identify(mp3), Is.EqualTo(AudioContainer.Unknown));
+        Assert.Throws<NotSupportedException>(() => AudioDecoders.Identify(new ForwardOnly([1, 2, 3])));
+    }
+
+    private sealed class ForwardOnly(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+    }
+
+    [TestCase("fixture.flac")]
+    [TestCase("fixture.mp3")]
+    [TestCase("fixture.m4a")]
+    [TestCase("fixture.ogg")]
+    [TestCase("fixture.opus")]
+    [TestCase("fixture.wav")]
+    public void Tags_ReachTheCallerThroughTheDispatcher(string name)
+    {
+        using IAudioDecoder decoder = AudioDecoders.Open(Fixture("generated/" + name));
+        Assert.That(decoder, Is.InstanceOf<IAudioTagSource>());
+        Assert.That(((IAudioTagSource)decoder).Tags.Title, Is.EqualTo("Fixture Tone"));
+    }
+
+    [Test]
+    public void SpcTags_ReachTheCallerThroughTheDispatcher()
+    {
+        SpcBuilder builder = SpcBuilder.SquareVoice();
+        builder.Title = "Dispatched";
+        using IAudioDecoder decoder = AudioDecoders.Open(new MemoryStream(builder.Build()));
+        Assert.That(decoder is IAudioTagSource { Tags.Title: "Dispatched" });
+    }
+}

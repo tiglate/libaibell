@@ -10,7 +10,7 @@ namespace Aibell.Audio.Aac;
 /// The other profiles, and HE-AAC when <see cref="SbrHandling.Reject"/> is asked for, are refused when the file is opened
 /// (<see cref="NotSupportedException"/>). Decoding allocates nothing once the file is open.
 /// </summary>
-public sealed class Mp4AacDecoder : IAudioDecoder
+public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
 {
     private const int MaxConsecutiveFailures = 16;
 
@@ -97,6 +97,9 @@ public sealed class Mp4AacDecoder : IAudioDecoder
     /// <summary>The decoder's counters, including the MP4 mapping's (trim conflicts, unrecognised gapless data, inconsistent timing, tail deficit).</summary>
     public AacStatistics Statistics => decoder.Statistics;
 
+    /// <summary>The file's iTunes-style tags and cover art (<see cref="Mp4Metadata"/>); <see cref="AudioTags.Empty"/> when it has none.</summary>
+    public AudioTags Tags => track.Tags;
+
     private int PacketLength => AacDecoder.FrameLength * scale;
 
     /// <summary>
@@ -161,7 +164,7 @@ public sealed class Mp4AacDecoder : IAudioDecoder
         return Open(stream, Mp4AacTrack.Create(config, offsets, sizes, timing), SbrHandling.Decode);
     }
 
-    private static Mp4AacDecoder Open(Stream stream, Mp4AacTrack track, SbrHandling handling)
+    internal static Mp4AacDecoder Open(Stream stream, Mp4AacTrack track, SbrHandling handling)
     {
         AacOutputFormat format = OutputFormat(stream, track, 0, handling);
         // P14: a track that switches sample entries plays when every configuration gives the same output (rate, channels, SBR mode and the

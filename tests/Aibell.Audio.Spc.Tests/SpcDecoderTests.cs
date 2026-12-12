@@ -136,6 +136,54 @@ public class SpcDecoderTests
     }
 
     [Test]
+    public void Tags_MapTheId666Fields()
+    {
+        SpcBuilder builder = SpcBuilder.SquareVoice();
+        builder.Title = "Castle";
+        builder.Game = "Quest";
+        builder.Artist = "Composer";
+        builder.Xid6(SpcBuilder.Small(0x14, 1994), SpcBuilder.Small(0x12, 5 << 8));
+        using SpcDecoder decoder = Open(builder);
+        AudioTags tags = decoder.Tags;
+        Assert.That((tags.Title, tags.Album, tags.Artist, tags.Year, tags.TrackNumber), Is.EqualTo(("Castle", "Quest", "Composer", 1994, 5)));
+        SpcBuilder bare = SpcBuilder.SquareVoice();
+        bare.HasTag = false;
+        using SpcDecoder untagged = Open(bare);
+        Assert.That(untagged.Tags, Is.SameAs(AudioTags.Empty));
+    }
+
+    [Test]
+    public void MutedVoices_FromXid6_SilenceThatVoice()
+    {
+        SpcBuilder builder = SpcBuilder.SquareVoice().Xid6(SpcBuilder.Small(0x34, 0x01));
+        using SpcDecoder decoder = Open(builder);
+        Assert.That(decoder.File.MutedVoices, Is.EqualTo(0x01));
+        Assert.That(decoder.MutedVoices, Is.EqualTo(0x01));
+        Assert.That(Read(decoder, 4000), Is.All.EqualTo(0f));
+    }
+
+    [Test]
+    public void MutedVoices_LeaveOtherVoicesAudible()
+    {
+        using SpcDecoder decoder = Open(SpcBuilder.SquareVoice().Xid6(SpcBuilder.Small(0x34, 0xFE)));
+        Assert.That(Read(decoder, 4000).Any(sample => sample != 0f), Is.True);
+    }
+
+    [Test]
+    public void MutedVoices_CanBeChangedAndTheVoiceStaysInTime()
+    {
+        byte[] data = SpcBuilder.SquareVoice().Build();
+        using SpcDecoder reference = SpcDecoder.Open(new MemoryStream(data));
+        using SpcDecoder decoder = SpcDecoder.Open(new MemoryStream(data));
+        Assert.That(decoder.File.MutedVoices, Is.Zero);
+        decoder.MutedVoices = 0x01;
+        Assert.That(Read(decoder, 3000), Is.All.EqualTo(0f));
+        Read(reference, 3000);
+        decoder.MutedVoices = 0;
+        Assert.That(Read(decoder, 3000), Is.EqualTo(Read(reference, 3000)));
+    }
+
+    [Test]
     public void Open_RejectsOtherData()
     {
         Assert.Throws<InvalidDataException>(() => SpcDecoder.Open(new MemoryStream(new byte[100])));

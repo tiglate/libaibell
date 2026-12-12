@@ -8,7 +8,7 @@ namespace Aibell.Audio.Tta;
 /// table the file still plays from the start but cannot seek (clause 4.4). A frame whose CRC fails plays as silence (clause 5.1). Output is
 /// interleaved float in the WAVE channel order, which TTA keeps from its source.
 /// </summary>
-public sealed class TtaDecoder : IAudioDecoder
+public sealed class TtaDecoder : IAudioDecoder, IAudioTagSource
 {
     // Frames longer than this (samples times channels) are refused rather than buffered: about 4 seconds of 6-channel audio at 192 kHz.
     private const int MaxFrameValues = 1 << 23;
@@ -40,6 +40,9 @@ public sealed class TtaDecoder : IAudioDecoder
 
     /// <summary>False when the seek table's CRC failed: the file plays from the start only.</summary>
     public bool CanSeek => positions is not null;
+
+    /// <summary>The file's tags: a leading ID3v2 tag, with gaps filled from an APEv2 tag and then an ID3v1 tag at the end (clause 4.1).</summary>
+    public AudioTags Tags { get; private init; } = AudioTags.Empty;
 
     /// <summary>Frames whose CRC failed and played as silence.</summary>
     public long DamagedFrames { get; private set; }
@@ -103,11 +106,19 @@ public sealed class TtaDecoder : IAudioDecoder
         Span<byte> head = stackalloc byte[TtaHeader.Length];
         stream.ReadExactly(head[..10]);
         long headerStart = start;
+        AudioTags tags = AudioTags.Empty;
         // Clause 4.1: skip a leading ID3v2 tag (its footer too when the flag says so).
         if (head[..3].SequenceEqual("ID3"u8))
         {
             long size = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14) | ((head[8] & 0x7F) << 7) | (head[9] & 0x7F);
-            headerStart = start + 10 + size + ((head[5] & 0x10) != 0 ? 10 : 0);
+            long tagLength = 10 + size + ((head[5] & 0x10) != 0 ? 10 : 0);
+            headerStart = start + tagLength;
+            if (tagLength <= Id3Tags.MaxTagBytes)
+            {
+                byte[] tag = new byte[tagLength];
+                stream.Seek(start, SeekOrigin.Begin);
+                tags = Id3Tags.ReadV2(tag.AsSpan(0, stream.ReadAtLeast(tag, tag.Length, throwOnEndOfStream: false)));
+            }
             stream.Seek(headerStart, SeekOrigin.Begin);
             stream.ReadExactly(head);
         }
@@ -116,6 +127,7 @@ public sealed class TtaDecoder : IAudioDecoder
             stream.ReadExactly(head[10..]);
         }
         TtaHeader header = TtaHeader.Parse(head);
+        tags = tags.MergeWith(Id3Tags.ReadFileEnd(stream));
         if (header.Format == 2 && password is null) throw new AudioPasswordException(false);
         if ((long)header.FrameLength * header.Channels > MaxFrameValues) throw new NotSupportedException("The TTA frames are too long to play.");
 
@@ -143,10 +155,10 @@ public sealed class TtaDecoder : IAudioDecoder
             // Without frame sizes, a frame is read until its decoding ends; start with about the size of its PCM.
             maxFrameBytes = header.FrameLength * header.Channels * ((header.BitsPerSample + 7) / 8) + 1024;
         }
-        if (header.Format != 2) return new TtaDecoder(stream, header, null, positions, firstFrame, maxFrameBytes);
+        if (header.Format != 2) return new TtaDecoder(stream, header, null, positions, firstFrame, maxFrameBytes) { Tags = tags };
         foreach (int[] seed in TtaChecksums.SeedCandidates(password!))
         {
-            TtaDecoder decoder = new(stream, header, seed, positions, firstFrame, maxFrameBytes);
+            TtaDecoder decoder = new(stream, header, seed, positions, firstFrame, maxFrameBytes) { Tags = tags };
             if (decoder.FirstFrameFits()) return decoder;
         }
         throw new AudioPasswordException(true);

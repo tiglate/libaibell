@@ -39,21 +39,21 @@ but managed code.
 
 | Format | Project | Kind | Highlights |
 | --- | --- | :-: | --- |
-| [WAV / RF64](docs/wiki/WAV.md) | `Aibell.Audio.Wav` | 🟢 PCM | 8–32-bit integer, float, A-law, μ-law, IMA & MS ADPCM, GSM 6.10 |
-| [AIFF / AIFF-C](docs/wiki/AIFF.md) | `Aibell.Audio.Aiff` | 🟢 PCM | big/little-endian, float, A-law, μ-law, `ima4`, GSM |
-| [FLAC](docs/wiki/FLAC.md) | `Aibell.Audio.Flac` | 🟢 lossless | native and Ogg FLAC, 4–32-bit, CRC checks |
-| [ALAC](docs/wiki/ALAC.md) | `Aibell.Audio.Alac` | 🟢 lossless | 16/20/24/32-bit, up to 8 channels, MP4 edit lists |
-| [TTA](docs/wiki/TTA.md) | `Aibell.Audio.Tta` | 🟢 lossless | including password-protected files |
-| [DSD](docs/wiki/DSD.md) | `Aibell.Audio.Dsd` | 🟢 1-bit | DSF, DSDIFF and DST-compressed DSDIFF to PCM |
+| [WAV / RF64](docs/wiki/WAV.md) | `Aibell.Audio.Wav` | 🟢 PCM | 8–32-bit integer, float, A-law, μ-law, IMA & MS ADPCM, GSM 6.10, INFO/ID3 tags, `bext`, cue points, loops |
+| [AIFF / AIFF-C](docs/wiki/AIFF.md) | `Aibell.Audio.Aiff` | 🟢 PCM | big/little-endian, float, A-law, μ-law, `ima4`, GSM, text/ID3 tags, markers, instrument |
+| [FLAC](docs/wiki/FLAC.md) | `Aibell.Audio.Flac` | 🟢 lossless | native and Ogg FLAC, 4–32-bit, CRC and MD5 checks, tags and pictures |
+| [ALAC](docs/wiki/ALAC.md) | `Aibell.Audio.Alac` | 🟢 lossless | 16/20/24/32-bit, up to 8 channels, MP4 edit lists, iTunes tags and cover art |
+| [TTA](docs/wiki/TTA.md) | `Aibell.Audio.Tta` | 🟢 lossless | including password-protected files, ID3 and APE tags |
+| [DSD](docs/wiki/DSD.md) | `Aibell.Audio.Dsd` | 🟢 1-bit | DSF, DSDIFF and DST-compressed DSDIFF to PCM, ID3 and DIIN tags |
 | [Audio CD](docs/wiki/CDDA.md) | `Aibell.Audio.Cdda` | 🟢 PCM | digital extraction on Linux and Windows |
-| [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming |
-| [AAC](docs/wiki/AAC.md) | `Aibell.Audio.Aac` | 🟠 lossy | LC, Main, LTP, HE-AAC v1/v2 in MP4, ADTS and MPEG-TS |
-| [Opus](docs/wiki/Opus.md) | `Aibell.Audio.Opus` | 🟠 lossy | SILK, CELT, hybrid, surround, in Ogg and MP4 |
-| [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams |
+| [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming, ID3v1/v2 and APEv2 tags |
+| [AAC](docs/wiki/AAC.md) | `Aibell.Audio.Aac` | 🟠 lossy | LC, Main, LTP, HE-AAC v1/v2 in MP4, ADTS files and streams, MPEG-TS, iTunes tags and cover art |
+| [Opus](docs/wiki/Opus.md) | `Aibell.Audio.Opus` | 🟠 lossy | SILK, CELT, hybrid, surround, in Ogg and MP4, OpusTags, R128 gains |
+| [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams, comments |
 | [WMA](docs/wiki/WMA.md) | `Aibell.Audio.Wma` | 🟠 lossy | WMA 1 and WMA 2–9 Standard in ASF |
 | [GSM 06.10](docs/wiki/GSM-610.md) | `Aibell.Audio.Core` | 🟠 speech | raw `.gsm`, WAV, AIFF-C, QuickTime |
 | [MIDI](docs/wiki/MIDI.md) | `Aibell.Audio.Midi` | 🟣 synthesis | built-in GM synthesizer or SoundFont 2/3 banks |
-| [SPC](docs/wiki/SPC.md) | `Aibell.Audio.Spc` | 🟣 emulation | SNES SPC700 + S-DSP, ID666 tags, `.rsn` sets |
+| [SPC](docs/wiki/SPC.md) | `Aibell.Audio.Spc` | 🟣 emulation | SNES SPC700 + S-DSP, ID666 tags, voice muting, `.rsn` sets |
 | [Matroska / WebM](docs/wiki/Matroska.md) | `Aibell.Audio.Matroska` | 🔵 container | nine codec families, tags and cover art, read **and write** |
 | [Ogg](docs/wiki/Ogg.md) | `Aibell.Audio.Ogg` | 🔵 container | page and packet readers, bisection seeking |
 | [RAR](docs/wiki/RAR.md) | `Aibell.Archive.Rar` | 🔵 archive | RAR 1.5–4.x and RAR 5, solid and multi-volume |
@@ -90,8 +90,8 @@ while ((frames = decoder.Read(buffer, 4096)) > 0)
 ```
 
 Every format works the same way — swap `FlacDecoder` for `Mp3Decoder`, `VorbisDecoder`, `Mp4AacDecoder`, `MatroskaDecoder`… To open
-*any* file, detect it first with `AudioSniffer.Detect`: [Getting started](docs/articles/getting-started.md#5-detect-the-format) has a
-complete `AudioFile.Open` helper.
+*any* file, reference `Aibell.Audio.Decoders` and call `AudioDecoders.Open(path)`: it detects the format and returns the right decoder
+([Getting started](docs/articles/getting-started.md#5-open-any-format)).
 
 ## 🔊 Play a file
 
@@ -166,6 +166,18 @@ using FileStream file = File.OpenRead("song.mid");
 using MidiDecoder midi = MidiDecoder.Open(file, sampleRate: 48000, soundFont: bank);
 ```
 
+**Read tags from any format**
+
+```csharp
+using IAudioDecoder decoder = AudioDecoders.Open("song.flac");
+if (decoder is IAudioTagSource { Tags: { IsEmpty: false } tags })
+{
+    Console.WriteLine($"{tags.Artist} – {tags.Title} ({tags.Album}, {tags.Year}), track {tags.TrackNumber}/{tags.TrackTotal}");
+    if (tags.FrontCover is { } cover) File.WriteAllBytes("cover" + (cover.MediaType == "image/png" ? ".png" : ".jpg"), cover.Data);
+    if (tags.ReplayGain.TrackGain is double gain) Console.WriteLine($"ReplayGain {gain:+0.00;-0.00} dB");
+}
+```
+
 **Read and write Matroska tags**
 
 ```csharp
@@ -191,12 +203,13 @@ The [Recipes](docs/articles/recipes.md) page adds WAV export, background decodin
 
 ```mermaid
 flowchart LR
-    F[(File or stream)] --> S{AudioSniffer.Detect}
+    F[(File or stream)] --> S{AudioDecoders.Open<br/>AudioSniffer.Detect}
     S -->|Wav, Flac, Ogg, Asf...| D1[FlacDecoder, Mp3Decoder,<br/>VorbisDecoder, WmaDecoder...]
     S -->|Mp4| D2[Mp4AacDecoder, AlacDecoder,<br/>Mp4OpusDecoder]
+    S -->|no signature| D5[AdtsAacDecoder, Mp3Decoder,<br/>raw GSM]
     S -->|Matroska| D3[MatroskaDecoder]
     S -->|Midi, Spc| D4[MidiDecoder, SpcDecoder]
-    D1 & D2 & D3 & D4 --> I[[IAudioDecoder]]
+    D1 & D2 & D3 & D4 & D5 --> I[[IAudioDecoder]]
     I -->|Read| P[float PCM,<br/>WAVE channel order]
     P --> M[ChannelMixer]
     P --> O[🔊 Sound device · 💾 file · 📈 analyser]
@@ -244,7 +257,7 @@ installed.
 
 | Folder | Contents |
 | --- | --- |
-| `src/` | one project per format, plus `Aibell.Audio.Core` |
+| `src/` | one project per format, plus `Aibell.Audio.Core` and the `Aibell.Audio.Decoders` dispatcher |
 | `tests/` | a matching NUnit project per library; test media in `tests/fixtures/` (its [README](tests/fixtures/README.md) explains how each set was made, and the `generate-*.sh` scripts regenerate them) |
 | `scripts/` | Python scripts that regenerate the decoders' constant tables; `publish-wiki.sh` publishes `docs/wiki` to the GitHub wiki |
 | `docs/` | the docfx site: guide, codec pages, theme |

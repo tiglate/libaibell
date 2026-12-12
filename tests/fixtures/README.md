@@ -3,7 +3,7 @@
 Fixtures in this directory are synthetic and safe to redistribute. Do not commit personal music libraries or copied user databases.
 
 - `generated/` contains committed one-second tone files in common codecs so tests do not depend on FFmpeg. `generate-media.sh` reproducibly refreshes them.
-- `generated/variants/` holds tag and format variants (Unicode ID3v2.4, ID3v2.3 + ID3v1, lyrics, MP4 chapters, two FLAC pictures, repeated Vorbis fields, 8/24-bit and float WAV, 24-bit FLAC). Refresh with `generate-variants.sh`; `MetadataVariantTests` characterizes how each is read.
+- `generated/variants/` holds tag and format variants (Unicode ID3v2.4, ID3v2.3 + ID3v1, lyrics, MP4 chapters, two FLAC pictures, repeated Vorbis fields, 8/24-bit and float WAV, 24-bit FLAC, iTunes `ilst` tags with a PNG `covr` in AAC and ALAC (`tags-cover-aac.m4a`, `tags-cover-alac.m4a`), and a tagged Opus-in-MP4 stream copy (`tags-opus.mp4`)). Refresh with `generate-variants.sh`, after `generate-media.sh`: `tags-opus.mp4` is copied from `generated/fixture.opus`. The tag tests of each project (for example `Mp3TagTests`, `FlacMetadataTests`, `Mp4TagTests`) read them.
 - `rar/` holds RAR 3/4 and RAR 5 archives of small synthetic files (`rar/source`) and two `.rsn` sets of synthetic SPC files, made with the RAR command-line tool by
   `generate-rar.sh` (writing the 3/4 format needs RAR 6.x or older; set `RAR`). They test `Aibell.Archive.Rar` and the RSN track handling.
   `r5_volumes*.partN.rar` are RAR 5 volume sets (RAR 7 writes no RAR 3/4 volumes; those tests cut single archives in two themselves, and

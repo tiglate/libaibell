@@ -25,7 +25,9 @@ Free Lossless Audio Codec, native (`.flac`) and in Ogg (`.oga`), written from RF
 - Partitioned Rice residuals (both parameter widths) and wasted bits.
 - Left/side, right/side and mid/side stereo, exact for 32-bit samples.
 - Damaged frames become silence; decoding resumes at the next valid frame header.
-- `AudioMd5` exposes the STREAMINFO MD5 so you can verify a decode yourself.
+- `AudioMd5` exposes the STREAMINFO MD5; `VerifyAudioMd5()` decodes the whole file and checks it (opt-in).
+- `Comments` holds the VORBIS_COMMENT tags and `Pictures` the PICTURE blocks (cover art), on both classes; `Tags` maps both to the
+  common `AudioTags` model, ReplayGain included.
 - No allocation while decoding.
 
 ## Quick start
@@ -41,6 +43,22 @@ while (flac.Read(buffer, 4096) is int frames and > 0)
 {
     // buffer[..(frames * flac.Channels)]
 }
+```
+
+Tags and cover art come with the decoder:
+
+```csharp
+Console.WriteLine($"{flac.Comments["ARTIST"]} – {flac.Comments["TITLE"]}");
+foreach (string genre in flac.Comments.GetValues("GENRE")) Console.WriteLine(genre);
+AudioPicture? cover = flac.Pictures.FirstOrDefault(p => p.Type == PictureType.FrontCover);
+if (cover is { IsLink: false }) File.WriteAllBytes("cover" + (cover.MediaType == "image/png" ? ".png" : ".jpg"), cover.Data);
+```
+
+`VerifyAudioMd5()` checks the file against its signature: it reads the whole file, returns `true` or `false` (`null` when the encoder stored
+no signature) and puts the decoder back where it was. It needs a seekable stream.
+
+```csharp
+if (flac.VerifyAudioMd5() == false) Console.WriteLine("The audio does not match its MD5 signature.");
 ```
 
 Ogg FLAC is the same with another class:
@@ -72,8 +90,8 @@ finishes on the sample numbers in the frame headers.
 
 ## Limitations
 
-- Metadata blocks other than STREAMINFO and SEEKTABLE (VORBIS_COMMENT, PICTURE, CUESHEET, APPLICATION) are skipped, not exposed.
-- The MD5 signature is exposed but not verified by the decoder.
+- CUESHEET and APPLICATION metadata blocks are skipped, not exposed.
+- The MD5 signature is checked only when `VerifyAudioMd5()` is called, and only by the native decoder.
 - Ogg FLAC mapping versions other than 1.x throw `NotSupportedException`.
 
 ## See also

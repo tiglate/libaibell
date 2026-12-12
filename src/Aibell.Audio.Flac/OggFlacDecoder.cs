@@ -9,7 +9,7 @@ namespace Aibell.Audio.Flac;
 /// bisects the pages by granule position and finishes on the sample numbers in the frame headers. A damaged frame is replaced by silence of its length
 /// when its header survives, and dropped otherwise. Decoding allocates nothing once the stream is open.
 /// </summary>
-public sealed class OggFlacDecoder : IAudioDecoder
+public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
 {
     /// <summary>The length of the opening packet: 0x7F, "FLAC", the mapping version, the header count, "fLaC", and the STREAMINFO block with its header.</summary>
     private const int HeadLength = 13 + 4 + FlacStreamInfo.Length;
@@ -46,6 +46,17 @@ public sealed class OggFlacDecoder : IAudioDecoder
 
     /// <inheritdoc />
     public long TotalFrames { get; }
+
+    /// <summary>The tags of the first stream's VORBIS_COMMENT block (RFC 9639 section 8.6); <see cref="VorbisComments.Empty"/> when it has none.</summary>
+    public VorbisComments Comments { get; private init; } = VorbisComments.Empty;
+
+    /// <summary>The pictures of the first stream's PICTURE blocks (RFC 9639 section 8.8), in storage order; damaged blocks are left out.</summary>
+    public IReadOnlyList<AudioPicture> Pictures { get; private init; } = [];
+
+    /// <summary>The library fields of the first stream's VORBIS_COMMENT block and PICTURE blocks (then any <c>METADATA_BLOCK_PICTURE</c> comments).</summary>
+    public AudioTags Tags => tags ??= FlacDecoder.WithPictures(AudioTags.FromVorbisComments(Comments), Pictures);
+
+    private AudioTags? tags;
 
     /// <summary>Bits per sample of the encoded audio (4 to 32), from STREAMINFO.</summary>
     public int BitsPerSample => info.BitsPerSample;
@@ -85,7 +96,7 @@ public sealed class OggFlacDecoder : IAudioDecoder
         ArgumentNullException.ThrowIfNull(stream);
         OggPacketReader packets = new(stream, IsHead);
         if (!packets.ReadPacket(out OggPacket first) || !IsHead(first.Data)) throw new InvalidDataException("This is not an Ogg FLAC stream.");
-        FlacStreamInfo info = ReadHeaders(packets, first.Data);
+        FlacStreamInfo info = ReadHeaders(packets, first.Data, out VorbisComments comments, out AudioPicture[] pictures);
         if (info.Channels > 8 || info.BitsPerSample > 32) throw new NotSupportedException("This FLAC stream's format is not supported.");
         long audioStart = packets.CanSeek ? packets.Pages.Position : -1;
         long total = info.TotalSamples > 0 ? info.TotalSamples : -1;
@@ -95,7 +106,7 @@ public sealed class OggFlacDecoder : IAudioDecoder
                 total = last.Granule;
             packets.SeekToPage(audioStart);
         }
-        OggFlacDecoder decoder = new(stream, packets, info, audioStart, total);
+        OggFlacDecoder decoder = new(stream, packets, info, audioStart, total) { Comments = comments, Pictures = pictures };
         if (!decoder.DecodeNext()) throw new InvalidDataException("The Ogg FLAC stream has no audio frames.");
         return decoder;
     }
@@ -148,8 +159,14 @@ public sealed class OggFlacDecoder : IAudioDecoder
     }
 
     // Parses the opening packet and reads the metadata packets after it, leaving the reader at the first audio packet.
-    private static FlacStreamInfo ReadHeaders(OggPacketReader packets, ReadOnlySpan<byte> head)
+    private static FlacStreamInfo ReadHeaders(OggPacketReader packets, ReadOnlySpan<byte> head) => ReadHeaders(packets, head, out _, out _);
+
+    // The same, also returning the VORBIS_COMMENT block and the PICTURE blocks among the metadata packets.
+    private static FlacStreamInfo ReadHeaders(OggPacketReader packets, ReadOnlySpan<byte> head, out VorbisComments comments, out AudioPicture[] pictures)
     {
+        comments = VorbisComments.Empty;
+        List<AudioPicture> found = [];
+        bool commentsSeen = false;
         if (head[5] != 1) throw new NotSupportedException($"Ogg FLAC mapping version {head[5]}.{head[6]} is not supported.");
         if (head.Length < HeadLength || (head[13] & 0x7F) != 0) throw new InvalidDataException("The Ogg FLAC STREAMINFO block is missing.");
         FlacStreamInfo info = FlacStreamInfo.Parse(head.Slice(17, FlacStreamInfo.Length));
@@ -161,7 +178,15 @@ public sealed class OggFlacDecoder : IAudioDecoder
             if (!packets.ReadPacket(out OggPacket block) || block.Data.Length < 4) throw new InvalidDataException("An Ogg FLAC metadata packet is missing.");
             if ((block.Data[0] & 0x7F) == 127) throw new InvalidDataException("The FLAC metadata block type is invalid.");
             last = (block.Data[0] & 0x80) != 0;
+            int type = block.Data[0] & 0x7F;
+            if (type == 4 && !commentsSeen)
+            {
+                comments = VorbisComments.Parse(block.Data[4..]);
+                commentsSeen = true;
+            }
+            else if (type == 6 && AudioPicture.TryParse(block.Data[4..]) is { } picture) found.Add(picture);
         }
+        pictures = [.. found];
         return info;
     }
 

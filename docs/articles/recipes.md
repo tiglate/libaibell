@@ -7,7 +7,7 @@ Copy-and-paste solutions for everyday tasks. Each one is compiled against the li
 ```csharp
 public static void Convert(string input, string output)
 {
-    using IAudioDecoder decoder = AudioFile.Open(input); // the helper from "Getting started"
+    using IAudioDecoder decoder = AudioDecoders.Open(input); // Aibell.Audio.Decoders
     using BinaryWriter wav = new(File.Create(output));
     int channels = decoder.Channels;
 
@@ -73,7 +73,7 @@ public static async Task DecodeInBackground(string path, CancellationToken cance
 {
     await Task.Run(() =>
     {
-        using IAudioDecoder decoder = AudioFile.Open(path);
+        using IAudioDecoder decoder = AudioDecoders.Open(path);
         float[] buffer = new float[4096 * decoder.Channels];
         while (!cancel.IsCancellationRequested && decoder.Read(buffer, 4096) is int frames and > 0)
         {
@@ -113,6 +113,18 @@ while ((read = network.Read(frames.GetWriteBuffer())) > 0)
 ```
 
 MP3 streams need nothing special: `Mp3Decoder.Open` works on a forward-only network stream.
+
+## Read tags and cover art from any format
+
+```csharp
+using IAudioDecoder decoder = AudioDecoders.Open("song.mp3");
+AudioTags tags = decoder is IAudioTagSource source ? source.Tags : AudioTags.Empty;
+Console.WriteLine($"{tags.Artist ?? "Unknown artist"} – {tags.Title ?? Path.GetFileNameWithoutExtension("song.mp3")}");
+if (tags.FrontCover is { IsLink: false } cover) File.WriteAllBytes("cover.img", cover.Data);
+
+// ReplayGain is reported, never applied: scale the samples yourself.
+float scale = tags.ReplayGain.TrackGain is double db ? MathF.Pow(10, (float)db / 20) : 1f;
+```
 
 ## Read Matroska tags and cover art
 

@@ -59,6 +59,9 @@ internal sealed class Mp4AlacTrack
     private static uint Type(string name) => BinaryPrimitives.ReadUInt32BigEndian(System.Text.Encoding.ASCII.GetBytes(name));
 
     /// <summary>Finds the movie box, reads it and builds the table. Throws <see cref="NotSupportedException"/> when the file holds no ALAC audio.</summary>
+    /// <summary>The file's iTunes-style tags; <see cref="AudioTags.Empty"/> when it has none.</summary>
+    public AudioTags Tags { get; private set; } = AudioTags.Empty;
+
     public static Mp4AlacTrack Read(Stream stream)
     {
         byte[] movie = ReadMovieBox(stream);
@@ -68,7 +71,9 @@ internal sealed class Mp4AlacTrack
         {
             if (trak.Type != Type("trak")) continue;
             Mp4AlacTrack? track = TryReadTrack(stream, movie, top, trak, fileLength);
-            if (track is not null) return track;
+            if (track is null) continue;
+            track.Tags = Mp4Metadata.Read(movie);
+            return track;
         }
         throw new NotSupportedException("The MP4 file holds no ALAC track.");
     }
@@ -233,18 +238,20 @@ internal sealed class Mp4AlacTrack
     /// Turns an edit list (ISO/IEC 14496-12 8.6.6) into runs of frames. An empty edit (media_time −1) is silence for its segment_duration; a media
     /// edit plays its segment_duration of media from media_time, to the end of the media when segment_duration is 0. An edit that ends within one
     /// movie tick of the media's end plays to that end: a movie time scale coarser than the sample rate (1000 is common) cannot say it exactly.
-    /// Returns null when the list presents the whole media unchanged, or holds a rate the decoder cannot play (anything but 1).
+    /// A media edit with a media_rate of 0 is a dwell, which presents the media at media_time for segment_duration: for audio a single held
+    /// sample, played here as silence of that length. Returns null when the list presents the whole media unchanged, or holds a rate the
+    /// standard does not allow (anything but 0 or 1).
     /// </summary>
     internal static AlacSegment[]? Present(Mp4EditListEntry[] edits, uint movieTimescale, uint mediaTimescale, int sampleRate, long mediaFrames)
     {
         if (edits.Length == 0 || movieTimescale == 0) return null;
-        if (edits.Any(e => e.MediaTime >= 0 && (e.RateInteger != 1 || e.RateFraction != 0))) return null;
+        if (edits.Any(e => e.MediaTime >= 0 && (e.RateFraction != 0 || e.RateInteger is not (0 or 1)))) return null;
         long tolerance = (sampleRate + movieTimescale - 1) / movieTimescale;
         List<AlacSegment> segments = [];
         foreach (Mp4EditListEntry edit in edits)
         {
             long length = Scale(edit.SegmentDuration, sampleRate, movieTimescale);
-            if (edit.MediaTime < 0)
+            if (edit.MediaTime < 0 || edit.RateInteger == 0)
             {
                 if (length > 0) segments.Add(new AlacSegment(0, length, true));
                 continue;
