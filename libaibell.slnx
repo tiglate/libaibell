@@ -18,6 +18,7 @@
   <Project Path="src/Aibell.Audio.Wav/Aibell.Audio.Wav.csproj" />
   <Project Path="src/Aibell.Audio.Wma/Aibell.Audio.Wma.csproj" />
   <Project Path="src/Aibell.Archive.Rar/Aibell.Archive.Rar.csproj" />
+  <Project Path="packaging/libaibell.csproj" />
   <Project Path="tests/Aibell.Audio.Core.Tests/Aibell.Audio.Core.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Aac.Tests/Aibell.Audio.Aac.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Aiff.Tests/Aibell.Audio.Aiff.Tests.csproj" />

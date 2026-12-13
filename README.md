@@ -62,14 +62,10 @@ but managed code.
 
 ## 🚀 Quick start
 
-Reference the projects you need — each format is its own assembly, and the projects it builds on (`Aibell.Audio.Core`, `Aibell.Audio.Ogg`…)
-come along through their own references ([dependency graph](docs/articles/getting-started.md)):
+Install the `libaibell` package in a .NET 10 project. It includes all decoder and container reader assemblies.
 
-```xml
-<ItemGroup>
-  <ProjectReference Include="../libaibell/src/Aibell.Audio.Flac/Aibell.Audio.Flac.csproj" />
-  <ProjectReference Include="../libaibell/src/Aibell.Audio.Mp3/Aibell.Audio.Mp3.csproj" />
-</ItemGroup>
+```bash
+dotnet package add libaibell
 ```
 
 Open a file, read samples:
@@ -261,6 +257,14 @@ installed.
 | `tests/` | a matching NUnit project per library; test media in `tests/fixtures/` (its [README](tests/fixtures/README.md) explains how each set was made, and the `generate-*.sh` scripts regenerate them) |
 | `scripts/` | Python scripts that regenerate the decoders' constant tables; `publish-wiki.sh` publishes `docs/wiki` to the GitHub wiki |
 | `docs/` | the docfx site: guide, codec pages, theme |
+
+## Publishing to NuGet
+
+Publishing a GitHub release from a tag like `v1.4.0` or `v1.5.0-rc.1` runs the tests and publishes the matching `libaibell` package to NuGet.org. The tagged commit must contain `.github/workflows/publish-nuget.yml`.
+
+The workflow uses the `nuget` GitHub environment with `NUGET_USER` set to the NuGet.org profile name. Set up a [NuGet.org Trusted Publishing policy](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) with owner `tiglate`, repository `libaibell`, workflow `publish-nuget.yml`, and environment `nuget`. Scope it to the `libaibell` package and allow publishing new packages and versions.
+
+To build a package locally, run `dotnet pack packaging/libaibell.csproj --configuration Release --output artifacts/nuget`.
 
 ## ⚖️ Licenses
 

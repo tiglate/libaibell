@@ -4,8 +4,14 @@ This page takes you from an empty project to decoded samples in a few minutes.
 
 ## 1. Reference the libraries
 
-libaibell is split into one assembly per format, so you only ship the decoders you use. Every format library depends on
-`Aibell.Audio.Core`; a few depend on each other:
+Install `libaibell` in a .NET 10 project to get all decoder and container reader assemblies.
+
+```bash
+dotnet package add libaibell
+```
+
+When building from source, you can reference individual projects to ship only the decoders you use. Every format library
+depends on `Aibell.Audio.Core`, and a few depend on each other:
 
 ```mermaid
 flowchart BT
@@ -89,8 +95,7 @@ decoder.Seek(decoder.SampleRate * 30L); // jump to 0:30
 
 ## 5. Open any format
 
-When you don't know the format in advance, reference `Aibell.Audio.Decoders` and let
-[`AudioDecoders`](xref:Aibell.Audio.AudioDecoders) pick the decoder:
+When you don't know the format in advance, let [`AudioDecoders`](xref:Aibell.Audio.AudioDecoders) pick the decoder. It comes with the NuGet package and is available in `Aibell.Audio.Decoders` when building from source.
 
 ```csharp
 using Aibell.Audio;
@@ -104,7 +109,7 @@ decoders on an MP4 file, and opens a file without a signature as ADTS AAC, raw G
 format without opening it. The stream must be seekable; ownership follows the usual rule, except that the MIDI and SPC decoders read the
 whole file, so the stream is disposed as soon as they are open.
 
-`Aibell.Audio.Decoders` references every format library. To ship only some decoders, do what it does yourself:
+If you reference only some decoders from source, you can dispatch to them yourself:
 
 ```csharp
 public static IAudioDecoder Open(Stream file)

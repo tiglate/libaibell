@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Managed audio decoders and container readers for .NET.</Description>
+    <PackageLicenseExpression>MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <RepositoryUrl>https://github.com/tiglate/libaibell</RepositoryUrl>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <BuildProjectReferences Condition="'$(NoBuild)' == 'true'">false</BuildProjectReferences>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);IncludeLibraryOutputs</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../src/*/*.csproj" PrivateAssets="all" />
+    <None Update="README.md" Pack="true" PackagePath="/" />
+    <None Include="../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="../src/Aibell.Audio.Alac/LICENSE.Alac;../src/Aibell.Audio.Alac/NOTICE;../src/Aibell.Audio.Opus/COPYING.Opus;../src/Aibell.Archive.Rar/COPYING.Rar"
+          Pack="true" PackagePath="licenses/" />
+  </ItemGroup>
+
+  <Target Name="IncludeLibraryOutputs" DependsOnTargets="ResolveReferences">
+    <ItemGroup>
+      <LibraryAssembly Include="@(ReferenceCopyLocalPaths)"
+                       Condition="'%(ReferenceCopyLocalPaths.ReferenceSourceTarget)' == 'ProjectReference' And '%(ReferenceCopyLocalPaths.Extension)' == '.dll'" />
+      <TfmSpecificPackageFile Include="@(LibraryAssembly);@(LibraryAssembly->'%(RootDir)%(Directory)%(Filename).xml')"
+                              PackagePath="lib/$(TargetFramework)/" />
+    </ItemGroup>
+  </Target>
+</Project>
