@@ -21,14 +21,17 @@ Plays tracks straight off an audio CD by digital audio extraction.
 using Aibell.Audio.Cdda;
 
 ICdAudioReader drive = CdAudioReader.Open(OperatingSystem.IsWindows() ? "E:" : "/dev/sr0");
-using CddaDecoder track = new(drive, startLba: 0, endLba: 75 * 60 * 4); // the decoder owns the drive reader
+CdTableOfContents toc = drive.ReadTableOfContents();
+foreach (CdTrack t in toc.AudioTracks) Console.WriteLine($"{t.Number,2}  {t.Duration:m\\:ss}");
+using CddaDecoder track = new(drive, toc.AudioTracks.First()); // the decoder owns the drive reader
 ```
 
-`startLba` is the track's first sector (0 is the position `00:02:00`, just after the lead-in) and `endLba` the sector after its last.
-
-> [!WARNING]
-> The library does not read the disc's table of contents yet, so track boundaries must come from elsewhere (a TOC reader, a cue sheet, or
-> a disc database). See [TODO](https://github.com/tiglate/libaibell/blob/main/TODO.md).
+`ReadTableOfContents` uses `CDROMREADTOCHDR` / `CDROMREADTOCENTRY` on Linux and `IOCTL_CDROM_READ_TOC_EX` on Windows. Each `CdTrack`
+gives its first sector (`StartLba`; 0 is the position `00:02:00`, just after the lead-in), the sector after its last (`EndLba`), whether it
+is audio, and whether it was recorded with pre-emphasis. A track ends where the next begins, so the pause before a track plays at the end
+of the one before it, as on a CD player. On an Enhanced CD the last audio track ends 11,400 sectors before the data track of the second
+session (the lead-out, lead-in and pregap between them). The `CddaDecoder(reader, startLba, endLba)` constructor still takes any sector
+range, from a cue sheet for example.
 
 ## Scratches
 
@@ -57,7 +60,9 @@ Implement `ICdAudioReader.ReadSectors` to play from an image file, a network dri
 
 ## Limitations
 
-- No TOC, CD-Text or subchannel (ISRC, MCN) reading.
+- No CD-Text or subchannel (ISRC, MCN) reading.
+- Pre-emphasis is reported (`CdTrack.HasPreEmphasis`) but not undone.
+- Neither table-of-contents reader has run against a real drive yet: only the parsing and the struct layouts are tested.
 - No C2 error pointers or AccurateRip-style verification.
 - macOS is not supported (`PlatformNotSupportedException`).
 

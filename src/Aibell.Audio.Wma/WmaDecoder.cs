@@ -6,7 +6,7 @@ namespace Aibell.Audio.Wma;
 /// revision 1) and Microsoft's ASF specification. WMA Professional, Lossless and Voice, and protected (DRM) files, are refused with
 /// <see cref="NotSupportedException"/>.
 /// </summary>
-public sealed class WmaDecoder : IAudioDecoder
+public sealed class WmaDecoder : IAudioDecoder, IAudioTagSource
 {
     // Packets in a row that fail before the stream is taken as damaged beyond use.
     private const int MaxConsecutiveErrors = 8;
@@ -47,6 +47,13 @@ public sealed class WmaDecoder : IAudioDecoder
 
     /// <summary>The descriptor of the stream being decoded.</summary>
     public WmaFormat Format => reader.Format;
+
+    /// <summary>
+    /// The tags of the ASF header: the Content Description Object (title, author, copyright, description), the Extended Content Description
+    /// Object (<c>WM/AlbumTitle</c>, <c>WM/Genre</c>, <c>WM/TrackNumber</c>, <c>WM/Picture</c>, ReplayGain…) and the Metadata Library Object
+    /// in the Header Extension Object, where encoders put large pictures.
+    /// </summary>
+    public AudioTags Tags => reader.Tags;
 
     /// <summary>True when the bytes start an ASF file.</summary>
     /// <param name="head">The first bytes of the file; a few dozen are enough.</param>

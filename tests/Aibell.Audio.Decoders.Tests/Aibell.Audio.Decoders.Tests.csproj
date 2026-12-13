@@ -14,6 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../fixtures/generated/fixture.*" Link="fixtures/generated/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/wma/tags.wma" Link="fixtures/wma/tags.wma" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/flac/s16_mono_8k.oga" Link="fixtures/flac/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/aac/ms_22k_stereo.aac" Link="fixtures/aac/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/alac/s16_stereo_44k.m4a" Link="fixtures/alac/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

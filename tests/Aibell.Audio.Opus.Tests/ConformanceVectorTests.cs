@@ -17,18 +17,21 @@ public class ConformanceVectorTests
         byte[] bits = File.ReadAllBytes(Path.Combine(dir, $"testvector{number:00}.bit"));
         byte[] reference = File.ReadAllBytes(Path.Combine(dir, $"testvector{number:00}.dec"));
 
-        var decoder = new OpusDecoder(2);
-        float[] pcm = new float[OpusDecoder.MaxPacketFrames * 2];
-        int pos = 0, refPos = 0, rangeMismatches = 0;
+        // Through the public packet decoder, so the vectors check the API callers use.
+        var decoder = new OpusPacketDecoder(2);
+        float[] pcm = new float[OpusPacketDecoder.MaxFramesPerPacket * 2];
+        // A lost packet is concealed for the duration of the last packet, as opus_demo does (OPUS_GET_LAST_PACKET_DURATION).
+        int pos = 0, refPos = 0, rangeMismatches = 0, lastDuration = 960;
         double signal = 0, noise = 0;
         while (pos + 8 <= bits.Length)
         {
             int length = (bits[pos] << 24) | (bits[pos + 1] << 16) | (bits[pos + 2] << 8) | bits[pos + 3];
             uint finalRange = (uint)((bits[pos + 4] << 24) | (bits[pos + 5] << 16) | (bits[pos + 6] << 8) | bits[pos + 7]);
             pos += 8;
-            byte[] data = bits.AsSpan(pos, length).ToArray();
+            ReadOnlySpan<byte> data = bits.AsSpan(pos, length);
             pos += length;
-            int frames = decoder.Decode(length == 0 ? null : data, 0, length, pcm, 0, OpusDecoder.MaxPacketFrames);
+            int frames = length == 0 ? decoder.Conceal(pcm, lastDuration) : decoder.Decode(data, pcm);
+            if (length > 0) lastDuration = frames;
             Assert.That(frames, Is.GreaterThan(0));
             if (length > 0 && decoder.FinalRange != finalRange) rangeMismatches++;
             for (int i = 0; i < frames * 2; i++)

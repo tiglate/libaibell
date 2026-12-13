@@ -136,6 +136,43 @@ public class SpcDecoderTests
     }
 
     [Test]
+    public void AResampler_PlaysTheDspOutputAtAnotherRate_WithItsTags()
+    {
+        SpcBuilder builder = SpcBuilder.SquareVoice();
+        builder.Title = "Castle";
+        using SpcDecoder native = Open(builder);
+        float[] reference = new float[SpcDecoder.NativeSampleRate / 2 * 2];
+        int nativeFrames = native.Read(reference, SpcDecoder.NativeSampleRate / 2);
+        using AudioResampler resampler = new(Open(builder), 48000);
+        Assert.That(resampler.SampleRate, Is.EqualTo(48000));
+        Assert.That(resampler.Tags.Title, Is.EqualTo("Castle"));
+        float[] output = new float[24000 * 2];
+        int frames = resampler.Read(output, 24000);
+        Assert.That(frames, Is.EqualTo(24000));
+        // Half a second either way holds the same tone: the same number of rising crossings, give or take one at the edges. The hysteresis
+        // ignores the ringing that band-limiting leaves on the square wave's edges.
+        static int Crossings(float[] samples, int count)
+        {
+            float peak = 0;
+            for (int i = 0; i < count; i++) peak = Math.Max(peak, Math.Abs(samples[2 * i]));
+            int n = 0;
+            bool low = false;
+            for (int i = 0; i < count; i++)
+            {
+                if (samples[2 * i] < -peak / 4) low = true;
+                else if (low && samples[2 * i] > peak / 4)
+                {
+                    n++;
+                    low = false;
+                }
+            }
+            return n;
+        }
+        Assert.That(Crossings(output, frames), Is.EqualTo(Crossings(reference, nativeFrames)).Within(1));
+        Assert.That(Crossings(output, frames), Is.GreaterThan(10));
+    }
+
+    [Test]
     public void Tags_MapTheId666Fields()
     {
         SpcBuilder builder = SpcBuilder.SquareVoice();

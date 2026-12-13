@@ -90,6 +90,7 @@ if (decoder is IAudioTagSource { Tags: { IsEmpty: false } tags })
 | WAV | `id3 ` chunk, then `LIST/INFO` |
 | AIFF / AIFF-C | `ID3 ` chunk, then `NAME`, `AUTH`, `(c) `, `ANNO` / `COMT` |
 | DSF / DSDIFF | ID3v2 metadata chunk (DSF), `ID3 ` chunk then `DIIN` and `COMT` (DSDIFF) |
+| WMA / ASF | Content Description, Extended Content Description (`WM/AlbumTitle`, `WM/Picture`…) and the Metadata Library |
 | SPC | ID666 and xid6 |
 | Matroska / WebM | `MatroskaTags.Read(file).ToAudioTags(MatroskaPictures.Read(file))` |
 

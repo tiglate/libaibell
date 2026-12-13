@@ -48,8 +48,9 @@ internal sealed class AsfReader
     private readonly List<(long Packet, long CodecPacket)> checkpoints = [(0, 0)];
 
     private AsfReader(Stream stream, WmaFormat format, int streamNumber, long dataStart, long dataEnd, int packetSize, (int Span, int Packet, int Chunk) spread,
-        long durationFrames)
+        long durationFrames, AudioTags tags)
     {
+        Tags = tags;
         this.stream = stream;
         Format = format;
         this.streamNumber = streamNumber;
@@ -65,6 +66,9 @@ internal sealed class AsfReader
     }
 
     public WmaFormat Format { get; }
+
+    /// <summary>The tags of the header's content description objects; <see cref="AudioTags.Empty"/> when it has none.</summary>
+    public AudioTags Tags { get; }
 
     /// <summary>Presentation length in sample frames from the File Properties (play duration less preroll), or -1.</summary>
     public long DurationFrames { get; }
@@ -98,6 +102,7 @@ internal sealed class AsfReader
         WmaFormat? chosen = null;
         int chosenStream = 0;
         (int, int, int) chosenSpread = (1, 0, 0);
+        AsfTags tags = new();
         int position = 0;
         while (position + 24 <= header.Length)
         {
@@ -146,6 +151,9 @@ internal sealed class AsfReader
                     }
                 }
             }
+            else if (id == AsfTags.ContentDescriptionObject) tags.ReadContentDescription(body);
+            else if (id == AsfTags.ExtendedContentDescriptionObject) tags.ReadExtendedContentDescription(body);
+            else if (id == AsfTags.HeaderExtensionObject) tags.ReadHeaderExtension(body);
             else if (id == ContentEncryptionObject || id == ExtendedContentEncryptionObject)
             {
                 encrypted = true;
@@ -179,7 +187,7 @@ internal sealed class AsfReader
             double seconds = playDuration / 1e7 - preroll / 1e3;
             if (seconds > 0) duration = (long)Math.Round(seconds * chosen.SampleRate);
         }
-        return new AsfReader(stream, chosen, chosenStream, dataStart, dataEnd, packetSize, chosenSpread, duration);
+        return new AsfReader(stream, chosen, chosenStream, dataStart, dataEnd, packetSize, chosenSpread, duration, tags.ToAudioTags());
     }
 
     // 5.2: span S, virtual packet length P, virtual chunk length K.

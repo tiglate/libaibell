@@ -43,6 +43,9 @@ internal sealed class MatroskaBuilder
 
     public int Channels { get; init; }
 
+    /// <summary>The Audio element's BitDepth (not written when 0).</summary>
+    public int BitDepth { get; init; }
+
     /// <summary>Writes the Tags before the clusters (after the track list) instead of at the end, followed by a Void of <see cref="VoidAfterTags"/> bytes.</summary>
     public bool TagsFirst { get; init; }
 
@@ -66,12 +69,13 @@ internal sealed class MatroskaBuilder
         List<byte> head = [];
         head.AddRange(Element(0x1549A966, Element(0x2AD7B1, [0x0F, 0x42, 0x40]), SegmentTitle is null ? [] : Element(0x7BA9, System.Text.Encoding.UTF8.GetBytes(SegmentTitle))));
         List<byte[]> track = [Element(0xD7, [1]), Element(0x73C5, BigEndian(TrackUid)), Element(0x83, [2]), Element(0x86, System.Text.Encoding.ASCII.GetBytes(CodecId)), Element(0x63A2, CodecPrivate)];
-        if (SamplingFrequency != 0 || Channels != 0)
+        if (SamplingFrequency != 0 || Channels != 0 || BitDepth != 0)
         {
             List<byte> audio = [];
             if (SamplingFrequency != 0) audio.AddRange(Element(0xB5, BitConverter.GetBytes(BitConverter.DoubleToInt64Bits(SamplingFrequency)).Reverse().ToArray()));
             if (OutputSamplingFrequency != 0) audio.AddRange(Element(0x78B5, BitConverter.GetBytes(BitConverter.DoubleToInt64Bits(OutputSamplingFrequency)).Reverse().ToArray()));
             if (Channels != 0) audio.AddRange(Element(0x9F, [(byte)Channels]));
+            if (BitDepth != 0) audio.AddRange(Element(0x6264, [(byte)BitDepth]));
             track.Add(Element(0xE1, [.. audio]));
         }
         if (CodecDelay != 0) track.Add(Element(0x56AA, BigEndian(CodecDelay)));

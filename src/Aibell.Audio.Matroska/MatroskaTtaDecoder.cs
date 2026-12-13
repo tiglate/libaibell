@@ -51,7 +51,6 @@ internal sealed class MatroskaTtaDecoder : IAudioDecoder
 
     public static MatroskaTtaDecoder Open(Stream stream, MatroskaTrack track, long[] offsets, int[] sizes)
     {
-        if (track.Prefix.Length > 0) throw new NotSupportedException("Header-stripped Matroska TTA is not supported.");
         return new MatroskaTtaDecoder(stream, track, offsets, sizes);
     }
 

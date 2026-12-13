@@ -39,6 +39,14 @@ internal sealed class CeltDecoder
     private readonly int[] fineQuant = new int[Bands];
     private readonly byte[] collapseMasks = new byte[2 * Bands];
     private readonly float[] mdctScratch = new float[CeltMode.Overlap + (CeltMode.ShortMdctSize << CeltMode.MaxLm)];
+
+    // Concealment scratch, allocated once so that a lost packet allocates nothing; each use starts from zeros, as fresh arrays would.
+    private readonly float[] plcPitch = new float[DecodeBufferSize >> 1];
+    private readonly int[] plcLags = new int[2];
+    private readonly float[] plcExcitation = new float[MaxPeriod];
+    private readonly float[] plcSignal = new float[MaxPeriod + 2 * Overlap];
+    private readonly float[] plcAutocorr = new float[CeltPitch.LpcOrder + 1];
+    private readonly float[] plcMemory = new float[CeltPitch.LpcOrder];
     private uint rng;
     private int lastPitchIndex;
     private int lossCount;
@@ -434,9 +442,11 @@ internal sealed class CeltDecoder
             float fade = 1f;
             if (lossCount == 0)
             {
-                float[] pitchBuf = new float[DecodeBufferSize >> 1];
+                float[] pitchBuf = plcPitch;
+                Array.Clear(pitchBuf);
+                Array.Clear(plcLags);
                 int poffset = 720;
-                CeltPitch.Downsample(decodeMem, new int[2], pitchBuf, DecodeBufferSize, c2);
+                CeltPitch.Downsample(decodeMem, plcLags, pitchBuf, DecodeBufferSize, c2);
                 pitchIndex = CeltPitch.Search(pitchBuf.AsSpan(poffset >> 1), pitchBuf, DecodeBufferSize - poffset, poffset - 100);
                 pitchIndex = poffset - pitchIndex;
                 lastPitchIndex = pitchIndex;
@@ -446,10 +456,10 @@ internal sealed class CeltDecoder
                 pitchIndex = lastPitchIndex;
                 fade = .8f;
             }
-            float[] exc = new float[MaxPeriod];
-            float[] e = new float[MaxPeriod + 2 * Overlap];
-            float[] ac = new float[CeltPitch.LpcOrder + 1];
-            float[] mem = new float[CeltPitch.LpcOrder];
+            float[] exc = plcExcitation, e = plcSignal, ac = plcAutocorr, mem = plcMemory;
+            Array.Clear(exc);
+            Array.Clear(e);
+            Array.Clear(ac);
             for (int c = 0; c < c2; c++)
             {
                 float[] om = decodeMem[c];

@@ -127,8 +127,10 @@ public sealed record AudioPicture(PictureType Type, string MediaType, string Des
         return true;
     }
 
-    // The image format from its signature, for pictures stored without a media type.
-    internal static string? GuessMediaType(ReadOnlySpan<byte> data)
+    /// <summary>Names the image format from its signature, for pictures a tag stores without a media type.</summary>
+    /// <param name="data">The picture's bytes; the first dozen are enough.</param>
+    /// <returns><c>image/jpeg</c>, <c>image/png</c>, <c>image/gif</c>, <c>image/bmp</c> or <c>image/webp</c>; null for anything else.</returns>
+    public static string? GuessMediaType(ReadOnlySpan<byte> data)
     {
         if (data.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])) return "image/jpeg";
         if (data.StartsWith((ReadOnlySpan<byte>)[0x89, (byte)'P', (byte)'N', (byte)'G'])) return "image/png";

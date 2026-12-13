@@ -14,8 +14,8 @@ here. Items are grouped by library and tagged by kind:
 
 ## Cross-cutting
 
-- [ ] 🏷️ The decoders `MatroskaDecoder.Open` returns report empty `Tags` (use `MatroskaTags.ToAudioTags`). The WMA, MIDI and GSM
-      decoders do not implement `IAudioTagSource`.
+- [ ] 🏷️ The decoders `MatroskaDecoder.Open` returns report empty `Tags` (use `MatroskaTags.ToAudioTags`). The MIDI and GSM decoders do
+      not implement `IAudioTagSource`.
 - [ ] 🏷️ The ReplayGain fields of the LAME/Info header and iTunes Sound Check (`iTunNORM`) are not read. The ReplayGain and R128 tags are
       read; nothing is applied to the samples.
 
@@ -49,7 +49,8 @@ here. Items are grouped by library and tagged by kind:
 ## Audio CD — `Aibell.Audio.Cdda`
 
 - [ ] 🖥️ macOS is not supported (`CdAudioReader.Open` throws `PlatformNotSupportedException`).
-- [ ] 🧰 No table-of-contents reader: callers supply each track's start and end LBA.
+- [ ] 🧰 Neither table-of-contents reader (Linux `CDROMREADTOCENTRY`, Windows `IOCTL_CDROM_READ_TOC_EX`) has run against a real drive yet:
+      only their parsing and struct layouts are tested.
 - [ ] 🏷️ CD-Text, ISRC and subchannel data are not read.
 - [ ] 🧰 No secure-rip features (re-reads, offset correction, AccurateRip / CRC checks).
 
@@ -69,8 +70,8 @@ here. Items are grouped by library and tagged by kind:
 ## Opus — `Aibell.Audio.Opus`
 
 - [ ] 🎵 Channel mapping families 2 and 3 (ambisonics) are refused.
-- [ ] 🧰 The raw packet decoder (`OpusDecoder`) is internal: Opus from RTP, WebRTC or a custom container cannot be decoded through the
-      public API.
+- [ ] 🎵 In-band forward error correction (recovering a lost packet from the LBRR data of the next one) is not decoded: a lost packet is
+      concealed.
 - [ ] 🏷️ The `OpusTags` comments of Opus in Matroska are not read. Ogg Opus exposes them as `OggOpusDecoder.Comments`; Opus in MP4 gives
       its `ilst` tags.
 
@@ -83,7 +84,7 @@ here. Items are grouped by library and tagged by kind:
 - [ ] 🎵 WMA Pro, WMA Lossless and WMA Voice are refused.
 - [ ] 🎵 DRM-protected files are refused (by design: no key handling).
 - [ ] 🎵 ASF files with variable-size data packets are refused.
-- [ ] 🏷️ ASF content description and extended content description objects (title, artist, WM/AlbumTitle, WM/Picture…) are not exposed.
+- [ ] 🏷️ The Metadata Object's per-stream attributes and the ASF Marker Object are not read.
 
 ## GSM 06.10 — `Aibell.Audio.Core`
 
@@ -101,15 +102,15 @@ here. Items are grouped by library and tagged by kind:
 
 ## SPC — `Aibell.Audio.Spc`
 
-- [ ] 🎵 Output is fixed at the S-DSP's 32 kHz; there is no built-in resampler.
 - [ ] 🧰 The xid6 mixing-level field is not applied: the format description gives it no range or meaning (the muted-voice field is).
 - [ ] 🧰 Seeking backwards replays from the start (the emulator has no snapshots).
 
 ## Matroska / WebM — `Aibell.Audio.Matroska`
 
-- [ ] 🧰 Only the first playable audio track is decoded; there is no track selection.
-- [ ] 🎵 Header-stripped (content compression) tracks, including the AAC, ALAC and TTA cases muxers produce, and encrypted tracks are not
-      played.
+- [ ] 🎵 zlib, bzlib and LZO1X content compression is refused (header stripping is undone for every codec). Encrypted tracks are refused
+      by design.
+- [ ] 🏷️ `MatroskaTags` (its track-level tags, `SampleRate` and `Duration`) describes the first supported audio track, even when another
+      track is played with `MatroskaDecoder.Open(stream, trackNumber)`.
 - [ ] 🏷️ Live files (unknown-size Segment or elements) or files with data after the Segment cannot be tagged.
 - [ ] 🏷️ WebM pictures cannot be written (WebM has no attachments).
 - [ ] 🏷️ Chapters are not exposed.
@@ -143,10 +144,10 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 6 | ✅ ~~Vorbis comment and `PICTURE` reader (FLAC, then Vorbis and Opus)~~ | FLAC / Vorbis / Opus | S | ★★★★★ | One parser covers three formats; each extra format is about XS. Best done after #21 |
 | 7 | ✅ ~~MP4 `ilst` tags and cover art~~ | ALAC / AAC / Opus | S–M | ★★★★ | The MP4 box reader already exists |
 | 8 | ✅ ~~ReplayGain / R128 values~~ | Cross-cutting | S ☞ #6, #7, #22 | ★★★★ | Opus output gain is already in the header |
-| 9 | Make the raw `OpusDecoder` public | Opus | S | ★★★ | Mainly API hardening, docs and tests |
-| 10 | Track selection | Matroska | S | ★★★ | |
-| 11 | Header-stripped (content compression) tracks | Matroska | S | ★★★ | Header stripping means adding the stripped bytes back; zlib is in the base library |
-| 12 | ASF content description and extended description tags | WMA | S | ★★★ | A parser for the two ASF objects plus a mapper to `AudioTags` |
+| 9 | ✅ ~~Make the raw `OpusDecoder` public~~ (as `OpusPacketDecoder`) | Opus | S | ★★★ | Mainly API hardening, docs and tests |
+| 10 | ✅ ~~Track selection~~ | Matroska | S | ★★★ | |
+| 11 | ✅ ~~Header-stripped (content compression) tracks~~ (zlib still open) | Matroska | S | ★★★ | zlib would inflate every frame, so `Read` would allocate |
+| 12 | ✅ ~~ASF content description and extended description tags~~ | WMA | S | ★★★ | Includes the Metadata Library Object, where large pictures go |
 | 13 | GS and XG SysEx | MIDI | S | ★★ | Reset messages plus the common parameters |
 | 14 | VBRI seek table and encoder delay | MP3 | S | ★★ | |
 | 15 | Variable-size ASF data packets | WMA | S | ★★ | |
@@ -157,8 +158,8 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 20 | Yamaha ADPCM, and G.721/G.723 ADPCM | WAV | S each | ★ | Fits `BlockCodec`; G.726 is a public ITU spec |
 | 21 | ✅ ~~**Common metadata model**~~ | Cross-cutting | M | ★★★★★ | Mostly design work; every tag item depends on it |
 | 22 | ✅ ~~ID3v1, ID3v2 (2.2/2.3/2.4) and APEv2 parser~~ | MP3 | M | ★★★★★ | Reused by TTA, DSF, AIFF and WAV |
-| 23 | Table-of-contents reader | CDDA | M | ★★★★ | Separate system call per OS (Linux and Windows) |
-| 24 | Resampler (the 32 kHz output) | SPC (better in Core) | S–M | ★★★ | A resampler in Core could serve other formats too |
+| 23 | ✅ ~~Table-of-contents reader~~ | CDDA | M | ★★★★ | Separate system call per OS (Linux and Windows) |
+| 24 | ✅ ~~Resampler (the 32 kHz output)~~ (`AudioResampler` in Core) | SPC (better in Core) | S–M | ★★★ | Serves every format |
 | 25 | Restart notes still sounding after a seek | MIDI | M | ★★★ | |
 | 26 | ✅ ~~TTA tags~~ | TTA | XS ☞ #22 | ★★ | |
 | 27 | ✅ ~~DSF ID3v2 and DSDIFF `DIIN` / comment chunks~~ | DSD | XS–S ☞ #22 | ★ | |
@@ -191,8 +192,8 @@ Blocked by policy or by the format itself, so not ranked:
 | TrueSpeech (WAV), `QDMC` / `Qclp` / `MAC3` / `MAC6` (AIFF-C) | No published specification |
 | WebM pictures | The WebM specification has no attachments |
 
-Suggested order: #12 → #9 → #10 → #11 → #23. Every ★★★★★ item is done; #12 (the ASF tag objects plus a mapper) and #9 to #11 are a
-few days each, and #23 is the most useful item left.
+Suggested order: #14 → #16 → #25 → #13 → #33. Every ★★★★★ and ★★★★ item is done. #14 and #16 are a few days each; #25 is the most
+useful item left; #33 reuses the table-of-contents plumbing.
 
 ---
 

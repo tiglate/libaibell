@@ -38,6 +38,8 @@
     <None Include="../fixtures/mp3/mpeg1_44k_stereo_128k.mp3" Link="fixtures/mp3/mpeg1_44k_stereo_128k.mp3" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/mp3-layer2/enc_32k_stereo_256k.mp2" Link="fixtures/mp3-layer2/enc_32k_stereo_256k.mp2" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/generated/fixture.wav" Link="fixtures/generated/fixture.wav" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/generated/fixture.opus" Link="fixtures/generated/fixture.opus" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/generated/fixture.flac" Link="fixtures/generated/fixture.flac" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/alac/s16_stereo_44k.m4a" Link="fixtures/alac/s16_stereo_44k.m4a" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/alac/s24_stereo_96k.m4a" Link="fixtures/alac/s24_stereo_96k.m4a" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/alac/s16_6ch_48k.m4a" Link="fixtures/alac/s16_6ch_48k.m4a" CopyToOutputDirectory="PreserveNewest" />
