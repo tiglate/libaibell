@@ -16,6 +16,9 @@ internal sealed class SilkDecoder
     private readonly SilkChannel[] channels = [new SilkChannel(), new SilkChannel()];
     private readonly int[] predPrevQ13 = new int[2];
     private readonly short[] sMid = new short[2];
+
+    // Pulses of LBRR frames that are read past, allocated once; each packet starts it from zeros, as a fresh array would.
+    private readonly int[] lbrrSkipped = new int[SilkChannel.MaxFrameLength];
     private readonly short[] sSide = new short[2];
     private readonly short[][] tmp = [new short[16 * 20 + 2], new short[16 * 20 + 2]];
     private readonly short[] resampled = new short[48 * 20];
@@ -187,7 +190,8 @@ internal sealed class SilkDecoder
             }
             if (lostFlag == FlagDecodeNormal)
             {
-                int[] skipped = new int[SilkChannel.MaxFrameLength];
+                int[] skipped = lbrrSkipped;
+                Array.Clear(skipped);
                 for (int i = 0; i < c0.NFramesPerPacket; i++)
                 {
                     for (int n = 0; n < internalChannels; n++)

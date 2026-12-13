@@ -49,6 +49,21 @@ MatroskaPicture? cover = pictures.FirstOrDefault(p => p.IsFrontCover);
 if (cover is not null) File.WriteAllBytes(cover.FileName, cover.Data);
 ```
 
+## Choosing a track
+
+`MatroskaDecoder.Open(stream)` plays the first audio track with a supported codec. `GetAudioTracks` lists every audio track from the track
+list, without reading frames, and `Open(stream, trackNumber)` plays the one you pick:
+
+```csharp
+using FileStream file = File.OpenRead("film.mka");
+foreach (MatroskaAudioTrack t in MatroskaDecoder.GetAudioTracks(file))
+    Console.WriteLine($"{t.Number}: {t.CodecId} {t.Language} {t.Name} {(t.IsDefault ? "(default)" : "")} {(t.IsSupported ? "" : "not supported")}");
+using IAudioDecoder commentary = MatroskaDecoder.Open(file, trackNumber: 3);
+```
+
+A number with no audio track behind it throws `ArgumentException`; a track whose codec this library does not decode throws
+`NotSupportedException`.
+
 ## Reading tags
 
 | `MatroskaTags` field | Matroska tag (track level, then album level) |
@@ -96,8 +111,8 @@ flowchart TD
 
 ## Limitations
 
-- Only the first playable audio track is decoded; there is no track selection.
-- Header-stripped (content compression) and encrypted tracks are not played.
+- `MatroskaTags` (track-level tags, `SampleRate`, `Duration`) describes the first supported audio track, whichever track you play.
+- zlib, bzlib and LZO1X content compression is refused (header stripping works with every codec); encrypted tracks are refused by design.
 - Files written live (unknown-size Segment or elements) or with data after the Segment cannot be tagged.
 - WebM has no attachments, so its pictures cannot be changed (`MatroskaTagWriter.ArtworkRestriction` says so).
 

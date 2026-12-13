@@ -61,7 +61,8 @@ Conventions the decoders share:
   pre-roll and seeking.
 - `BlockCodec` is the per-block codec model used inside WAV and AIFF (ADPCM, GSM, A-law/μ-law).
 - `Mp4AudioTrack` / `Mp4Fragments` read MP4 sample tables for the AAC, ALAC, Opus and GSM MP4 decoders.
-- `Mdct` and `ComplexFft` serve the transform codecs; `ChannelMixer` folds any layout down to stereo.
+- `Mdct` and `ComplexFft` serve the transform codecs; `ChannelMixer` folds any layout down to stereo; `AudioResampler` wraps any decoder to
+  play it at another rate (SPC's 32 kHz, for instance).
 - **Tags:** `AudioTags` is the one tag model, exposed through `IAudioTagSource.Tags` (never null; `AudioTags.Empty` when there are
   none). Core holds the parsers that feed it: `VorbisComments`, `Id3Tags` (ID3v1/v2), `ApeTags`, `Mp4Metadata` (`ilst`), plus `AudioPicture`
   and `ReplayGain`. Tags are untrusted input: a damaged tag gives partial tags, never an exception from `Open`. When a file has several tag

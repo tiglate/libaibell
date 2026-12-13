@@ -71,14 +71,29 @@ flowchart LR
 Ogg Opus bisects the pages by granule position and decodes 80 ms before the target so the decoder state has converged; the samples you
 get after `Seek` match a decode from the start. MP4 Opus uses the sample table and the same pre-roll through `PacketTrackDecoder`.
 
+## Bare packets
+
+Opus from RTP (RFC 7587), WebRTC or a container of your own goes through `OpusPacketDecoder`: one packet in, 48 kHz interleaved float out,
+with packet loss concealment for the gaps. Pre-skip and output gain are left to the caller.
+
+```csharp
+var decoder = new OpusPacketDecoder(channels: 2);
+float[] pcm = new float[OpusPacketDecoder.MaxFramesPerPacket * 2];
+int frames = packet.Length == 0 ? decoder.Conceal(pcm, 960) : decoder.Decode(packet, pcm);
+```
+
+`Decode` throws `InvalidDataException` for a packet that is not Opus, and the decoder carries on with the next one. `Conceal` fills a gap
+of any multiple of 2.5 ms (silence before the first packet). Neither allocates. `FinalRange` gives the range coder's final state for
+checking against an encoder's.
+
 ## Conformance
 
-The decoder is tested against the official Opus test vectors (set `AIBELL_OPUS_VECTORS` to run them).
+The decoder is tested against the official Opus test vectors through `OpusPacketDecoder` (set `AIBELL_OPUS_VECTORS` to run them).
 
 ## Limitations
 
 - Ambisonic channel mappings (families 2 and 3) throw `NotSupportedException`.
-- The raw packet decoder is internal: there is no public API to decode bare Opus packets (WebRTC/RTP) yet.
+- In-band forward error correction is not decoded: a lost packet is concealed instead.
 - `R128_TRACK_GAIN` and `R128_ALBUM_GAIN` are exposed as comment fields but not applied (the header's output gain is).
 
 ## See also

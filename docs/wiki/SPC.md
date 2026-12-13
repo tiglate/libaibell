@@ -82,7 +82,8 @@ flowchart LR
 
 ## Limitations
 
-- No resampling: output is always 32 kHz (resample in your audio pipeline if needed).
+- Output is the S-DSP's 32 kHz. Wrap the decoder in `AudioResampler` (Core) for another rate:
+  `new AudioResampler(SpcDecoder.Open(stream), 48000)` keeps the tags and seeks exactly.
 - The xid6 timing fields (intro, loop, loop count, end, fade) set the length and the muted-voice field is applied. The mixing-level field
   is not: the format description gives it no range or meaning.
 - Seeking backwards replays from the start, so it takes time proportional to the target.

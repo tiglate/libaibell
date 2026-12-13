@@ -8,8 +8,8 @@ namespace Aibell.Audio.Cdda;
 /// <example>
 /// <code language="csharp">
 /// ICdAudioReader drive = CdAudioReader.Open(OperatingSystem.IsWindows() ? "E:" : "/dev/sr0");
-/// // Track sectors come from the disc's table of contents (read it with your own tool or library).
-/// using CddaDecoder track = new(drive, startLba: 0, endLba: 75 * 60 * 4);
+/// CdTrack first = drive.ReadTableOfContents().AudioTracks.First();
+/// using CddaDecoder track = new(drive, first);
 /// </code>
 /// </example>
 public sealed class CddaDecoder : IAudioDecoder
@@ -38,6 +38,17 @@ public sealed class CddaDecoder : IAudioDecoder
     private int bufferPosition;
     private int badRun;
     private bool disposed;
+
+    /// <summary>Plays one track of the disc in <paramref name="reader"/>, as its table of contents gives it.</summary>
+    /// <param name="reader">Owned: disposed with the decoder.</param>
+    /// <param name="track">A track from <see cref="ICdAudioReader.ReadTableOfContents"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="reader"/> or <paramref name="track"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="track"/> is a data track.</exception>
+    public CddaDecoder(ICdAudioReader reader, CdTrack track)
+        : this(reader, (track ?? throw new ArgumentNullException(nameof(track))).StartLba, track.EndLba)
+    {
+        if (!track.IsAudio) throw new ArgumentException($"Track {track.Number} is a data track.", nameof(track));
+    }
 
     /// <summary>Plays the sectors [<paramref name="startLba"/>, <paramref name="endLba"/>) of the disc in <paramref name="reader"/>.</summary>
     /// <param name="reader">Owned: disposed with the decoder.</param>

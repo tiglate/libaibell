@@ -1,7 +1,7 @@
 namespace Aibell.Audio.Matroska;
 
 /// <summary>
-/// The first audio track of a Matroska or WebM file and every frame of it, gathered by one pass over the file (RFC 8794 for EBML, RFC 9559 for
+/// One audio track of a Matroska or WebM file (the first playable one unless a track number is given) and every frame of it, gathered by one pass over the file (RFC 8794 for EBML, RFC 9559 for
 /// Matroska): its codec ID and private data, the bytes header stripping removed from each frame, and for each frame its file offset, size and
 /// first two bytes (with the stripped bytes in front), which tell a codec how much audio the frame holds. Blocks in SimpleBlock and BlockGroup
 /// elements, Xiph, EBML and fixed-size lacing, and Segment and Cluster elements of unknown size are understood. Encrypted tracks are refused.
@@ -17,6 +17,7 @@ internal sealed class MatroskaTrack
     private const long Audio = 0xE1, SamplingFrequency = 0xB5, OutputSamplingFrequency = 0x78B5, ChannelsElement = 0x9F, BitDepthElement = 0x6264;
     private const long SimpleBlock = 0xA3, BlockGroup = 0xA0, Block = 0xA1, DiscardPadding = 0x75A2;
     private const long TimestampScale = 0x2AD7B1, DurationElement = 0x4489;
+    private const long NameElement = 0x536E, LanguageElement = 0x22B59C, LanguageBcp47Element = 0x22B59D, FlagDefault = 0x88, FlagEnabled = 0xB9;
     private const int MaxHeaderBytes = 16 << 20;
     private const int MaxLacedFrames = 256;
 
@@ -76,11 +77,23 @@ internal sealed class MatroskaTrack
     /// <returns>True when the bytes match; false says nothing about other formats.</returns>
     public static bool Sniff(ReadOnlySpan<byte> head) => head.Length >= 4 && head[0] == 0x1A && head[1] == 0x45 && head[2] == 0xDF && head[3] == 0xA3;
 
-    /// <summary>Reads the file. Throws <see cref="NotSupportedException"/> for a file without an audio track this reader handles.</summary>
-    public static MatroskaTrack Read(Stream stream)
+    /// <summary>
+    /// Reads the file. <paramref name="trackNumber"/> −1 takes the first audio track with a supported codec. Throws
+    /// <see cref="NotSupportedException"/> for a file without such a track, and <see cref="ArgumentException"/> when the file has no audio
+    /// track of the number asked for.
+    /// </summary>
+    public static MatroskaTrack Read(Stream stream, long trackNumber = -1)
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanSeek) throw new NotSupportedException("Matroska decoding needs a seekable stream.");
+        EbmlReader reader = OpenDocument(stream);
+        long end = FindSegment(reader);
+        return ReadSegment(reader, end, trackNumber);
+    }
+
+    // Checks the EBML header (DocType matroska or webm) and leaves the reader after it.
+    private static EbmlReader OpenDocument(Stream stream)
+    {
         EbmlReader reader = new(stream, stream.Position);
         if (reader.ReadId() != EbmlHeader) throw new NotSupportedException("This is not a Matroska file.");
         long headerSize = reader.ReadSize();
@@ -91,19 +104,24 @@ internal sealed class MatroskaTrack
             if (id == DocType) docType = System.Text.Encoding.ASCII.GetString(header, start, end - start).TrimEnd('\0');
         }
         if (docType is not ("matroska" or "webm")) throw new NotSupportedException("This EBML document is not a Matroska file.");
+        return reader;
+    }
 
+    // Moves to the Segment's body and returns where it ends.
+    private static long FindSegment(EbmlReader reader)
+    {
         while (true)
         {
             long id = reader.ReadId();
             if (id < 0) throw new NotSupportedException("The Matroska file has no segment.");
             long size = reader.ReadSize();
-            if (id == Segment) return ReadSegment(reader, size < 0 ? reader.Length : Math.Min(reader.Length, reader.Position + size));
+            if (id == Segment) return size < 0 ? reader.Length : Math.Min(reader.Length, reader.Position + size);
             if (size < 0) throw new InvalidDataException("A Matroska element has no size.");
             reader.Skip(size);
         }
     }
 
-    private static MatroskaTrack ReadSegment(EbmlReader reader, long end)
+    private static MatroskaTrack ReadSegment(EbmlReader reader, long end, long trackNumber)
     {
         MatroskaTrack? track = null;
         long number = -1;
@@ -127,7 +145,7 @@ internal sealed class MatroskaTrack
             if (id == Tracks)
             {
                 if (size < 0) throw new InvalidDataException("The Matroska track list has no size.");
-                (track, number) = ReadTracks(reader.ReadBody(size, MaxHeaderBytes));
+                (track, number) = ReadTracks(reader.ReadBody(size, MaxHeaderBytes), trackNumber);
                 continue;
             }
             if (id == Info && size >= 0)
@@ -164,9 +182,20 @@ internal sealed class MatroskaTrack
         return duration > 0 && scale > 0 && duration * scale < long.MaxValue ? (long)Math.Round(duration * scale) : -1;
     }
 
-    // The first audio track (TrackType 2) with a codec this reader is for, and its track number.
-    private static (MatroskaTrack, long) ReadTracks(byte[] tracks)
+    // One TrackEntry element (RFC 9559), with the defaults the RFC gives elements that are absent.
+    private sealed record Entry(long Number, long Type, string Codec, byte[] CodecPrivate, long Delay, byte[] Prefix, bool UnsupportedEncoding, double Rate,
+        double OutputRate, int Channels, int Depth, string? Name, string Language, bool IsDefault, bool IsEnabled)
     {
+        public bool IsAudio => Type == 2 && Number > 0;
+
+        public bool IsSupported => IsAudio && IsSupportedCodec(Codec) && !UnsupportedEncoding;
+
+        public MatroskaAudioTrack ToInfo() => new(Number, Codec, IsSupported, Name, Language, IsDefault, IsEnabled, Channels, Rate, Depth);
+    }
+
+    private static List<Entry> ReadEntries(byte[] tracks)
+    {
+        List<Entry> entries = [];
         foreach (var (entryId, entryStart, entryEnd) in EbmlReader.Children(tracks))
         {
             if (entryId != TrackEntry) continue;
@@ -175,18 +204,24 @@ internal sealed class MatroskaTrack
             string codec = "";
             byte[] codecPrivate = [];
             byte[] prefix = [];
-            bool unsupportedEncoding = false;
+            bool unsupportedEncoding = false, isDefault = true, isEnabled = true;
             double rate = 8000, outputRate = 0;
             int channels = 1, depth = 0;
+            string? name = null, language = null, bcp47 = null;
             foreach (var (id, start, end) in EbmlReader.Children(entry))
             {
                 ReadOnlySpan<byte> data = entry[start..end];
-                if (id == TrackNumber) number = (long)EbmlReader.UInt(data);
-                else if (id == TrackType) type = (long)EbmlReader.UInt(data);
+                if (id == TrackNumber) number = (long)Math.Min(EbmlReader.UInt(data), long.MaxValue);
+                else if (id == TrackType) type = (long)Math.Min(EbmlReader.UInt(data), long.MaxValue);
                 else if (id == CodecIdElement) codec = System.Text.Encoding.ASCII.GetString(data).TrimEnd('\0');
                 else if (id == CodecPrivate) codecPrivate = data.ToArray();
-                else if (id == CodecDelay) delay = (long)EbmlReader.UInt(data);
+                else if (id == CodecDelay) delay = (long)Math.Min(EbmlReader.UInt(data), long.MaxValue);
                 else if (id == ContentEncodings) unsupportedEncoding = !ReadEncodings(data, out prefix);
+                else if (id == NameElement) name = Utf8(data);
+                else if (id == LanguageElement) language = Utf8(data);
+                else if (id == LanguageBcp47Element) bcp47 = Utf8(data);
+                else if (id == FlagDefault) isDefault = EbmlReader.UInt(data) != 0;
+                else if (id == FlagEnabled) isEnabled = EbmlReader.UInt(data) != 0;
                 else if (id == Audio)
                 {
                     foreach (var (aid, astart, aend) in EbmlReader.Children(data))
@@ -199,17 +234,70 @@ internal sealed class MatroskaTrack
                     }
                 }
             }
-            if (type != 2 || number <= 0 || !IsSupportedCodec(codec)) continue;
-            if (unsupportedEncoding) throw new NotSupportedException("The Matroska audio track is encrypted or compressed.");
-            return (new MatroskaTrack(codec, codecPrivate, delay, prefix)
-            {
-                SampleRate = rate,
-                OutputSampleRate = outputRate > 0 ? outputRate : rate,
-                Channels = channels,
-                BitDepth = depth
-            }, number);
+            // RFC 9559: LanguageBCP47, when present, replaces Language; Language defaults to "eng".
+            entries.Add(new Entry(number, type, codec, codecPrivate, delay, prefix, unsupportedEncoding, rate, outputRate > 0 ? outputRate : rate, channels,
+                depth, name, bcp47 ?? language ?? "eng", isDefault, isEnabled));
         }
-        throw new NotSupportedException("The Matroska file has no audio track this player can decode.");
+        return entries;
+    }
+
+    private static string? Utf8(ReadOnlySpan<byte> data)
+    {
+        string s = System.Text.Encoding.UTF8.GetString(data).TrimEnd('\0').Trim();
+        return s.Length == 0 ? null : s;
+    }
+
+    // The track to decode, and its number: the one asked for, or (trackNumber −1) the first audio track with a codec this reader is for.
+    private static (MatroskaTrack, long) ReadTracks(byte[] tracks, long trackNumber)
+    {
+        List<Entry> entries = ReadEntries(tracks);
+        Entry? chosen;
+        if (trackNumber < 0)
+        {
+            chosen = entries.FirstOrDefault(e => e.IsAudio && IsSupportedCodec(e.Codec));
+            if (chosen is null) throw new NotSupportedException("The Matroska file has no audio track this player can decode.");
+        }
+        else
+        {
+            chosen = entries.FirstOrDefault(e => e.Number == trackNumber);
+            if (chosen is null || !chosen.IsAudio) throw new ArgumentException($"The Matroska file has no audio track number {trackNumber}.", nameof(trackNumber));
+            if (!IsSupportedCodec(chosen.Codec)) throw new NotSupportedException($"Matroska track {trackNumber} uses the unsupported codec {chosen.Codec}.");
+        }
+        if (chosen.UnsupportedEncoding) throw new NotSupportedException("The Matroska audio track is encrypted or compressed.");
+        return (new MatroskaTrack(chosen.Codec, chosen.CodecPrivate, chosen.Delay, chosen.Prefix)
+        {
+            SampleRate = chosen.Rate,
+            OutputSampleRate = chosen.OutputRate,
+            Channels = chosen.Channels,
+            BitDepth = chosen.Depth
+        }, chosen.Number);
+    }
+
+    /// <summary>The audio tracks of the file, read from its track list without reading any frames; the stream position is restored.</summary>
+    public static IReadOnlyList<MatroskaAudioTrack> ReadAudioTracks(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        if (!stream.CanSeek) throw new NotSupportedException("Reading the Matroska track list needs a seekable stream.");
+        long origin = stream.Position;
+        try
+        {
+            EbmlReader reader = OpenDocument(stream);
+            long segmentEnd = FindSegment(reader);
+            while (reader.Position < segmentEnd)
+            {
+                long id = reader.ReadId();
+                if (id < 0 || id == Cluster) break;
+                long size = reader.ReadSize();
+                if (size < 0) break;
+                if (id == Tracks) return [.. ReadEntries(reader.ReadBody(size, MaxHeaderBytes)).Where(e => e.IsAudio).Select(e => e.ToInfo())];
+                reader.Skip(size);
+            }
+            return [];
+        }
+        finally
+        {
+            stream.Position = origin;
+        }
     }
 
     // An EBML float: 4 or 8 bytes, big-endian (0 bytes is 0).

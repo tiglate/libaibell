@@ -31,6 +31,12 @@ enc m22 wmav2 32k v2_mono_22k_32
 enc m32 wmav1 48k v1_mono_32k_48_noise
 enc m16 wmav2 24k v2_mono_16k_24_noise
 
+# Tags in the Content Description and Extended Content Description objects, as FFmpeg's ASF muxer writes them.
+ffmpeg -hide_banner -loglevel error -y -i "$work/s44.wav" -c:a wmav2 -b:a 64k -metadata title="Fixture Tone" -metadata artist="Aibell" \
+    -metadata album="Fixtures" -metadata album_artist="Aibell Tests" -metadata composer="Generator" -metadata genre="Electronic" \
+    -metadata track="3/12" -metadata disc="1/2" -metadata date="2024" -metadata comment="Synthetic" -metadata copyright="CC0" \
+    -metadata REPLAYGAIN_TRACK_GAIN="-6.50 dB" -metadata REPLAYGAIN_TRACK_PEAK="0.5" -fflags +bitexact -flags +bitexact "$out/tags.wma"
+
 # Crafted streams for branches FFmpeg's encoder never writes (v1 without noise mode and a non-flat envelope; variable blocks without the
 # reservoir), written by the test project from fixed seeds and decoded by FFmpeg the same way.
 AIBELL_WMA_CRAFT_DIR="$work/crafted" dotnet test "$here/../Aibell.Audio.Wma.Tests" --filter "FullyQualifiedName~CraftedStreams.WriteFixtures" >/dev/null

@@ -41,17 +41,53 @@ public static class MatroskaDecoder
     /// Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} ch, {decoder.TotalFrames} frames");
     /// </code>
     /// </example>
-    public static IAudioDecoder Open(Stream stream)
+    public static IAudioDecoder Open(Stream stream) => Open(MatroskaTrack.Read(stream), stream);
+
+    /// <summary>
+    /// Opens one audio track of a Matroska or WebM file, chosen by its track number: a different language, a commentary, or a lossless track
+    /// beside a lossy one. <see cref="GetAudioTracks"/> lists the numbers.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <param name="trackNumber">The <see cref="MatroskaAudioTrack.Number"/> of the track to play.</param>
+    /// <returns>A decoder for that track, positioned at its first frame.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="trackNumber"/> is not positive.</exception>
+    /// <exception cref="ArgumentException">The file has no audio track with that number.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the track's codec or content encoding is not supported.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using FileStream file = File.OpenRead("film.mka");
+    /// MatroskaAudioTrack? french = MatroskaDecoder.GetAudioTracks(file).FirstOrDefault(t => t.IsSupported &amp;&amp; t.Language is "fre" or "fr");
+    /// using IAudioDecoder decoder = french is null ? MatroskaDecoder.Open(file) : MatroskaDecoder.Open(file, french.Number);
+    /// </code>
+    /// </example>
+    public static IAudioDecoder Open(Stream stream, long trackNumber)
     {
-        MatroskaTrack track = MatroskaTrack.Read(stream);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(trackNumber);
+        return Open(MatroskaTrack.Read(stream, trackNumber), stream);
+    }
+
+    /// <summary>
+    /// Lists the audio tracks of a Matroska or WebM file from its track list, supported or not, in the order the file gives them. Nothing is
+    /// decoded and the frames are not read.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start; the position is restored afterwards and the caller keeps the stream.</param>
+    /// <returns>The audio tracks; empty when the file has no track list before its first cluster.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or it is not a Matroska file.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    public static IReadOnlyList<MatroskaAudioTrack> GetAudioTracks(Stream stream) => MatroskaTrack.ReadAudioTracks(stream);
+
+    private static IAudioDecoder Open(MatroskaTrack track, Stream stream)
+    {
         long[] offsets = [.. track.Offsets];
         int[] sizes = [.. track.Sizes];
         string id = track.CodecId;
         if (id == "A_AAC" || id.StartsWith("A_AAC/", StringComparison.Ordinal))
         {
-            if (track.Prefix.Length > 0) throw new NotSupportedException("Header-stripped Matroska AAC is not supported.");
             byte[] config = track.Private.Length >= 2 ? track.Private : LegacyAacConfig(track);
-            return Mp4AacDecoder.Open(stream, config, offsets, sizes, track.CodecDelayNanoseconds, track.EndPaddingNanoseconds, 1_000_000_000);
+            (Stream source, long[] at, int[] lengths) = Unstripped(stream, track, offsets, sizes);
+            return Mp4AacDecoder.Open(source, config, at, lengths, track.CodecDelayNanoseconds, track.EndPaddingNanoseconds, 1_000_000_000);
         }
         if (id == "A_FLAC")
         {
@@ -61,10 +97,36 @@ public static class MatroskaDecoder
         if (id.StartsWith("A_MPEG/", StringComparison.Ordinal))
             return Trim(Mp3Decoder.Open(new MatroskaFrameStream(stream, [], track.Prefix, offsets, sizes)), track);
         if (id.StartsWith("A_PCM/", StringComparison.Ordinal)) return OpenPcm(stream, track, offsets, sizes);
-        if (id == "A_ALAC") return OpenAlac(stream, track, offsets, sizes);
+        if (id == "A_ALAC")
+        {
+            (Stream source, long[] at, int[] lengths) = Unstripped(stream, track, offsets, sizes);
+            return OpenAlac(source, track, at, lengths);
+        }
         if (id == "A_MS/ACM") return Trim(WavDecoder.Open(new MatroskaFrameStream(stream, WaveHeader(track, sizes), track.Prefix, offsets, sizes)), track);
-        if (id == "A_TTA1") return MatroskaTtaDecoder.Open(stream, track, offsets, sizes);
+        if (id == "A_TTA1")
+        {
+            (Stream source, long[] at, int[] lengths) = Unstripped(stream, track, offsets, sizes);
+            return MatroskaTtaDecoder.Open(source, track, at, lengths);
+        }
         return OpenXiph(stream, track, offsets, sizes);
+    }
+
+    // Header stripping (RFC 9559: ContentCompAlgo 3) removes bytes every frame shares. A codec that reads its own packets from the
+    // file reads them from a view with those bytes put back: the view's frames are back to back, so its offsets are running sums of its sizes.
+    // On success the decoder owns the view, which disposes the file.
+    private static (Stream, long[], int[]) Unstripped(Stream stream, MatroskaTrack track, long[] offsets, int[] sizes)
+    {
+        if (track.Prefix.Length == 0) return (stream, offsets, sizes);
+        long[] at = new long[offsets.Length];
+        int[] lengths = new int[sizes.Length];
+        long position = 0;
+        for (int i = 0; i < sizes.Length; i++)
+        {
+            at[i] = position;
+            lengths[i] = checked(track.Prefix.Length + sizes[i]);
+            position += lengths[i];
+        }
+        return (new MatroskaFrameStream(stream, [], track.Prefix, offsets, sizes), at, lengths);
     }
 
     private static PacketTrackDecoder OpenPcm(Stream stream, MatroskaTrack track, long[] offsets, int[] sizes)
@@ -79,7 +141,6 @@ public static class MatroskaDecoder
 
     private static PacketTrackDecoder OpenAlac(Stream stream, MatroskaTrack track, long[] offsets, int[] sizes)
     {
-        if (track.Prefix.Length > 0) throw new NotSupportedException("Header-stripped Matroska ALAC is not supported.");
         AlacPacketCodec alac = new(track.Private);
         // Every packet holds a whole ALAC frame except one that says otherwise in its header (the last, normally).
         long[] starts = new long[offsets.Length + 1];

@@ -32,6 +32,15 @@ public static void Convert(string input, string output)
 }
 ```
 
+## Play at another sample rate
+
+[`AudioResampler`](xref:Aibell.Audio.AudioResampler) wraps any decoder and plays it at the rate you ask for, with a band-limited windowed-sinc
+filter. It seeks exactly, allocates nothing while reading, and passes the source's tags and channel mask through:
+
+```csharp
+using IAudioDecoder decoder = new AudioResampler(SpcDecoder.Open(File.OpenRead("castle.spc")), 48000);
+```
+
 ## Fold surround down to stereo
 
 [`ChannelMixer`](xref:Aibell.Audio.ChannelMixer) mixes any layout to stereo with standard −3 dB centre and surround weights, honouring the

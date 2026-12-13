@@ -146,6 +146,7 @@ public class AudioDecodersTests
     [TestCase("fixture.ogg")]
     [TestCase("fixture.opus")]
     [TestCase("fixture.wav")]
+    [TestCase("../wma/tags.wma")]
     public void Tags_ReachTheCallerThroughTheDispatcher(string name)
     {
         using IAudioDecoder decoder = AudioDecoders.Open(Fixture("generated/" + name));
