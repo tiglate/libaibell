@@ -15,6 +15,7 @@ concurrency:
 env:
   # Directory.Build.props turns warnings into errors when CI is true.
   CI: true
+  CONFIGURATION: Release
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
@@ -25,9 +26,20 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Check for a compatible .NET SDK
+        id: dotnet
+        shell: bash
+        run: |
+          # The .NET CLI resolves the SDK using global.json.
+          if sdk_version=$(dotnet --version 2>/dev/null); then
+            echo "Using .NET SDK $sdk_version"
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-dotnet@v6
+        if: steps.dotnet.outputs.available != 'true'
         with:
           global-json-file: global.json
+          skip-lts-prepass: true
       - name: Cache NuGet packages
         uses: actions/cache@v6
         with:
@@ -45,9 +57,23 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - name: Check for a compatible .NET SDK
+        id: dotnet
+        shell: bash
+        run: |
+          # The .NET CLI resolves the SDK using global.json.
+          if sdk_version=$(dotnet --version 2>/dev/null); then
+            echo "Using .NET SDK $sdk_version"
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-dotnet@v6
+        if: steps.dotnet.outputs.available != 'true'
+        env:
+          # The Windows runner's temporary directory is on its faster drive.
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}\dotnet
         with:
           global-json-file: global.json
+          skip-lts-prepass: true
       - name: Cache NuGet packages
         uses: actions/cache@v6
         with:
