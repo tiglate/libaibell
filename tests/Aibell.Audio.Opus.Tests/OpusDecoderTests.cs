@@ -25,7 +25,14 @@ public class OpusDecoderTests
 
     private static int Decode(OpusDecoder decoder, byte[] packet, float[] pcm) => decoder.Decode(packet, 0, packet.Length, pcm, 0, OpusDecoder.MaxPacketFrames);
 
-    private static bool Finite(float[] pcm, int count) => pcm.AsSpan(0, count).ToArray().All(float.IsFinite);
+    private static bool Finite(float[] pcm, int count)
+    {
+        foreach (float sample in pcm.AsSpan(0, count))
+        {
+            if (!float.IsFinite(sample)) return false;
+        }
+        return true;
+    }
 
     [Test]
     public void TheTableOfContents_DescribesTheFrames()
@@ -226,7 +233,7 @@ public class OpusDecoderTests
             // Keep the multi-frame codes in play but not so many that every packet is invalid.
             if (round % 3 == 0) packet[0] = (byte)(packet[0] & ~3);
             int frames = Decode(decoder, packet, pcm);
-            if (frames > 0) Assert.That(Finite(pcm, frames * 2), Is.True, $"packet {round} (TOC {packet[0]:X2})");
+            if (frames > 0 && !Finite(pcm, frames * 2)) Assert.Fail($"packet {round} (TOC {packet[0]:X2})");
         }
     }
 
@@ -245,7 +252,7 @@ public class OpusDecoderTests
             for (int flips = random.Next(5); flips >= 0; flips--) packet[random.Next(packet.Length)] ^= (byte)(1 << random.Next(8));
             if (random.Next(10) == 0) packet = packet[..random.Next(1, packet.Length)];
             int frames = Decode(decoder, packet, pcm);
-            if (frames > 0) Assert.That(Finite(pcm, frames * 2), Is.True);
+            if (frames > 0 && !Finite(pcm, frames * 2)) Assert.Fail($"damaged packet {round}");
         }
     }
 

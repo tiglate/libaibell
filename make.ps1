@@ -41,10 +41,10 @@ function Invoke-Native {
 
 switch ($Action) {
     'build' {
-        Invoke-Native dotnet (@('build', $solution, '--configuration', $configuration, '--maxcpucount:1') + $Arguments)
+        Invoke-Native dotnet (@('build', $solution, '--configuration', $configuration) + $Arguments)
     }
     'test' {
-        Invoke-Native dotnet (@('test', $solution, '--configuration', $configuration, '--maxcpucount:1') + $Arguments)
+        Invoke-Native dotnet (@('test', $solution, '--configuration', $configuration) + $Arguments)
     }
     'coverage' {
         if (-not (Test-LinuxX64) -or $configuration -ne 'Debug') {
@@ -53,7 +53,7 @@ switch ($Action) {
         }
         Set-Location $repoRoot
         Invoke-Native dotnet @('tool', 'restore')
-        Invoke-Native dotnet (@('build', $solution, '--configuration', 'Debug', '--maxcpucount:1') + $Arguments)
+        Invoke-Native dotnet (@('build', $solution, '--configuration', 'Debug') + $Arguments)
         $env:DOTNET_COVERAGE_TELEMETRY_OPTOUT = '1'
         Invoke-Native dotnet @('tool', 'run', 'dotnet-coverage', '--', 'collect', '--settings', 'tests/coverage.settings.xml',
             '--output-format', 'cobertura', '--output', 'artifacts/coverage/codecs.cobertura.xml', '--nologo',
@@ -64,7 +64,7 @@ switch ($Action) {
         Invoke-Native dotnet (@('format', 'whitespace', $solution) + $Arguments)
     }
     'clean' {
-        Invoke-Native dotnet (@('clean', $solution, '--configuration', $configuration, '--maxcpucount:1') + $Arguments)
+        Invoke-Native dotnet (@('clean', $solution, '--configuration', $configuration) + $Arguments)
         $artifactsDir = Join-Path $repoRoot 'artifacts'
         if ($artifactsDir -ne (Join-Path $repoRoot 'artifacts')) {
             [Console]::Error.WriteLine("Refusing to clean unexpected path: $artifactsDir")

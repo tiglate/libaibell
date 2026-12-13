@@ -52,6 +52,13 @@ public sealed class OracleTests
         TestContext.Out.WriteLine($"ORACLE {name} ch{channel}: rate {ours.Rate}/{reference.Rate} ch {ours.Channels}/{reference.Channels} frames {ours.Frames}/{reference.Frames} lag {lag} snr {snr:F1} dB");
     }
 
+    private static void ReportAtZeroLag(string name, OracleHarness.Pcm ours, OracleHarness.Pcm reference, int channel, int skip, out double snr)
+    {
+        float[] a = reference.Channel(channel), b = ours.Channel(channel);
+        snr = OracleHarness.SnrDb(a, b, 0, skip, b.Length - skip);
+        TestContext.Out.WriteLine($"ORACLE {name} ch{channel}: rate {ours.Rate}/{reference.Rate} ch {ours.Channels}/{reference.Channels} frames {ours.Frames}/{reference.Frames} lag 0 snr {snr:F1} dB");
+    }
+
     [TestCase("aac/rate_24000_mono")]
     [TestCase("aac/rate_7350_mono")]
     [TestCase("aac/ms_22k_stereo")]
@@ -138,7 +145,7 @@ public sealed class OracleTests
         (OracleHarness.Pcm ours, OracleHarness.Pcm floating, OracleHarness.Pcm fixedPoint) = await RunAsync(path, SbrHandling.Decode);
 
         Assert.That((ours.Rate, ours.Channels, ours.Frames), Is.EqualTo((floating.Rate, floating.Channels, floating.Frames)));
-        Report(name + " aac_fixed vs aac", fixedPoint, floating, 0, 2048, out _, out double spread);
+        ReportAtZeroLag(name + " aac_fixed vs aac", fixedPoint, floating, 0, 2048, out double spread);
         for (int c = 0; c < ours.Channels; c++)
         {
             Report(name, ours, floating, c, 2048, out int lag, out double snr);
@@ -190,7 +197,7 @@ public sealed class OracleTests
             double cutoff = floating.Rate / 4.0 * 1.1;
             for (int c = 0; c < ours.Channels; c++)
             {
-                Report(core + " synthetic aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+                ReportAtZeroLag(core + " synthetic aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
                 Report(core + " synthetic", ours, floating, c, 2048, out int lag, out double snr);
                 float[] reference = OracleHarness.HighPass(floating.Channel(c), floating.Rate, cutoff);
                 double highSnr = OracleHarness.SnrDb(reference, OracleHarness.HighPass(ours.Channel(c), ours.Rate, cutoff), 0, 2048, ours.Frames - 2048);
@@ -227,7 +234,7 @@ public sealed class OracleTests
         double cutoff = ours.Rate / 4.0 * 1.1;
         for (int c = 0; c < ours.Channels; c++)
         {
-            Report(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+            ReportAtZeroLag(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
             Report(name, ours, floating, c, 2048, out int lag, out double snr);
             float[] reference = OracleHarness.HighPass(floating.Channel(c), floating.Rate, cutoff);
             double highSnr = OracleHarness.SnrDb(reference, OracleHarness.HighPass(ours.Channel(c), ours.Rate, cutoff), 0, 2048, ours.Frames - 2048);
@@ -253,7 +260,7 @@ public sealed class OracleTests
         Assert.That((ours.Rate, ours.Channels, ours.Frames), Is.EqualTo((floating.Rate, floating.Channels, floating.Frames)));
         for (int c = 0; c < 2; c++)
         {
-            Report(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+            ReportAtZeroLag(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
             Report(name, ours, floating, c, 2048, out int lag, out double snr);
             Assert.That(lag, Is.Zero);
             Assert.That(snr, Is.GreaterThanOrEqualTo(Math.Max(30, Math.Min(50, spread - 6))));
@@ -300,7 +307,7 @@ public sealed class OracleTests
             Assert.That((ours.Rate, ours.Channels, ours.Frames), Is.EqualTo((floating.Rate, floating.Channels, floating.Frames)));
             for (int c = 0; c < 2; c++)
             {
-                Report($"ps {name} aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+                ReportAtZeroLag($"ps {name} aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
                 Report($"ps {name}", ours, floating, c, 2048, out int lag, out double snr);
                 Assert.That(lag, Is.Zero);
                 Assert.That(snr, Is.GreaterThanOrEqualTo(Math.Max(30, Math.Min(50, spread - 6))));
@@ -524,7 +531,7 @@ public sealed class OracleTests
         double cutoff = ours.Rate / 4.0 * 1.1;
         for (int c = 0; c < ours.Channels; c++)
         {
-            Report(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+            ReportAtZeroLag(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
             Report(name, ours, floating, c, 2048, out int lag, out double snr);
             float[] reference = OracleHarness.HighPass(floating.Channel(c), floating.Rate, cutoff);
             int end = Math.Min(ours.Frames, floating.Frames) - 2048;

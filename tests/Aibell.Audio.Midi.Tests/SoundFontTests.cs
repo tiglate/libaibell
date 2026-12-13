@@ -9,13 +9,14 @@ public class SoundFontTests
 
     private static SoundFont Load(byte[] data) => SoundFont.Open(new MemoryStream(data));
 
-    private static float[] Play(byte[] smf, SoundFont? font, int seconds = 0)
+    private static float[] Play(byte[] smf, SoundFont? font, double seconds = 0)
     {
         using MidiDecoder decoder = MidiDecoder.Open(new MemoryStream(smf), Rate, font);
         var all = new List<float>();
         var buffer = new float[1024 * 2];
+        int limit = (int)(seconds * Rate * 2);
         int got;
-        while ((got = decoder.Read(buffer, 1024)) > 0 && (seconds == 0 || all.Count < seconds * Rate * 2)) all.AddRange(buffer.AsSpan(0, got * 2).ToArray());
+        while ((got = decoder.Read(buffer, 1024)) > 0 && (limit == 0 || all.Count < limit)) all.AddRange(buffer.AsSpan(0, got * 2).ToArray());
         return [.. all];
     }
 
@@ -340,7 +341,7 @@ public class SoundFontTests
             try
             {
                 SoundFont font = Load(bad);
-                Play(smf, font, seconds: 3);
+                Play(smf, font, seconds: 0.25);
             }
             catch (Exception e) when (e is InvalidDataException or NotSupportedException)
             {

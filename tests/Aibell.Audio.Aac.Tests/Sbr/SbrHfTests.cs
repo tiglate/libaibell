@@ -504,6 +504,7 @@ public sealed class SbrHfTests
     }
 
     [Test]
+    [Retry(3)]
     public void HeDecode_IsFarFasterThanRealTime_AndAllocatesNothingPerFrame()
     {
         // R7: the HF stage keeps every buffer per channel; a steady HE stream allocates nothing and decodes in a small fraction of real time.

@@ -133,7 +133,7 @@ public class Mp3LayerTests
     [Test]
     public void DamagedFiles_NeverEscapeWithAnotherException()
     {
-        foreach ((string folder, string name) in new[] { ("mp3-layer1", "layer1_mpeg1_32k_joint16.mp1"), ("mp3-layer1", "layer1_mpeg25_11k_mono.mp1"), ("mp3-layer2", "random_mpeg1_44k_joint_ext1_256k.mp2"), ("mp3-layer2", "enc_22k_stereo_64k.mp2"), ("mp3-freeformat", "free_mpeg2_22k_stereo_64k.mp3"), ("mp3-layer2", "random_mpeg1_44k_joint_ext2_64k.mp2"), ("mp3-layer2", "enc_22k_stereo_64k.mp2") })
+        foreach ((string folder, string name) in new[] { ("mp3-layer1", "layer1_mpeg1_32k_joint16.mp1"), ("mp3-layer1", "layer1_mpeg25_11k_mono.mp1"), ("mp3-layer2", "random_mpeg1_44k_joint_ext1_256k.mp2"), ("mp3-layer2", "enc_22k_stereo_64k.mp2"), ("mp3-freeformat", "free_mpeg2_22k_stereo_64k.mp3"), ("mp3-layer2", "random_mpeg1_44k_joint_ext2_64k.mp2") })
         {
             byte[] good = File.ReadAllBytes(Path(folder, name));
             Random random = new(5);
@@ -149,11 +149,13 @@ public class Mp3LayerTests
                     float[] block = new float[decoder.Channels * 500];
                     long total = 0;
                     int got;
+                    bool finite = true;
                     while ((got = decoder.Read(block, 500)) > 0 && total < 3_000_000)
                     {
                         total += got;
-                        foreach (float sample in block.AsSpan(0, got * decoder.Channels)) Assert.That(float.IsFinite(sample), Is.True);
+                        foreach (float sample in block.AsSpan(0, got * decoder.Channels)) finite &= float.IsFinite(sample);
                     }
+                    Assert.That(finite, Is.True);
                     decoder.Seek(random.Next(20_000));
                     decoder.Read(block, 500);
                 }

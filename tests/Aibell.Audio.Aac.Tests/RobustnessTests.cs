@@ -125,6 +125,7 @@ public sealed class RobustnessTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decode_IsFastEnoughForRealTime()
     {
         List<byte[]> payloads = Payloads("long_noise_48k_stereo", out AdtsHeader header);

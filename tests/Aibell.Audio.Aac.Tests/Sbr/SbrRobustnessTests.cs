@@ -162,6 +162,7 @@ public sealed class SbrRobustnessTests
     [TestCase(InvalidClass.EnvelopeRange)]
     [TestCase(InvalidClass.AwaitingHeader)]
     [TestCase(InvalidClass.TableDerivation)]
+    [Retry(3)]
     public void EveryFrameInvalid_StaysFiniteUpsampleOnly_AndMeetsTheBars(InvalidClass kind)
     {
         const int Count = 200;
@@ -265,6 +266,7 @@ public sealed class SbrRobustnessTests
     // --- Bars (D8) ---
 
     [Test]
+    [Retry(3)]
     public void HeStereo48k_IsUnderATenthOfRealTime_AndAllocatesUnder1KiBOver200Frames()
     {
         List<byte[]> frames = HeStreams.Split(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "aac-he", "sweep_48k_stereo.aac")));

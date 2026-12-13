@@ -94,7 +94,7 @@ public class WavGsmTests
         float[] buffer = new float[320];
         for (long frame = 0; frame < decoder.TotalFrames; frame += 320)
         {
-            Assert.That(decoder.Seek(frame), Is.True);
+            if (!decoder.Seek(frame)) Assert.Fail($"Seek({frame}) returned false");
             int got = decoder.Read(buffer, 320);
             AssertMatches(buffer.AsSpan(0, got), reference, (int)frame);
         }
@@ -154,7 +154,7 @@ public class WavGsmTests
         short[] parameters = new short[Gsm610Decoder.Parameters];
         for (int f = 0; f < frames; f++)
         {
-            Assert.That(Gsm610Frames.UnpackStandard(plain.AsSpan(f * 33, 33), parameters), Is.True);
+            if (!Gsm610Frames.UnpackStandard(plain.AsSpan(f * 33, 33), parameters)) Assert.Fail($"Invalid GSM frame {f}");
             int bit = f / 2 * 65 * 8 + f % 2 * 260;
             for (int p = 0; p < parameters.Length; p++)
             {

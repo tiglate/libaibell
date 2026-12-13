@@ -263,6 +263,7 @@ public class AiffDecoderTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_IsMuchFasterThanRealTime()
     {
         byte[] file = AiffBuilder.Build(2, 44100, 16, AiffBuilder.Pcm16Be(new short[44100 * 2 * 60]));

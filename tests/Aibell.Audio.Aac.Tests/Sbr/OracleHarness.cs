@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
@@ -126,30 +128,92 @@ internal static partial class OracleHarness
     internal static async Task<Pcm[]> DecodeAllAsync(string path, params string[] codecs) =>
         await Task.WhenAll(codecs.Select(codec => DecodeAsync(path, codec))).ConfigureAwait(false);
 
+    private static readonly ConcurrentDictionary<int, ComplexFft> LagFfts = new();
+
+    private static double ScoreLag(float[] reference, float[] actual, int length, int lag)
+    {
+        double sum = 0;
+        for (int n = Math.Max(0, lag); n < Math.Min(length, length + lag); n++) sum += (double)reference[n - lag] * actual[n];
+        return sum;
+    }
+
     /// <summary>The lag (in samples, within ±<paramref name="range"/>) at which <paramref name="actual"/> best matches <paramref name="reference"/>.</summary>
     internal static int Lag(float[] reference, float[] actual, int range)
     {
-        int best = 0;
-        double bestScore = double.NegativeInfinity;
         int length = Math.Min(reference.Length, actual.Length);
-        // Every candidate lag is independent: score them in parallel (each a dot product over the whole signal).
-        object gate = new();
-        Parallel.For(-range, range + 1, () => (Lag: 0, Score: double.NegativeInfinity), (lag, _, local) =>
+        if (length == 0) return 0;
+        if (range <= 16)
         {
-            double sum = 0;
-            for (int n = Math.Max(0, lag); n < Math.Min(length, length + lag); n++) sum += (double)reference[n - lag] * actual[n];
-            return sum > local.Score ? (lag, sum) : local;
-        }, local =>
-        {
-            lock (gate)
+            int directBest = 0;
+            double directScore = double.NegativeInfinity;
+            for (int lag = -range; lag <= range; lag++)
             {
-                if (local.Score > bestScore || local.Score == bestScore && Math.Abs(local.Lag) < Math.Abs(best))
+                double score = ScoreLag(reference, actual, length, lag);
+                if (score > directScore || score == directScore && Math.Abs(lag) < Math.Abs(directBest))
                 {
-                    bestScore = local.Score;
-                    best = local.Lag;
+                    directScore = score;
+                    directBest = lag;
                 }
             }
-        });
+            return directBest;
+        }
+
+        // Cross-correlate via zero-padded FFT, then refine the top candidates in double precision for exact scores and tie-breaking.
+        int size = (int)BitOperations.RoundUpToPowerOf2((uint)Math.Max(length + range, 2 * range + 1));
+        ComplexFft fft = LagFfts.GetOrAdd(size, static s => new ComplexFft(s));
+        float[] scratch = new float[2 * size];
+        float[] aFreq = new float[2 * size];
+        float[] rFreq = new float[2 * size];
+        for (int i = 0; i < length; i++) scratch[2 * i] = actual[i];
+        fft.Transform(scratch, aFreq);
+        Array.Clear(scratch, 0, 2 * length);
+        for (int i = 0; i < length; i++) scratch[2 * i] = reference[i];
+        fft.Transform(scratch, rFreq);
+        for (int k = 0; k < size; k++)
+        {
+            float ar = aFreq[2 * k], ai = aFreq[2 * k + 1];
+            float rr = rFreq[2 * k], ri = rFreq[2 * k + 1];
+            scratch[2 * k] = ar * rr + ai * ri;
+            scratch[2 * k + 1] = ar * ri - ai * rr;
+        }
+        fft.Transform(scratch, aFreq);
+
+        const int TopCount = 8;
+        Span<int> topLags = stackalloc int[TopCount];
+        Span<float> topScores = stackalloc float[TopCount];
+        topScores.Fill(float.NegativeInfinity);
+        for (int lag = -range; lag <= range; lag++)
+        {
+            int index = lag >= 0 ? lag : size + lag;
+            float approx = aFreq[2 * index];
+            if (approx < topScores[TopCount - 1]) continue;
+            int pos = TopCount - 1;
+            while (pos > 0 && (approx > topScores[pos - 1] || approx == topScores[pos - 1] && Math.Abs(lag) < Math.Abs(topLags[pos - 1])))
+            {
+                topScores[pos] = topScores[pos - 1];
+                topLags[pos] = topLags[pos - 1];
+                pos--;
+            }
+            if (approx > topScores[pos] || approx == topScores[pos] && Math.Abs(lag) < Math.Abs(topLags[pos]))
+            {
+                topScores[pos] = approx;
+                topLags[pos] = lag;
+            }
+        }
+
+        int best = 0;
+        double bestScore = ScoreLag(reference, actual, length, 0);
+        for (int i = 0; i < TopCount; i++)
+        {
+            int lag = topLags[i];
+            if (lag == 0 || float.IsNegativeInfinity(topScores[i])) continue;
+            double score = ScoreLag(reference, actual, length, lag);
+            if (score > bestScore || score == bestScore && Math.Abs(lag) < Math.Abs(best))
+            {
+                bestScore = score;
+                best = lag;
+            }
+        }
         return best;
     }
 

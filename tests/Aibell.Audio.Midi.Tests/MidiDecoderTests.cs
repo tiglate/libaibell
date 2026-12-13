@@ -24,29 +24,32 @@ public class MidiDecoderTests
         return peak;
     }
 
+    private static readonly ComplexFft SpectrumFft = new(Rate);
+
     // Magnitude of the left channel at each frequency (1 Hz steps up to maxHz), Hann window of 8192 frames starting at fromSeconds.
     private static double[] Spectrum(float[] pcm, double fromSeconds, int maxHz = 4000)
     {
         const int N = 8192;
         int start = (int)(fromSeconds * Rate);
-        var window = new double[N];
-        for (int i = 0; i < N; i++) window[i] = pcm[(start + i) * 2] * (0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (N - 1)));
+        float[] input = new float[2 * Rate];
+        float[] output = new float[2 * Rate];
+        for (int i = 0; i < N; i++) input[2 * i] = (float)(pcm[(start + i) * 2] * (0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (N - 1))));
+        SpectrumFft.Transform(input, output);
         var magnitude = new double[maxHz + 1];
         for (int f = 20; f <= maxHz; f++)
         {
-            double re = 0, im = 0, w = 2 * Math.PI * f / Rate;
-            for (int i = 0; i < N; i++)
-            {
-                re += window[i] * Math.Cos(w * i);
-                im -= window[i] * Math.Sin(w * i);
-            }
+            double re = output[2 * f], im = output[2 * f + 1];
             magnitude[f] = Math.Sqrt(re * re + im * im);
         }
         return magnitude;
     }
 
     // Frequency of the strongest component.
-    private static double Frequency(float[] pcm, double fromSeconds, int maxHz = 4000) => Array.IndexOf(Spectrum(pcm, fromSeconds, maxHz), Spectrum(pcm, fromSeconds, maxHz).Max());
+    private static double Frequency(float[] pcm, double fromSeconds, int maxHz = 4000)
+    {
+        double[] spectrum = Spectrum(pcm, fromSeconds, maxHz);
+        return Array.IndexOf(spectrum, spectrum.Max());
+    }
 
     // Share of the spectral magnitude above 1.5 kHz.
     private static double BrightShare(float[] pcm, double fromSeconds)

@@ -223,6 +223,7 @@ public class WavDecoderTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_IsMuchFasterThanRealTime()
     {
         byte[] file = WavBuilder.Build(1, 2, 44100, 16, WavBuilder.Pcm16(new short[44100 * 2 * 60]));

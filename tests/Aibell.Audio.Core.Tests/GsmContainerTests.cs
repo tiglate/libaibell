@@ -71,9 +71,9 @@ public class GsmContainerTests
         for (long frame = 0; frame < decoder.TotalFrames; frame += 160)
         {
             long target = Math.Min(frame + 37, decoder.TotalFrames - 1);
-            Assert.That(decoder.Seek(target), Is.True);
+            if (!decoder.Seek(target)) Assert.Fail($"Seek({target}) returned false");
             int got = decoder.Read(buffer, buffer.Length);
-            Assert.That(got, Is.EqualTo((int)Math.Min(buffer.Length, decoder.TotalFrames - target)));
+            if (got != (int)Math.Min(buffer.Length, decoder.TotalFrames - target)) Assert.Fail($"Read at {target} returned {got}");
             AssertMatches(buffer.AsSpan(0, got), reference, target);
         }
     }
@@ -116,7 +116,8 @@ public class GsmContainerTests
     {
         byte[] tone = LongTone();
         using IAudioDecoder whole = GsmDecoders.OpenRaw(new MemoryStream(tone));
-        float[] reference = DecodeAll(whole);
+        float[] reference = new float[whole.TotalFrames];
+        Assert.That(whole.Read(reference, reference.Length), Is.EqualTo(reference.Length));
         const long Late = 230 * 8000L, Middle = 100 * 8000L;
 
         // Within three minutes of the start (or of a saved state) a seek decodes on from there.
@@ -150,9 +151,10 @@ public class GsmContainerTests
         Assert.That(10 * Math.Log10(signal / error), Is.LessThan(40));
 
         // Once played through, its saved states make every seek exact, backwards and forwards.
-        while (cold.Read(new float[8000], 8000) > 0) { }
+        float[] scratch = new float[8000];
+        while (cold.Read(scratch, scratch.Length) > 0) { }
         Assert.That(cold.Seek(0), Is.True);
-        DecodeAll(cold);
+        while (cold.Read(scratch, scratch.Length) > 0) { }
         foreach (long frame in new[] { Late, 12345L, Middle + 77, whole.TotalFrames - 4000 })
             Assert.That(Window(cold, frame, 4000), Is.EqualTo(reference.AsSpan((int)frame, 4000).ToArray()), $"frame {frame}");
     }
@@ -182,7 +184,8 @@ public class GsmContainerTests
     {
         byte[] file = LongToneMov();
         using IAudioDecoder whole = GsmDecoders.OpenMp4(new MemoryStream(file));
-        float[] reference = DecodeAll(whole);
+        float[] reference = new float[whole.TotalFrames];
+        Assert.That(whole.Read(reference, reference.Length), Is.EqualTo(reference.Length));
         const long Late = 230 * 8000L;
         Assert.That(reference, Has.Length.EqualTo(LongTone().Length / 33 * 160));
         float[] expected = reference.AsSpan((int)Late, 4000).ToArray();

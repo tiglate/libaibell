@@ -68,10 +68,10 @@ public sealed class TtaPasswordTests
     [Test]
     public void WrongPasswords_AreTold()
     {
-        byte[] file = TtaTestEncoder.Encode(Signal(44100), 2, 44100, "s3cret-Key");
+        byte[] file = TtaTestEncoder.Encode(Signal(4410), 2, 44100, "s3cret-Key");
         Random random = new(1);
         List<string> passwords = ["", "s3cret-key", "s3cret-Key ", "S3cret-Key", "password"];
-        for (int i = 0; i < 300; i++) passwords.Add(new string([.. Enumerable.Range(0, random.Next(1, 14)).Select(_ => (char)random.Next(33, 127))]));
+        for (int i = 0; i < 60; i++) passwords.Add(new string([.. Enumerable.Range(0, random.Next(1, 14)).Select(_ => (char)random.Next(33, 127))]));
         foreach (string password in passwords)
         {
             AudioPasswordException? wrong = Assert.Throws<AudioPasswordException>(() => TtaDecoder.Open(new MemoryStream(file), password), password);

@@ -17,11 +17,11 @@ usage() {
 case "$action" in
     build)
         shift
-        dotnet build "$solution" --configuration "$configuration" --maxcpucount:1 "$@"
+        dotnet build "$solution" --configuration "$configuration" "$@"
         ;;
     test)
         shift
-        dotnet test "$solution" --configuration "$configuration" --maxcpucount:1 "$@"
+        dotnet test "$solution" --configuration "$configuration" "$@"
         ;;
     coverage)
         shift
@@ -31,7 +31,7 @@ case "$action" in
         fi
         cd "$repo_root"
         dotnet tool restore
-        dotnet build "$solution" --configuration Debug --maxcpucount:1 "$@"
+        dotnet build "$solution" --configuration Debug "$@"
         env DOTNET_COVERAGE_TELEMETRY_OPTOUT=1 \
             dotnet tool run dotnet-coverage -- collect --settings tests/coverage.settings.xml \
             --output-format cobertura --output artifacts/coverage/codecs.cobertura.xml --nologo \
@@ -44,7 +44,7 @@ case "$action" in
         ;;
     clean)
         shift
-        dotnet clean "$solution" --configuration "$configuration" --maxcpucount:1 "$@"
+        dotnet clean "$solution" --configuration "$configuration" "$@"
         artifacts_dir="$repo_root/artifacts"
         case "$artifacts_dir" in
             "$repo_root/artifacts") rm -rf -- "$artifacts_dir" ;;

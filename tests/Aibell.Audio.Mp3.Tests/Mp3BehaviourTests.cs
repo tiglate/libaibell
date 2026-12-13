@@ -194,11 +194,13 @@ public class Mp3BehaviourTests
                     float[] block = new float[decoder.Channels * 500];
                     long total = 0;
                     int got;
+                    bool finite = true;
                     while ((got = decoder.Read(block, 500)) > 0 && total < 3_000_000)
                     {
                         total += got;
-                        foreach (float sample in block.AsSpan(0, got * decoder.Channels)) Assert.That(float.IsFinite(sample), Is.True);
+                        foreach (float sample in block.AsSpan(0, got * decoder.Channels)) finite &= float.IsFinite(sample);
                     }
+                    Assert.That(finite, Is.True);
                     decoder.Seek(random.Next(20_000));
                     decoder.Read(block, 500);
                 }
