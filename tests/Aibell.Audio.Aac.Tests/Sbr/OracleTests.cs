@@ -188,7 +188,7 @@ public sealed class OracleTests
             SmoothingMode = smoothing
         };
         List<byte[]> frames = SyntheticSbr.Build(core, header, seed, coupling: coupling);
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-synthetic-sbr-{core}-{seed}-{Environment.ProcessId}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-synthetic-sbr-{core}-{seed}-{Guid.NewGuid():N}.aac");
         await File.WriteAllBytesAsync(path, [.. frames.SelectMany(f => f)]);
         try
         {
@@ -299,7 +299,7 @@ public sealed class OracleTests
         OracleHarness.RequireFfmpeg();
         List<byte[]> frames = PsSynthetic.Build("rate_22050_mono",
             new PsSynthetic.Scenario(iidModes, iccModes, phase, variable, held, phaseOff, QuietLowPhase: true, Omit: omit, ModePeriod: modePeriod), seed);
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-synthetic-ps-{name}-{seed}-{Environment.ProcessId}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-synthetic-ps-{name}-{seed}-{Guid.NewGuid():N}.aac");
         await File.WriteAllBytesAsync(path, [.. frames.SelectMany(f => f)]);
         try
         {
@@ -335,7 +335,7 @@ public sealed class OracleTests
     public async Task ExplicitPhaseOff_AgainstFfmpeg(int ipd, int opd, bool missingExtension)
     {
         OracleHarness.RequireFfmpeg();
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-off-{Environment.ProcessId}-{ipd}{opd}{missingExtension}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-off-{Guid.NewGuid():N}-{ipd}{opd}{missingExtension}.aac");
         // P55 twin: the header of frame 3 turns the extension off altogether instead of sending enable_ipdopd = 0 (the cues are held).
         PsWriter.Data Frame(int i) => i != 3 ? PhaseAt(2, ipd, opd) : missingExtension ? PhaseAt(2, ipd, opd) with { EnableExt = false } : PhaseAt(2, ipd, opd, enabled: false);
         await File.WriteAllBytesAsync(path, [.. PsSynthetic.Build("rate_22050_mono", Frame).SelectMany(f => f)]);
@@ -377,7 +377,7 @@ public sealed class OracleTests
                 Phase: new PsWriter.Phase(new bool[n], [.. Enumerable.Range(0, n).Select(_ => phase)], new bool[n],
                     [.. Enumerable.Range(0, n).Select(_ => phase)], enabled));
         }
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-offenv-{Environment.ProcessId}-{offEnvIdx}{onEnvIdx}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-offenv-{Guid.NewGuid():N}-{offEnvIdx}{onEnvIdx}.aac");
         await File.WriteAllBytesAsync(path, [.. PsSynthetic.Build("rate_22050_mono", i => i == 3 ? Make(offEnvIdx, false) : Make(onEnvIdx, true))
             .SelectMany(f => f)]);
         try
@@ -427,7 +427,7 @@ public sealed class OracleTests
     {
         OracleHarness.RequireFaad();
         OracleHarness.RequireFfmpeg();
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-low-{Environment.ProcessId}-{mode}-{position}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-low-{Guid.NewGuid():N}-{mode}-{position}.aac");
         await File.WriteAllBytesAsync(path, [.. PsSynthetic.Build("rate_22050_mono", _ => PhaseAt(position, 0, 2, mode: mode)).SelectMany(f => f)]);
         try
         {
@@ -476,7 +476,7 @@ public sealed class OracleTests
         byte[] core = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "aac", "rate_22050_mono.aac"));
         foreach ((int from, int to, byte[] source) in new[] { (1, 2, core), (2, 1, (byte[])[.. core, .. core, .. core, .. core]) })
         {
-            string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-grid-phase-{Environment.ProcessId}-{from}{to}.aac");
+            string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-grid-phase-{Guid.NewGuid():N}-{from}{to}.aac");
             await File.WriteAllBytesAsync(path, [.. SbrInjector.BeforeEnd(source, i => [PsDecoderTests.Payload(i == 0, [Make(i < 3 ? from : to)])]).SelectMany(f => f)]);
             try
             {

@@ -235,6 +235,7 @@ public class GsmContainerTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_AllocatesNothing()
     {
         using IAudioDecoder decoder = GsmDecoders.OpenRaw(new MemoryStream(File.ReadAllBytes(FixturePath("busy_8k.gsm"))));

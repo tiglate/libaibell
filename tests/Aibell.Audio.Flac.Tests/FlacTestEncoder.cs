@@ -72,8 +72,11 @@ internal static class FlacTestEncoder
         public ReadOnlySpan<byte> Span(int from) => System.Runtime.InteropServices.CollectionsMarshal.AsSpan(bytes)[from..];
     }
 
-    /// <summary>Byte offsets of the frames of the last stream written, from the start of the file.</summary>
-    public static List<int> LastFrameOffsets { get; } = [];
+    [ThreadStatic]
+    private static List<int>? lastFrameOffsets;
+
+    /// <summary>Byte offsets of the frames of the last stream written on this thread, from the start of the file.</summary>
+    public static List<int> LastFrameOffsets => lastFrameOffsets ??= [];
 
     public static byte[] Encode(int[][] channels, FlacEncodeOptions options)
     {

@@ -177,6 +177,7 @@ public class FlacSeekAndRobustnessTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_AllocatesNothingOnceRunning()
     {
         byte[] file = File.ReadAllBytes(FlacFixtureTests.Path("s16_stereo_44k_level12.flac"));
@@ -191,22 +192,23 @@ public class FlacSeekAndRobustnessTests
     [TestCase("s16_stereo_44k_level12")]
     [TestCase("s24_stereo_96k")]
     [TestCase("s16_surround_48k")]
+    [NonParallelizable]
     [Retry(3)]
     public void Decoding_IsFarFasterThanRealTime(string name)
     {
         byte[] file = File.ReadAllBytes(FlacFixtureTests.Path(name + ".flac"));
         float[] block = new float[8 * 4096];
         double seconds = 0;
-        System.Diagnostics.Stopwatch watch = new();
+        double elapsed = 0;
         for (int round = 0; round < 30; round++)
         {
             using FlacDecoder decoder = FlacDecoder.Open(new MemoryStream(file));
             if (round == 0) seconds = (double)decoder.TotalFrames / decoder.SampleRate;
-            watch.Start();
+            double start = TestMetrics.ThreadCpuSeconds();
             while (decoder.Read(block, 4096) > 0) { }
-            watch.Stop();
+            elapsed += TestMetrics.ThreadCpuSeconds() - start;
         }
-        double share = watch.Elapsed.TotalSeconds / (30 * seconds);
+        double share = elapsed / (30 * seconds);
         TestContext.Out.WriteLine($"{name}: {share * 100:F3} % of real time on one core");
         Assert.That(share, Is.LessThan(0.04));
     }

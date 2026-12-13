@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 namespace Aibell.Archive.Rar.Tests;
 
 [TestFixture]
+[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
 public class RarVolumeTests
 {
     private static string Fixtures => Path.Combine(AppContext.BaseDirectory, "fixtures", "rar");

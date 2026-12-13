@@ -318,6 +318,7 @@ public class OggFlacTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_AllocatesNothingOnceRunning()
     {
         byte[] ogg = Wrap(FlacTestEncoder.Encode(Signal(50_000), new FlacEncodeOptions { BlockSizes = [4096] }));

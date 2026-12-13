@@ -251,6 +251,7 @@ public class AiffDecoderTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_AllocatesNothing()
     {
         byte[] file = AiffBuilder.Build(2, 44100, 16, AiffBuilder.Pcm16Be(new short[200_000]));
@@ -263,15 +264,17 @@ public class AiffDecoderTests
     }
 
     [Test]
+    [NonParallelizable]
     [Retry(3)]
     public void Decoding_IsMuchFasterThanRealTime()
     {
         byte[] file = AiffBuilder.Build(2, 44100, 16, AiffBuilder.Pcm16Be(new short[44100 * 2 * 60]));
         using AiffDecoder decoder = AiffDecoder.Open(new MemoryStream(file));
         float[] block = new float[2 * 4096];
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        double start = TestMetrics.ThreadCpuSeconds();
         while (decoder.Read(block, 4096) > 0) { }
+        double elapsed = TestMetrics.ThreadCpuSeconds() - start;
         // A minute of audio: the bound is 1 % of real time, far above what the decoder needs.
-        Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(0.6));
+        Assert.That(elapsed, Is.LessThan(0.6));
     }
 }

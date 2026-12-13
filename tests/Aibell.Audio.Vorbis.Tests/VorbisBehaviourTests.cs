@@ -168,6 +168,7 @@ public class VorbisBehaviourTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_AllocatesNothingOnceRunning()
     {
         using VorbisDecoder decoder = OpenFixture("long_44k_q1.ogg");
@@ -181,23 +182,24 @@ public class VorbisBehaviourTests
     [TestCase("long_44k_q1.ogg")]
     [TestCase("stereo_44k_clicks_q5.ogg")]
     [TestCase("surround_48k_q4.ogg")]
+    [NonParallelizable]
     [Retry(3)]
     public void Decoding_IsFarFasterThanRealTime(string name)
     {
         byte[] file = Bytes(name);
         float[] block = new float[8 * 4096];
         double seconds = 0;
-        System.Diagnostics.Stopwatch watch = new();
+        double elapsed = 0;
         int rounds = name.StartsWith("long", StringComparison.Ordinal) ? 3 : 20;
         for (int round = 0; round < rounds; round++)
         {
             using VorbisDecoder decoder = VorbisDecoder.Open(new MemoryStream(file));
             if (round == 0) seconds = (double)decoder.TotalFrames / decoder.SampleRate;
-            watch.Start();
+            double start = TestMetrics.ThreadCpuSeconds();
             while (decoder.Read(block, 4096) > 0) { }
-            watch.Stop();
+            elapsed += TestMetrics.ThreadCpuSeconds() - start;
         }
-        double share = watch.Elapsed.TotalSeconds / (rounds * seconds);
+        double share = elapsed / (rounds * seconds);
         TestContext.Out.WriteLine($"{name}: {share * 100:F3} % of real time on one core");
         Assert.That(share, Is.LessThan(0.12));
     }

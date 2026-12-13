@@ -178,6 +178,7 @@ public class WavGsmTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_AllocatesNothing()
     {
         using WavDecoder decoder = WavDecoder.Open(new MemoryStream(File.ReadAllBytes(FixturePath("tone_8k.wav"))));

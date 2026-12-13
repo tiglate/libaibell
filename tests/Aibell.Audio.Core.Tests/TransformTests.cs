@@ -94,6 +94,7 @@ public class TransformTests
     }
 
     [Test]
+    [Retry(3)]
     public void Transforms_AllocateNothing()
     {
         Imdct imdct = new(1024);

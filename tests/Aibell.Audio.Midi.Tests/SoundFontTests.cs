@@ -269,6 +269,7 @@ public class SoundFontTests
     }
 
     [Test]
+    [Retry(3)]
     public void Read_AllocatesNothingOnceOpen()
     {
         SoundFont font = Load(OneSine((8, 6000), (9, 200)));

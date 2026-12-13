@@ -504,6 +504,7 @@ public sealed class SbrHfTests
     }
 
     [Test]
+    [NonParallelizable]
     [Retry(3)]
     public void HeDecode_IsFarFasterThanRealTime_AndAllocatesNothingPerFrame()
     {
@@ -518,10 +519,11 @@ public sealed class SbrHfTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         Pass();
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        double start = TestMetrics.ThreadCpuSeconds();
         const int Rounds = 10;
         for (int round = 0; round < Rounds; round++) Pass();
-        double ratio = watch.Elapsed.TotalSeconds / (Rounds * frames.Count * 2048.0 / 44100);
+        double elapsed = TestMetrics.ThreadCpuSeconds() - start;
+        double ratio = elapsed / (Rounds * frames.Count * 2048.0 / 44100);
         TestContext.Out.WriteLine($"HE mono decode: {ratio:P2} of real time, {allocated} bytes allocated per pass");
 
         Assert.That(allocated, Is.LessThan(1024));
