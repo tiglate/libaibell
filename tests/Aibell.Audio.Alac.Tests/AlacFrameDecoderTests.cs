@@ -186,6 +186,7 @@ public class Mp4AlacTrackTests
     public void Read_DamagedFixtures_NeverThrowAnythingButTheDocumentedExceptions()
     {
         byte[] file = File.ReadAllBytes(AlacFixtureTests.Path("s16_stereo_44k.m4a"));
+        float[] scratch = new float[8 * 1000];
         Random random = new(5);
         for (int round = 0; round < 400; round++)
         {
@@ -195,7 +196,8 @@ public class Mp4AlacTrackTests
             try
             {
                 using AlacDecoder decoder = AlacDecoder.Open(new MemoryStream(copy, 0, length));
-                AlacFixtureTests.DecodeAll(decoder);
+                float[] buffer = decoder.Channels <= 8 ? scratch : new float[decoder.Channels * 1000];
+                while (decoder.Read(buffer, 1000) > 0) { }
             }
             catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
             {

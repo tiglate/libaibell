@@ -11,7 +11,7 @@ was split out of the Aibell music player.
 with `make.sh`: every action, environment variable and argument rule has to match.
 
 ```bash
-./make.sh build                     # dotnet build libaibell.slnx --maxcpucount:1
+./make.sh build                     # dotnet build libaibell.slnx
 ./make.sh test                      # all NUnit projects
 ./make.sh test --filter "FullyQualifiedName~Flac"   # one area, across all projects
 dotnet test tests/Aibell.Audio.Flac.Tests            # one test project

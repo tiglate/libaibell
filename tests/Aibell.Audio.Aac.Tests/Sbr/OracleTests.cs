@@ -52,6 +52,13 @@ public sealed class OracleTests
         TestContext.Out.WriteLine($"ORACLE {name} ch{channel}: rate {ours.Rate}/{reference.Rate} ch {ours.Channels}/{reference.Channels} frames {ours.Frames}/{reference.Frames} lag {lag} snr {snr:F1} dB");
     }
 
+    private static void ReportAtZeroLag(string name, OracleHarness.Pcm ours, OracleHarness.Pcm reference, int channel, int skip, out double snr)
+    {
+        float[] a = reference.Channel(channel), b = ours.Channel(channel);
+        snr = OracleHarness.SnrDb(a, b, 0, skip, b.Length - skip);
+        TestContext.Out.WriteLine($"ORACLE {name} ch{channel}: rate {ours.Rate}/{reference.Rate} ch {ours.Channels}/{reference.Channels} frames {ours.Frames}/{reference.Frames} lag 0 snr {snr:F1} dB");
+    }
+
     [TestCase("aac/rate_24000_mono")]
     [TestCase("aac/rate_7350_mono")]
     [TestCase("aac/ms_22k_stereo")]
@@ -138,7 +145,7 @@ public sealed class OracleTests
         (OracleHarness.Pcm ours, OracleHarness.Pcm floating, OracleHarness.Pcm fixedPoint) = await RunAsync(path, SbrHandling.Decode);
 
         Assert.That((ours.Rate, ours.Channels, ours.Frames), Is.EqualTo((floating.Rate, floating.Channels, floating.Frames)));
-        Report(name + " aac_fixed vs aac", fixedPoint, floating, 0, 2048, out _, out double spread);
+        ReportAtZeroLag(name + " aac_fixed vs aac", fixedPoint, floating, 0, 2048, out double spread);
         for (int c = 0; c < ours.Channels; c++)
         {
             Report(name, ours, floating, c, 2048, out int lag, out double snr);
@@ -181,7 +188,7 @@ public sealed class OracleTests
             SmoothingMode = smoothing
         };
         List<byte[]> frames = SyntheticSbr.Build(core, header, seed, coupling: coupling);
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-synthetic-sbr-{core}-{seed}-{Environment.ProcessId}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-synthetic-sbr-{core}-{seed}-{Guid.NewGuid():N}.aac");
         await File.WriteAllBytesAsync(path, [.. frames.SelectMany(f => f)]);
         try
         {
@@ -190,7 +197,7 @@ public sealed class OracleTests
             double cutoff = floating.Rate / 4.0 * 1.1;
             for (int c = 0; c < ours.Channels; c++)
             {
-                Report(core + " synthetic aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+                ReportAtZeroLag(core + " synthetic aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
                 Report(core + " synthetic", ours, floating, c, 2048, out int lag, out double snr);
                 float[] reference = OracleHarness.HighPass(floating.Channel(c), floating.Rate, cutoff);
                 double highSnr = OracleHarness.SnrDb(reference, OracleHarness.HighPass(ours.Channel(c), ours.Rate, cutoff), 0, 2048, ours.Frames - 2048);
@@ -227,7 +234,7 @@ public sealed class OracleTests
         double cutoff = ours.Rate / 4.0 * 1.1;
         for (int c = 0; c < ours.Channels; c++)
         {
-            Report(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+            ReportAtZeroLag(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
             Report(name, ours, floating, c, 2048, out int lag, out double snr);
             float[] reference = OracleHarness.HighPass(floating.Channel(c), floating.Rate, cutoff);
             double highSnr = OracleHarness.SnrDb(reference, OracleHarness.HighPass(ours.Channel(c), ours.Rate, cutoff), 0, 2048, ours.Frames - 2048);
@@ -253,7 +260,7 @@ public sealed class OracleTests
         Assert.That((ours.Rate, ours.Channels, ours.Frames), Is.EqualTo((floating.Rate, floating.Channels, floating.Frames)));
         for (int c = 0; c < 2; c++)
         {
-            Report(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+            ReportAtZeroLag(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
             Report(name, ours, floating, c, 2048, out int lag, out double snr);
             Assert.That(lag, Is.Zero);
             Assert.That(snr, Is.GreaterThanOrEqualTo(Math.Max(30, Math.Min(50, spread - 6))));
@@ -292,7 +299,7 @@ public sealed class OracleTests
         OracleHarness.RequireFfmpeg();
         List<byte[]> frames = PsSynthetic.Build("rate_22050_mono",
             new PsSynthetic.Scenario(iidModes, iccModes, phase, variable, held, phaseOff, QuietLowPhase: true, Omit: omit, ModePeriod: modePeriod), seed);
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-synthetic-ps-{name}-{seed}-{Environment.ProcessId}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-synthetic-ps-{name}-{seed}-{Guid.NewGuid():N}.aac");
         await File.WriteAllBytesAsync(path, [.. frames.SelectMany(f => f)]);
         try
         {
@@ -300,7 +307,7 @@ public sealed class OracleTests
             Assert.That((ours.Rate, ours.Channels, ours.Frames), Is.EqualTo((floating.Rate, floating.Channels, floating.Frames)));
             for (int c = 0; c < 2; c++)
             {
-                Report($"ps {name} aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+                ReportAtZeroLag($"ps {name} aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
                 Report($"ps {name}", ours, floating, c, 2048, out int lag, out double snr);
                 Assert.That(lag, Is.Zero);
                 Assert.That(snr, Is.GreaterThanOrEqualTo(Math.Max(30, Math.Min(50, spread - 6))));
@@ -328,7 +335,7 @@ public sealed class OracleTests
     public async Task ExplicitPhaseOff_AgainstFfmpeg(int ipd, int opd, bool missingExtension)
     {
         OracleHarness.RequireFfmpeg();
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-off-{Environment.ProcessId}-{ipd}{opd}{missingExtension}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-off-{Guid.NewGuid():N}-{ipd}{opd}{missingExtension}.aac");
         // P55 twin: the header of frame 3 turns the extension off altogether instead of sending enable_ipdopd = 0 (the cues are held).
         PsWriter.Data Frame(int i) => i != 3 ? PhaseAt(2, ipd, opd) : missingExtension ? PhaseAt(2, ipd, opd) with { EnableExt = false } : PhaseAt(2, ipd, opd, enabled: false);
         await File.WriteAllBytesAsync(path, [.. PsSynthetic.Build("rate_22050_mono", Frame).SelectMany(f => f)]);
@@ -370,7 +377,7 @@ public sealed class OracleTests
                 Phase: new PsWriter.Phase(new bool[n], [.. Enumerable.Range(0, n).Select(_ => phase)], new bool[n],
                     [.. Enumerable.Range(0, n).Select(_ => phase)], enabled));
         }
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-offenv-{Environment.ProcessId}-{offEnvIdx}{onEnvIdx}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-offenv-{Guid.NewGuid():N}-{offEnvIdx}{onEnvIdx}.aac");
         await File.WriteAllBytesAsync(path, [.. PsSynthetic.Build("rate_22050_mono", i => i == 3 ? Make(offEnvIdx, false) : Make(onEnvIdx, true))
             .SelectMany(f => f)]);
         try
@@ -420,7 +427,7 @@ public sealed class OracleTests
     {
         OracleHarness.RequireFaad();
         OracleHarness.RequireFfmpeg();
-        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-low-{Environment.ProcessId}-{mode}-{position}.aac");
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-low-{Guid.NewGuid():N}-{mode}-{position}.aac");
         await File.WriteAllBytesAsync(path, [.. PsSynthetic.Build("rate_22050_mono", _ => PhaseAt(position, 0, 2, mode: mode)).SelectMany(f => f)]);
         try
         {
@@ -469,7 +476,7 @@ public sealed class OracleTests
         byte[] core = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "aac", "rate_22050_mono.aac"));
         foreach ((int from, int to, byte[] source) in new[] { (1, 2, core), (2, 1, (byte[])[.. core, .. core, .. core, .. core]) })
         {
-            string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-grid-phase-{Environment.ProcessId}-{from}{to}.aac");
+            string path = Path.Combine(Path.GetTempPath(), $"aibell-ps-grid-phase-{Guid.NewGuid():N}-{from}{to}.aac");
             await File.WriteAllBytesAsync(path, [.. SbrInjector.BeforeEnd(source, i => [PsDecoderTests.Payload(i == 0, [Make(i < 3 ? from : to)])]).SelectMany(f => f)]);
             try
             {
@@ -524,7 +531,7 @@ public sealed class OracleTests
         double cutoff = ours.Rate / 4.0 * 1.1;
         for (int c = 0; c < ours.Channels; c++)
         {
-            Report(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out _, out double spread);
+            ReportAtZeroLag(name + " aac_fixed vs aac", fixedPoint, floating, c, 2048, out double spread);
             Report(name, ours, floating, c, 2048, out int lag, out double snr);
             float[] reference = OracleHarness.HighPass(floating.Channel(c), floating.Rate, cutoff);
             int end = Math.Min(ours.Frames, floating.Frames) - 2048;

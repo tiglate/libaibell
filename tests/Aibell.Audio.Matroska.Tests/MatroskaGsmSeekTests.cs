@@ -84,7 +84,7 @@ public class MatroskaGsmSeekTests
         short[] parameters = new short[Gsm610Decoder.Parameters];
         for (int f = 0; f < frames; f++)
         {
-            Assert.That(Gsm610Frames.UnpackStandard(plain.AsSpan(f * 33, 33), parameters), Is.True);
+            if (!Gsm610Frames.UnpackStandard(plain.AsSpan(f * 33, 33), parameters)) Assert.Fail($"Invalid GSM frame {f}");
             int bit = f / 2 * 65 * 8 + f % 2 * 260;
             for (int p = 0; p < parameters.Length; p++)
             {

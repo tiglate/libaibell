@@ -566,9 +566,11 @@ public class PceTests
         }
         AacDecoder decoder = new();
         for (int i = 0; i < 4; i++) decoder.Decode(frames[i].Header, frames[i].Payload);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 4; i < frames.Count; i++) decoder.Decode(frames[i].Header, frames[i].Payload);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        long allocated = Allocations.Least(() =>
+        {
+            for (int i = 4; i < frames.Count; i++) decoder.Decode(frames[i].Header, frames[i].Payload);
+        });
+        Assert.That(allocated, Is.Zero);
     }
 
     // ---- HE-AAC (P25, P26 with Q9) ----

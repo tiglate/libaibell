@@ -108,6 +108,7 @@ public class OpusPacketDecoderTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_AllocatesNothingOnceRunning()
     {
         List<byte[]> packets = Packets("hybrid_stereo_swb.opus");

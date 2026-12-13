@@ -125,19 +125,22 @@ public sealed class RobustnessTests
     }
 
     [Test]
+    [NonParallelizable]
+    [Retry(3)]
     public void Decode_IsFastEnoughForRealTime()
     {
         List<byte[]> payloads = Payloads("long_noise_48k_stereo", out AdtsHeader header);
         AacDecoder decoder = new();
         foreach (byte[] payload in payloads) decoder.Decode(header, payload);
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        double start = TestMetrics.ThreadCpuSeconds();
         int frames = 0;
         for (int round = 0; round < 20; round++)
         {
             foreach (byte[] payload in payloads) { decoder.Decode(header, payload); frames++; }
         }
+        double elapsed = TestMetrics.ThreadCpuSeconds() - start;
         double audioSeconds = frames * 1024.0 / header.SampleRate;
         // High-bitrate noise is a hard case; decoding must still use well under a tenth of real time.
-        Assert.That(watch.Elapsed.TotalSeconds / audioSeconds, Is.LessThan(0.1));
+        Assert.That(elapsed / audioSeconds, Is.LessThan(0.1));
     }
 }

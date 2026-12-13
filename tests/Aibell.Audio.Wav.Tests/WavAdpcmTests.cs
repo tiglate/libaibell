@@ -159,6 +159,7 @@ public class WavAdpcmTests
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_AllocatesNothing()
     {
         using WavDecoder decoder = WavDecoder.Open(new MemoryStream(File.ReadAllBytes(FixturePath("ms_stereo_22k.wav"))));

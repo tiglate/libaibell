@@ -21,4 +21,11 @@
   <PropertyGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/src/'))">
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
+  <ItemGroup Condition="$(MSBuildProjectDirectory.Replace('\', '/').Contains('/tests/'))">
+    <Compile Include="$(MSBuildThisFileDirectory)tests/TestMetrics.cs" Link="TestMetrics.cs" />
+    <AssemblyAttribute Include="NUnit.Framework.ParallelizableAttribute">
+      <_Parameter1>NUnit.Framework.ParallelScope.All</_Parameter1>
+      <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
+    </AssemblyAttribute>
+  </ItemGroup>
 </Project>

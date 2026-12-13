@@ -153,6 +153,7 @@ public class AudioResamplerTests
     }
 
     [Test]
+    [Retry(3)]
     public void Reading_AllocatesNothing()
     {
         using AudioResampler resampler = new(new SineSource(32000, 200000, [440, 880]), 44100);

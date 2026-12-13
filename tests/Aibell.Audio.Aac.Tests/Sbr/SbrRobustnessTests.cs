@@ -162,14 +162,16 @@ public sealed class SbrRobustnessTests
     [TestCase(InvalidClass.EnvelopeRange)]
     [TestCase(InvalidClass.AwaitingHeader)]
     [TestCase(InvalidClass.TableDerivation)]
+    [NonParallelizable]
+    [Retry(3)]
     public void EveryFrameInvalid_StaysFiniteUpsampleOnly_AndMeetsTheBars(InvalidClass kind)
     {
         const int Count = 200;
         List<byte[]> frames = Frames(Count, _ => InvalidFill(kind));
         AacDecoder decoder = new() { SbrHandling = SbrHandling.Decode };
         for (int i = 0; i < 10; i++) Step(decoder, frames[i]);
+        double start = TestMetrics.ThreadCpuSeconds();
         long before = GC.GetAllocatedBytesForCurrentThread();
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
         bool finite = true;
         for (int i = 10; i < Count; i++)
         {
@@ -177,9 +179,9 @@ public sealed class SbrRobustnessTests
             ReadOnlySpan<float> pcm = decoder.GetChannel(0)[..decoder.OutputFrameLength];
             foreach (float x in pcm) finite &= float.IsFinite(x);
         }
-        watch.Stop();
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        double ratio = watch.Elapsed.TotalSeconds / ((Count - 10) * (double)Length / GridRate);
+        double elapsed = TestMetrics.ThreadCpuSeconds() - start;
+        double ratio = elapsed / ((Count - 10) * (double)Length / GridRate);
         AacStatistics s = decoder.Statistics;
         TestContext.Out.WriteLine($"{kind}: {ratio:P2} of real time, {allocated} bytes over {Count - 10} frames, invalid {s.SbrInvalidFrames(ReasonOf(kind))} ({ReasonOf(kind)})");
 
@@ -265,6 +267,8 @@ public sealed class SbrRobustnessTests
     // --- Bars (D8) ---
 
     [Test]
+    [NonParallelizable]
+    [Retry(3)]
     public void HeStereo48k_IsUnderATenthOfRealTime_AndAllocatesUnder1KiBOver200Frames()
     {
         List<byte[]> frames = HeStreams.Split(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "aac-he", "sweep_48k_stereo.aac")));
@@ -273,12 +277,12 @@ public sealed class SbrRobustnessTests
         Assert.That((decoder.OutputSampleRate, decoder.OutputChannels), Is.EqualTo((48000, 2)));
         long hfBefore = decoder.Statistics.SbrHfChannelFrames;
         const int Count = 200;
+        double start = TestMetrics.ThreadCpuSeconds();
         long before = GC.GetAllocatedBytesForCurrentThread();
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < Count; i++) Step(decoder, frames[10 + i % (frames.Count - 10)]);
-        watch.Stop();
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        double ratio = watch.Elapsed.TotalSeconds / (Count * (double)Length / 48000);
+        double elapsed = TestMetrics.ThreadCpuSeconds() - start;
+        double ratio = elapsed / (Count * (double)Length / 48000);
         TestContext.Out.WriteLine($"HE stereo 48 kHz: {ratio:P2} of real time, {allocated} bytes over {Count} frames");
 
         Assert.That(decoder.Statistics.SbrHfChannelFrames - hfBefore, Is.EqualTo(2 * Count), "both channels of every frame have HF");

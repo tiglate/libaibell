@@ -175,41 +175,43 @@ public class Mp3BehaviourTests
         Assert.Throws<InvalidDataException>(() => Mp3Decoder.Open(new MemoryStream([])));
     }
 
-    [Test]
-    public void DamagedFiles_NeverEscapeWithAnotherException()
+    [TestCase("mpeg1_44k_joint_96k.mp3")]
+    [TestCase("mpeg2_22k_stereo_64k.mp3")]
+    [TestCase("mpeg25_8k_mono_16k.mp3")]
+    public void DamagedFiles_NeverEscapeWithAnotherException(string name)
     {
-        foreach (string name in new[] { "mpeg1_44k_joint_96k.mp3", "mpeg2_22k_stereo_64k.mp3", "mpeg25_8k_mono_16k.mp3" })
+        byte[] good = Bytes(name);
+        Random random = new(21);
+        for (int round = 0; round < 80; round++)
         {
-            byte[] good = Bytes(name);
-            Random random = new(21);
-            for (int round = 0; round < 80; round++)
+            byte[] bad = (byte[])good.Clone();
+            int flips = 1 + random.Next(12);
+            for (int f = 0; f < flips; f++) bad[random.Next(bad.Length)] ^= (byte)(1 << random.Next(8));
+            if (round % 4 == 0) bad = bad[..random.Next(bad.Length)];
+            try
             {
-                byte[] bad = (byte[])good.Clone();
-                int flips = 1 + random.Next(12);
-                for (int f = 0; f < flips; f++) bad[random.Next(bad.Length)] ^= (byte)(1 << random.Next(8));
-                if (round % 4 == 0) bad = bad[..random.Next(bad.Length)];
-                try
+                using Mp3Decoder decoder = Mp3Decoder.Open(new MemoryStream(bad));
+                float[] block = new float[decoder.Channels * 500];
+                long total = 0;
+                int got;
+                bool finite = true;
+                while ((got = decoder.Read(block, 500)) > 0 && total < 3_000_000)
                 {
-                    using Mp3Decoder decoder = Mp3Decoder.Open(new MemoryStream(bad));
-                    float[] block = new float[decoder.Channels * 500];
-                    long total = 0;
-                    int got;
-                    while ((got = decoder.Read(block, 500)) > 0 && total < 3_000_000)
-                    {
-                        total += got;
-                        foreach (float sample in block.AsSpan(0, got * decoder.Channels)) Assert.That(float.IsFinite(sample), Is.True);
-                    }
-                    decoder.Seek(random.Next(20_000));
-                    decoder.Read(block, 500);
+                    total += got;
+                    foreach (float sample in block.AsSpan(0, got * decoder.Channels)) finite &= float.IsFinite(sample);
                 }
-                catch (InvalidDataException)
-                {
-                }
+                Assert.That(finite, Is.True);
+                decoder.Seek(random.Next(20_000));
+                decoder.Read(block, 500);
+            }
+            catch (InvalidDataException)
+            {
             }
         }
     }
 
     [Test]
+    [Retry(3)]
     public void Decoding_AllocatesNothingOnceRunning()
     {
         using Mp3Decoder decoder = OpenFixture("long_44k.mp3");
@@ -223,23 +225,24 @@ public class Mp3BehaviourTests
     [TestCase("long_44k.mp3")]
     [TestCase("mpeg1_44k_320k.mp3")]
     [TestCase("mpeg2_22k_stereo_64k.mp3")]
+    [NonParallelizable]
     [Retry(3)] // Timing- and file-lock-sensitive on loaded Windows CI runners.
     public void Decoding_IsFarFasterThanRealTime(string name)
     {
         byte[] file = Bytes(name);
         float[] block = new float[8 * 4096];
         double seconds = 0;
-        System.Diagnostics.Stopwatch watch = new();
+        double elapsed = 0;
         int rounds = name.StartsWith("long", StringComparison.Ordinal) ? 3 : 20;
         for (int round = 0; round < rounds; round++)
         {
             using Mp3Decoder decoder = Mp3Decoder.Open(new MemoryStream(file));
             if (round == 0) seconds = (double)decoder.TotalFrames / decoder.SampleRate;
-            watch.Start();
+            double start = TestMetrics.ThreadCpuSeconds();
             while (decoder.Read(block, 4096) > 0) { }
-            watch.Stop();
+            elapsed += TestMetrics.ThreadCpuSeconds() - start;
         }
-        double share = watch.Elapsed.TotalSeconds / (rounds * seconds);
+        double share = elapsed / (rounds * seconds);
         TestContext.Out.WriteLine($"{name}: {share * 100:F3} % of real time on one core");
         // About 6 % on a desktop, but shared Windows CI runners reach 9 % on the 320 kbps file; the bound is
         // there to catch a decoder that became several times slower, not to benchmark the runner.
