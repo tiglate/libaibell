@@ -346,6 +346,7 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
                 decoder.Reset();
                 activeConfig = config;
             }
+            decoder.NoiseBlock = index;
             decoder.Decode(config.CoreObjectType, config.SamplingIndex, config.ChannelConfiguration, packet.AsSpan(0, size));
             failures = 0;
         }

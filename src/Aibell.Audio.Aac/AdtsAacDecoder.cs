@@ -21,7 +21,7 @@ public sealed class AdtsAacDecoder : IAudioDecoder, IAudioTagSource
 
     private AdtsAacDecoder(Mp4AacDecoder inner) => this.inner = inner;
 
-    private static AudioTags ReadTags(Stream stream, long origin)
+    internal static AudioTags ReadTags(Stream stream, long origin)
     {
         Span<byte> head = stackalloc byte[10];
         stream.Position = origin;

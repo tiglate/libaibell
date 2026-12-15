@@ -118,6 +118,10 @@ flowchart TD
     A --> D
 ```
 
+Live files are tagged too: a Segment of unknown size runs to the end of the file, and a Cluster of unknown size ends where the next
+top-level element starts (RFC 8794 section 6.2), so appended tags end the last Cluster. Data after a Segment of known size (an ID3v1 tag,
+say) is kept after it, moved when the tags are appended.
+
 > [!WARNING]
 > `Write` changes the file in place. Work on a copy, or make sure you can recover the original, as the example does.
 
@@ -125,7 +129,8 @@ flowchart TD
 
 - `MatroskaTags` (track-level tags, `SampleRate`, `Duration`) describes the first supported audio track, whichever track you play.
 - zlib, bzlib and LZO1X content compression is refused (header stripping works with every codec); encrypted tracks are refused by design.
-- Files written live (unknown-size Segment or elements) or with data after the Segment cannot be tagged.
+- Live files whose top-level elements other than Clusters have an unknown size cannot be tagged; data after the Segment is moved only up
+  to 64 MiB.
 - Ordered editions (chapters played as a timeline of their own) are listed by `MatroskaChapters.Read` but not played in that order.
 - WebM has no attachments, so its pictures cannot be changed (`MatroskaTagWriter.ArtworkRestriction` says so).
 

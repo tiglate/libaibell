@@ -21,7 +21,7 @@ public static class MatroskaPictures
 {
     internal const long EbmlHeader = 0x1A45DFA3, Segment = 0x18538067, SeekHead = 0x114D9B74, Seek = 0x4DBB, SeekId = 0x53AB, SeekPosition = 0x53AC;
     internal const long Attachments = 0x1941A469, AttachedFile = 0x61A7, FileDescription = 0x467E, FileName = 0x466E, FileMediaType = 0x4660;
-    internal const long FileData = 0x465C, FileUid = 0x46AE;
+    internal const long FileData = 0x465C, FileUid = 0x46AE, Cluster = 0x1F43B675;
 
     /// <summary>The most bytes of attachments read (fonts and other files of a video can be large; pictures rarely are).</summary>
     internal const int MaxAttachmentsBytes = 64 << 20;
@@ -69,7 +69,7 @@ public static class MatroskaPictures
 
     /// <summary>
     /// The bodies of the top-level elements of the Segment with the ID <paramref name="element"/> (Attachments, Chapters): the top-level walk,
-    /// clusters skipped by their size, then the elements the SeekHead points at when a cluster of unknown size stopped the walk. Elements larger
+    /// clusters skipped by their size (or by their children's when it is unknown), then the elements the SeekHead points at when the walk stopped early. Elements larger
     /// than <paramref name="maxBytes"/> are left out.
     /// </summary>
     internal static List<byte[]> ReadTopLevel(Stream stream, long element, int maxBytes, string what)
@@ -106,7 +106,13 @@ public static class MatroskaPictures
             if (id < 0) break;
             long size = reader.ReadSize();
             long bodyStart = reader.Position;
-            if (size < 0 || bodyStart + size > reader.Length) break;
+            if (size < 0)
+            {
+                // A cluster written live: it ends where an element that cannot be in it starts.
+                if (id != Cluster || reader.UnknownSizeEnd(bodyStart, segmentEnd) < 0) break;
+                continue;
+            }
+            if (bodyStart + size > reader.Length) break;
             Take(id, position, size);
             reader.Seek(bodyStart + size);
         }

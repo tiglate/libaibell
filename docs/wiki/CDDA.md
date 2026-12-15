@@ -72,6 +72,43 @@ flowchart LR
 
 A scratch costs a click instead of the track.
 
+## Secure rips
+
+`CdSecureRip.Rip` copies a track to a stream as the disc's own bytes (16-bit little-endian stereo PCM) and checks every sector:
+
+```csharp
+using ICdAudioReader drive = CdAudioReader.Open("/dev/sr0");
+CdTableOfContents toc = drive.ReadTableOfContents();
+using FileStream pcm = File.Create("track01.pcm");
+CdRipReport report = CdSecureRip.Rip(drive, toc, toc.AudioTracks.First(), pcm, new CdRipOptions { ReadOffset = 6 });
+Console.WriteLine(report.IsSecure ? $"Secure, CRC {report.Crc32:X8}" : $"Suspect sectors: {string.Join(", ", report.SuspectSectors)}");
+```
+
+```mermaid
+flowchart LR
+    P1[Read a window<br/>≈ 2.4 MB] --> X[Read far away<br/>to empty the cache] --> P2[Read the window again]
+    P2 --> M{Each sector:<br/>2 copies agree?}
+    M -->|yes| W[Write it]
+    M -->|no| R[Empty the cache,<br/>read it again]
+    R --> M
+    R -->|16 reads| S[Suspect: keep the<br/>most frequent copy]
+    S --> W
+```
+
+| `CdRipOptions` | Default | Meaning |
+| --- | --- | --- |
+| `ReadOffset` | 0 | the drive's read offset correction in frames: track frame `n` is the drive's frame `n + ReadOffset` (±2,940 at most) |
+| `MinimumMatches` | 2 | identical copies needed to accept a sector (1: no verification) |
+| `MaximumReads` | 16 | reads of one sector before it is reported as suspect |
+| `CacheDefeatSectors` | 2,048 | sectors read at the other end of the disc before each re-read (0: none) |
+| `WindowSectors` | 1,024 | sectors read and compared at once |
+
+Frames that the offset moves before the start of the disc or into the lead-out cannot be read by most drives; they are written as silence
+and counted in `CdRipReport.EdgeFrames`. On a disc with a data session after the audio, frames moved past the last audio track are
+reported as suspect instead. Check the sign of a read offset with a disc whose correct audio is known: a drive whose audio starts 6
+frames early needs +6. `Crc32` is the CRC-32 of the bytes written, so two rips can be compared. Copies that agree show
+that the drive gave the same audio each time, not that it is the disc's: no AccurateRip comparison is made.
+
 ## Custom drives
 
 Implement `ICdAudioReader.ReadSectors` to play from an image file, a network drive or a test double:
@@ -88,7 +125,8 @@ Implement `ICdAudioReader.ReadSectors` to play from an image file, a network dri
 - Pre-emphasis is reported (`CdTrack.HasPreEmphasis`) but not undone.
 - None of the drive queries (table of contents, CD-Text, ISRCs, catalog number) has run against a real drive yet: only the parsing, the
   struct layouts and the constants are tested.
-- No C2 error pointers or AccurateRip-style verification.
+- No C2 error pointers and no AccurateRip check (no published specification). Whether the cache-defeat reads empty a drive's cache
+  depends on the drive, and they have not run against a real one.
 - macOS is not supported (`PlatformNotSupportedException`).
 
 ## See also

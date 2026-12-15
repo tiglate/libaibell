@@ -25,6 +25,10 @@ internal sealed class Mp4AlacTrack
         Presentation = presentation;
     }
 
+    /// <summary>A track of another container (CAF): one cookie, its packets, and what of them plays.</summary>
+    internal static Mp4AlacTrack Create(byte[] cookie, long[] offsets, int[] sizes, long[] startFrames, AlacSegment[]? presentation, AudioTags tags) =>
+        new([cookie], null, offsets, sizes, startFrames, presentation) { Tags = tags };
+
     /// <summary>The magic cookie of the first packet.</summary>
     public byte[] Cookie => Cookies[0];
 

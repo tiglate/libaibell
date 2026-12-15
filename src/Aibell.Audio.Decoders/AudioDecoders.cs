@@ -18,7 +18,8 @@ namespace Aibell.Audio;
 /// <summary>
 /// Opens any file the library decodes with the right decoder. <see cref="AudioSniffer.Detect"/> names the format from its signature (after any
 /// ID3v2 tag); an MP4 file is offered to the AAC, ALAC, Opus and GSM decoders in turn; a file without a signature is ADTS AAC when
-/// <see cref="AdtsAacDecoder.Sniff"/> recognises it, raw GSM when it starts with two GSM frames, and MP3 otherwise.
+/// <see cref="AdtsAacDecoder.Sniff"/> recognises it, LOAS/LATM AAC when <see cref="LoasAacDecoder.Sniff"/> does, raw GSM when it starts with two
+/// GSM frames, and MP3 otherwise.
 /// </summary>
 /// <remarks>
 /// The individual decoders stay the way to reach format-specific options: a TTA password, a MIDI sample rate or SoundFont, an SPC play length,
@@ -92,6 +93,7 @@ public static class AudioDecoders
                 AudioContainer.OggOther => throw new NotSupportedException("The Ogg stream holds a codec this library does not decode."),
                 AudioContainer.Mp4 => OpenMp4(stream, origin),
                 AudioContainer.Asf => WmaDecoder.Open(stream),
+                AudioContainer.Caf => AlacDecoder.Open(stream),
                 AudioContainer.Tta => TtaDecoder.Open(stream),
                 AudioContainer.Dsf => DsfDecoder.Open(stream),
                 AudioContainer.Dff => DffDecoder.Open(stream),
@@ -167,7 +169,7 @@ public static class AudioDecoders
         throw new NotSupportedException("The MP4 file has no audio track this library decodes.");
     }
 
-    // No signature: ADTS AAC, raw GSM or MP3 (each possibly after an ID3v2 tag, which the ADTS and MP3 decoders skip themselves).
+    // No signature: ADTS or LOAS AAC, raw GSM or MP3 (each possibly after an ID3v2 tag, which the AAC and MP3 decoders skip themselves).
     private static IAudioDecoder OpenUnsigned(Stream stream, long origin)
     {
         byte[] head = new byte[UnsignedHeadLength];
@@ -181,6 +183,7 @@ public static class AudioDecoders
         stream.Position = origin;
         ReadOnlySpan<byte> audio = head.AsSpan(0, read);
         if (AdtsAacDecoder.Sniff(audio)) return AdtsAacDecoder.Open(stream);
+        if (LoasAacDecoder.Sniff(audio)) return LoasAacDecoder.Open(stream);
         if (tag == 0 && GsmDecoders.StartsWithRawFrames(audio)) return GsmDecoders.OpenRaw(stream);
         return Mp3Decoder.Open(stream);
     }

@@ -83,6 +83,7 @@ public sealed class AacDecoder
     private const uint InitialNoiseSeed = 0x2545f491;
     private uint noiseSeed = InitialNoiseSeed;
     private uint blockNoiseSeed;
+    private long noiseBlock;
     private bool formatCommitted;
     private int samplingIndex = -1;
     private int channelConfiguration = -1;
@@ -319,11 +320,7 @@ public sealed class AacDecoder
         if (sfIndex != samplingIndex || channelConfig != channelConfiguration)
         {
             // P8: the SBR side of a reconfiguration is applied at the next committing block; the new epoch starts cold, like a fresh decoder.
-            if (samplingIndex >= 0)
-            {
-                reconfigurePending = true;
-                noiseSeed = InitialNoiseSeed;
-            }
+            if (samplingIndex >= 0) reconfigurePending = true;
             samplingIndex = sfIndex;
             channelConfiguration = channelConfig;
             foreach (Filterbank bank in filterbanks) bank.Reset();
@@ -351,6 +348,9 @@ public sealed class AacDecoder
         couplingCount = 0;
         Array.Fill(sceChannel, -1);
         Array.Fill(cpeChannel, -1);
+        // PNS: the random vectors (ISO/IEC 14496-3 subclause 4.6.13.3, gen_rand_vector, whose generator the standard leaves open) start from a
+        // seed that depends only on the block's place in the stream, so a seek reproduces the noise of a decode from the start.
+        noiseSeed = NoiseSeedFor(noiseBlock++);
         blockNoiseSeed = noiseSeed;
         try
         {
@@ -529,7 +529,6 @@ public sealed class AacDecoder
         // The slots now carry other channels: AAC Main predictors and the AAC LTP history start again too.
         ResetPredictors();
         ResetLongTermPrediction();
-        noiseSeed = InitialNoiseSeed;
         if (fixedFormat is null) reconfigurePending = true;
         else sbr?.ResetMemory();
     }
@@ -1552,6 +1551,25 @@ public sealed class AacDecoder
             }
             windowStart += info.GroupLength[g];
         }
+    }
+
+    /// <summary>
+    /// The place in its stream of the next raw data block, counted from 0, which seeds its noise substitution. It counts up by itself; the file
+    /// decoders set it to the packet index before each packet, so that the noise after a seek is the noise of a decode from the start.
+    /// </summary>
+    internal long NoiseBlock
+    {
+        get => noiseBlock;
+        set => noiseBlock = value;
+    }
+
+    // A seed per block: the SplitMix64 finalizer of the block index (any well-mixed function serves; neighbouring blocks must not repeat noise).
+    internal static uint NoiseSeedFor(long block)
+    {
+        ulong z = (ulong)block + InitialNoiseSeed + 0x9E3779B97F4A7C15UL;
+        z = (z ^ z >> 30) * 0xBF58476D1CE4E5B9UL;
+        z = (z ^ z >> 27) * 0x94D049BB133111EBUL;
+        return (uint)(z ^ z >> 31);
     }
 
     private void GenerateNoise(ChannelStream stream, ChannelStream? first, PairContext context)

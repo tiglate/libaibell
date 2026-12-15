@@ -5,7 +5,8 @@
 namespace Aibell.Audio.Alac;
 
 /// <summary>
-/// Decodes Apple Lossless audio in MP4 / M4A files (the first ALAC track): 16, 20, 24 and 32 bit, one to eight channels, any sample rate.
+/// Decodes Apple Lossless audio in MP4 / M4A files (the first ALAC track) and in Core Audio Format files (.caf, whose priming and remainder frames
+/// are trimmed): 16, 20, 24 and 32 bit, one to eight channels, any sample rate.
 /// Output is interleaved float in the WAVE channel order; integers up to 24 bits convert exactly. A track that switches sample entries decodes
 /// each packet with its own magic cookie (all at one rate and channel count). Every packet stands alone, so seeking is
 /// exact and needs no pre-roll. An edit list is honoured: its media edits choose what plays (a trimmed start or end, several pieces in
@@ -64,17 +65,23 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>Bits per sample of the encoded audio (16, 20, 24 or 32).</summary>
     public int BitDepth => decoder.Config.BitDepth;
 
-    /// <summary>True when the first bytes look like an MP4 file (an 'ftyp' box); whether it holds ALAC is only known after <see cref="Open"/>.</summary>
+    /// <summary>
+    /// True when the first bytes look like an MP4 file (an 'ftyp' box) or a CAF file ('caff'); whether it holds ALAC is only known after
+    /// <see cref="Open"/>.
+    /// </summary>
     /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
     /// <returns>True when the bytes match; false says nothing about other formats.</returns>
-    public static bool Sniff(ReadOnlySpan<byte> head) => head.Length >= 12 && head.Slice(4, 4).SequenceEqual("ftyp"u8);
+    public static bool Sniff(ReadOnlySpan<byte> head) => head.Length >= 12 && head.Slice(4, 4).SequenceEqual("ftyp"u8) || CafAlacTrack.Sniff(head);
 
-    /// <summary>Reads the movie box of the file from <paramref name="stream"/> (seekable, positioned at its start). Throws <see cref="InvalidDataException"/> or <see cref="NotSupportedException"/> (also for MP4 files without ALAC).</summary>
+    /// <summary>
+    /// Reads the movie box of an MP4 file, or the chunks of a CAF file, from <paramref name="stream"/> (seekable, positioned at its start). Throws
+    /// <see cref="InvalidDataException"/> or <see cref="NotSupportedException"/> (also for MP4 and CAF files without ALAC).
+    /// </summary>
     /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
     /// <returns>A decoder positioned at the first frame.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
-    /// <exception cref="InvalidDataException">The stream is not an MP4 file or its headers are damaged.</exception>
-    /// <exception cref="NotSupportedException">The stream cannot seek, or the file uses a feature the decoder does not implement (including an MP4 file without an ALAC track).</exception>
+    /// <exception cref="InvalidDataException">The stream is not an MP4 or CAF file, or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file uses a feature the decoder does not implement (including an MP4 or CAF file without ALAC).</exception>
     /// <example>
     /// <code language="csharp">
     /// using AlacDecoder decoder = AlacDecoder.Open(File.OpenRead(path));
@@ -88,7 +95,11 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
     public static AlacDecoder Open(Stream stream)
     {
         if (!stream.CanSeek) throw new NotSupportedException("ALAC decoding needs a seekable stream.");
-        Mp4AlacTrack track = Mp4AlacTrack.Read(stream);
+        long origin = stream.Position;
+        Span<byte> head = stackalloc byte[8];
+        bool caf = stream.Length - origin >= 8 && stream.ReadAtLeast(head, 8, throwOnEndOfStream: false) == 8 && CafAlacTrack.Sniff(head);
+        stream.Position = origin;
+        Mp4AlacTrack track = caf ? CafAlacTrack.Read(stream) : Mp4AlacTrack.Read(stream);
         return new AlacDecoder(stream, track);
     }
 

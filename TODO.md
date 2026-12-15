@@ -40,7 +40,8 @@ here. Items are grouped by library and tagged by kind:
 
 ## ALAC — `Aibell.Audio.Alac`
 
-- [ ] 🎵 Core Audio Format (`.caf`) files, Apple's other ALAC container, are not read.
+- [ ] 🎵 Core Audio Format (`.caf`) files are read for ALAC only; CAF files holding other codecs (PCM, AAC, IMA ADPCM…) are refused, and
+      their edit list (`data` chunk edit count) and channel layout (`chan`) are not used.
 
 ## DSD — `Aibell.Audio.Dsd`
 
@@ -54,7 +55,9 @@ here. Items are grouped by library and tagged by kind:
       against a real drive yet: only their parsing, struct layouts and constants are tested.
 - [ ] 🏷️ Raw sub-channel data (the P–W channels, such as CD+G graphics) is not read. CD-Text blocks in MS-JIS (double-byte) are skipped,
       and the CD-Text CRC is not checked: no source this library is written from gives its algorithm.
-- [ ] 🧰 No secure-rip features (re-reads, offset correction, AccurateRip / CRC checks).
+- [ ] 🧰 Secure rip (`CdSecureRip`) has no AccurateRip check: no published specification of its checksums or database was found (its
+      site publishes none, and its terms restrict commercial use). C2 error pointers are not used, and the cache-defeat reads have not run
+      against a real drive.
 
 ## MP3 — `Aibell.Audio.Mp3`
 
@@ -66,7 +69,9 @@ here. Items are grouped by library and tagged by kind:
 ## AAC — `Aibell.Audio.Aac`
 
 - [ ] 🎵 `AdtsAacDecoder` refuses ADTS frames holding several raw data blocks (the frame-by-frame `AacDecoder.DecodeBlock` route plays them).
-- [ ] 🎵 LATM/LOAS (used in DVB and some MPEG-TS streams) is not supported.
+- [ ] 🎵 LOAS/LATM is read from seekable files only (`LoasAacDecoder`), for one program of one layer with in-band configuration: no frame
+      reader for live LOAS streams, `AacStreamInspector` does not look inside LATM streams of MPEG-TS, and EPAudioSyncStream,
+      AudioPointerStream, CELP/HVXC payloads and configurations that change part-way are refused. The StreamMuxConfig CRC is not checked.
 - [ ] 🎵 AAC SSR, scalable and error-resilient (ER) object types, and the 960-sample frame length, are refused.
 - [ ] 🎵 Encrypted MP4 tracks (`enca`, common encryption) are refused.
 
@@ -117,7 +122,8 @@ here. Items are grouped by library and tagged by kind:
       by design.
 - [ ] 🏷️ `MatroskaTags` (its track-level tags, `SampleRate` and `Duration`) describes the first supported audio track, even when another
       track is played with `MatroskaDecoder.Open(stream, trackNumber)`.
-- [ ] 🏷️ Live files (unknown-size Segment or elements) or files with data after the Segment cannot be tagged.
+- [ ] 🏷️ Live files whose top-level elements other than Clusters have an unknown size cannot be tagged, and data after the Segment is moved
+      (to make room for appended tags) only up to 64 MiB.
 - [ ] 🏷️ WebM pictures cannot be written (WebM has no attachments).
 - [ ] 🧰 Ordered editions (chapters played as a timeline of their own) are listed by `MatroskaChapters.Read` but not played in that order.
 
@@ -173,15 +179,15 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 29 | ✅ ~~Sostenuto, portamento and tuning RPNs~~ (soft pedal and NRPN still open) | MIDI | M | ★★ | No available source gives the soft pedal's effect or the GS/XG NRPN tables |
 | 30 | ✅ ~~Chained streams that change sample rate or channel count~~ | Vorbis | M | ★★ | Converted to the first link's format |
 | 31 | ✅ ~~DoP and native 1-bit output~~ | DSD | M | ★★ | `DopDecoder`, `DsdDecoder.ReadDsd` |
-| 32 | CAF container | ALAC | M | ★★ | |
+| 32 | ✅ ~~CAF container~~ (ALAC only) | ALAC | M | ★★ | |
 | 33 | ✅ ~~CD-Text, ISRC and the media catalog number~~ (raw P–W sub-channel still open) | CDDA | M | ★★ | Uses the same OS plumbing as #23 |
 | 34 | DST at 48 kHz-family rates | DSD | S–M | ★ | Blocked: the DST standard's Frame_Length table covers the 44.1 kHz family only |
-| 35 | LATM/LOAS | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
+| 35 | ✅ ~~LATM/LOAS~~ (`LoasAacDecoder`; live streams and MPEG-TS inspection still open) | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
 | 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
-| 37 | Tagging live files and files with data after the Segment | Matroska | M | ★ | |
+| 37 | ✅ ~~Tagging live files and files with data after the Segment~~ | Matroska | M | ★ | |
 | 38 | Streaming extraction and higher size limits | RAR | M–L | ★ | `.rsn` sets are tiny, so the current limits rarely matter |
 | 39 | macOS support | CDDA | L | ★★ | IOKit from C# is a lot of OS plumbing |
-| 40 | Secure rip (re-reads, offset correction, AccurateRip) | CDDA | L | ★★ | Needs #23 first |
+| 40 | ✅ ~~Secure rip: re-reads and offset correction~~ (`CdSecureRip`; AccurateRip still open) | CDDA | L | ★★ | AccurateRip is blocked: no published specification |
 | 41 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Needs new synthesized instrument data |
 | 42 | SoundFont ROM samples, SF3 samples beyond mono Vorbis, DLS banks | MIDI | L | ★ | DLS is most of the work |
 | 43 | RAR 1.x/2.x compression | RAR | L | ★ | |

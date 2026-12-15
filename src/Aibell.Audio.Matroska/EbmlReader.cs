@@ -113,6 +113,35 @@ internal sealed class EbmlReader
         return body;
     }
 
+    /// <summary>
+    /// Where an element of unknown size whose body starts at <paramref name="bodyStart"/> ends (RFC 8794 section 6.2): its children are
+    /// walked by their sizes up to the first element that cannot be one of them, here a top-level element of the Segment (RFC 9559 section 5.1)
+    /// or an EBML header, or up to <paramref name="limit"/>. The reader is left there. −1 when a child has an unknown size too, or runs past the
+    /// limit.
+    /// </summary>
+    public long UnknownSizeEnd(long bodyStart, long limit)
+    {
+        Seek(bodyStart);
+        while (Position < limit)
+        {
+            long at = Position;
+            long id = ReadId();
+            if (id < 0 || EndsUnknownSize(id))
+            {
+                Seek(at);
+                return at;
+            }
+            long size = ReadSize();
+            if (size < 0 || Position + size > limit) return -1;
+            Skip(size);
+        }
+        return Math.Min(Position, limit);
+    }
+
+    // The elements that end a Cluster of unknown size: the Segment's own children and the EBML header of a following stream.
+    private static bool EndsUnknownSize(long id) =>
+        id is 0x114D9B74 or 0x1549A966 or 0x1654AE6B or 0x1043A770 or 0x1F43B675 or 0x1C53BB6B or 0x1941A469 or 0x1254C367 or 0x1A45DFA3;
+
     // The length of a variable-size integer: one more than the leading zero bits of its first byte (9 when the byte is zero).
     public static int LeadingLength(int first) => first == 0 ? 9 : System.Numerics.BitOperations.LeadingZeroCount((uint)first) - 23;
 

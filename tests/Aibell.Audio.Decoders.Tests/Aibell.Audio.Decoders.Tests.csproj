@@ -17,7 +17,8 @@
     <None Include="../fixtures/wma/tags.wma" Link="fixtures/wma/tags.wma" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/flac/s16_mono_8k.oga" Link="fixtures/flac/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/aac/ms_22k_stereo.aac" Link="fixtures/aac/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../fixtures/alac/s16_stereo_44k.m4a" Link="fixtures/alac/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/latm/ms_22k_stereo.latm" Link="fixtures/latm/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/alac/s16_stereo_44k.m4a;../fixtures/alac/s16_mono_8k.caf" Link="fixtures/alac/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/gsm/sine_8k.gsm;../fixtures/gsm/tone_8k.aifc;../fixtures/gsm/tone_8k.mov" Link="fixtures/gsm/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/tta/id3v2-mono16-impulse.tta;../fixtures/tta/encrypted-stereo16.tta" Link="fixtures/tta/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/wma/v2_stereo_44k_128.wma" Link="fixtures/wma/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

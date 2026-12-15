@@ -14,12 +14,12 @@ works and what is not supported yet.
 | 🟢 | [WAV / RF64](WAV.md) | `.wav` `.rf64` `.bwf` | `Aibell.Audio.Wav` | exact |
 | 🟢 | [AIFF / AIFF-C](AIFF.md) | `.aif` `.aiff` `.aifc` | `Aibell.Audio.Aiff` | exact |
 | 🟢 | [FLAC](FLAC.md) | `.flac` `.oga` | `Aibell.Audio.Flac` | exact |
-| 🟢 | [ALAC](ALAC.md) | `.m4a` `.mp4` | `Aibell.Audio.Alac` | exact |
+| 🟢 | [ALAC](ALAC.md) | `.m4a` `.mp4` `.caf` | `Aibell.Audio.Alac` | exact |
 | 🟢 | [TTA](TTA.md) | `.tta` | `Aibell.Audio.Tta` | exact |
 | 🟢 | [DSD](DSD.md) | `.dsf` `.dff` | `Aibell.Audio.Dsd` | exact |
 | 🟢 | [Audio CD](CDDA.md) | drive | `Aibell.Audio.Cdda` | exact |
 | 🔵 | [MP3](MP3.md) | `.mp3` `.mp2` `.mp1` | `Aibell.Audio.Mp3` | exact |
-| 🔵 | [AAC](AAC.md) | `.m4a` `.mp4` `.aac` `.ts` | `Aibell.Audio.Aac` | exact (MP4, ADTS files) |
+| 🔵 | [AAC](AAC.md) | `.m4a` `.mp4` `.aac` `.latm` `.ts` | `Aibell.Audio.Aac` | exact (MP4, ADTS, LOAS files) |
 | 🔵 | [Opus](Opus.md) | `.opus` `.ogg` `.mp4` | `Aibell.Audio.Opus` | exact |
 | 🔵 | [Vorbis](Vorbis.md) | `.ogg` `.oga` | `Aibell.Audio.Vorbis` | exact |
 | 🔵 | [WMA](WMA.md) | `.wma` `.asf` | `Aibell.Audio.Wma` | exact |
@@ -54,6 +54,7 @@ flowchart TD
     MP4 -->|alac| ALAC[AlacDecoder.Open]
     MP4 -->|Opus| MO[Mp4OpusDecoder.Open]
     MP4 -->|agsm| G[GsmDecoders.OpenMp4]
+    B -->|Caf| CAF[AlacDecoder.Open]
     B -->|Asf| WMA[WmaDecoder.Open]
     B -->|Tta| TTA[TtaDecoder.Open]
     B -->|Dsf / Dff| DSD[DsfDecoder / DffDecoder.Open]
@@ -62,7 +63,9 @@ flowchart TD
     B -->|Spc| SPC[SpcDecoder.Open]
     B -->|Unknown| A2{AdtsAacDecoder.Sniff?}
     A2 -->|yes| ADTS[AdtsAacDecoder.Open]
-    A2 -->|no| U{Raw GSM frames?}
+    A2 -->|no| L{LoasAacDecoder.Sniff?}
+    L -->|yes| LOAS[LoasAacDecoder.Open]
+    L -->|no| U{Raw GSM frames?}
     U -->|yes| GR[GsmDecoders.OpenRaw]
     U -->|no| MP3[Mp3Decoder.Open]
 ```
