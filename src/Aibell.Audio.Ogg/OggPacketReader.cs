@@ -92,7 +92,16 @@ public sealed class OggPacketReader
     public uint SerialNumber => serial;
 
     /// <summary>Forgets the packet in progress and continues at the first intact page at or after <paramref name="offset"/> that belongs to the followed stream.</summary>
-    public bool SeekToPage(long offset)
+    public bool SeekToPage(long offset) => SeekToPage(offset, hasSerial ? serial : null);
+
+    /// <summary>
+    /// Moves to the page at <paramref name="offset"/> and follows logical stream <paramref name="streamSerial"/> from there: a chained stream
+    /// that has played into a later link goes back to an earlier one.
+    /// </summary>
+    /// <param name="offset">The byte offset of a page.</param>
+    /// <param name="streamSerial">The serial number of the stream to follow, or null to look for the next one the reader accepts.</param>
+    /// <returns>False when the stream cannot seek there.</returns>
+    public bool SeekToPage(long offset, uint? streamSerial)
     {
         if (!pages.Seek(offset)) return false;
         assembling = false;
@@ -101,6 +110,8 @@ public sealed class OggPacketReader
         haveSequence = false;
         lost = true;
         // The stream is still the one followed, even if its last packet was already returned.
+        hasSerial = streamSerial is not null;
+        serial = streamSerial ?? 0;
         following = hasSerial;
         return true;
     }

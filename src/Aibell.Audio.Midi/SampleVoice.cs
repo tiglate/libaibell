@@ -108,7 +108,7 @@ internal sealed class SampleVoice : Voice
 
         // Pitch in cents (9.1.1): key against root key with scale tuning, tunings, correction, modulators, LFOs and envelope.
         double cents = (key - rootKey) * G(Gen.ScaleTuning) + G(Gen.CoarseTune) * 100.0 + G(Gen.FineTune) + zone.Sample.PitchCorrection
-            + sum[Gen.InitialPitch] + 100 * synth.MasterPitch(channel) + G(Gen.VibLfoToPitch) * vibrato + G(Gen.ModLfoToPitch) * modulation + G(Gen.ModEnvToPitch) * modEnvelope;
+            + sum[Gen.InitialPitch] + 100 * (synth.PitchOffset(channel) + Glide(seconds)) + G(Gen.VibLfoToPitch) * vibrato + G(Gen.ModLfoToPitch) * modulation + G(Gen.ModEnvToPitch) * modEnvelope;
         step = baseStep * Math.Pow(2, cents / 1200);
 
         // Filter (9.1.3): cutoff in absolute cents, resonance in centibels above the DC gain, DC gain lowered by half of it.

@@ -63,7 +63,6 @@ flowchart LR
 ## Limitations
 
 - WMA Professional, Lossless and Voice, and DRM-protected files throw `NotSupportedException`.
-- ASF files with variable-size data packets are refused.
 - The per-stream attributes of the Metadata Object and the Marker Object are not read.
 
 ## See also

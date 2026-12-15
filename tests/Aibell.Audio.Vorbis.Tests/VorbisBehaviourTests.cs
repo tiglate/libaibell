@@ -60,13 +60,107 @@ public class VorbisBehaviourTests
         Assert.That(decoded[first.Length..], Is.EqualTo(second));
     }
 
+    // Mono samples as a decoder.
+    private sealed class PcmSource(float[] samples, int rate) : IAudioDecoder
+    {
+        private int position;
+
+        public int SampleRate => rate;
+
+        public int Channels => 1;
+
+        public long TotalFrames => samples.Length;
+
+        public int Read(Span<float> destination, int frames)
+        {
+            int count = Math.Min(frames, samples.Length - position);
+            samples.AsSpan(position, count).CopyTo(destination);
+            position += count;
+            return count;
+        }
+
+        public bool Seek(long frame)
+        {
+            position = (int)frame;
+            return true;
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    // A fixture played at another rate, with the decoder's own resampler.
+    private static float[] Resampled(string name, int rate) => VorbisFixtureTests.DecodeAll(new AudioResampler(OpenFixture(name), rate));
+
+    private static float[] ToStereo(float[] pcm, int channels)
+    {
+        float[] stereo = new float[pcm.Length / channels * 2];
+        new ChannelMixer(channels).ToStereo(pcm, stereo, pcm.Length / channels);
+        return stereo;
+    }
+
     [Test]
-    public void ChainedStreams_OfAnotherFormat_EndPlayback()
+    public void ChainedStreams_OfAnotherFormat_AreConvertedToTheFirstLinksFormat()
     {
         float[] first = VorbisFixtureTests.DecodeAll(OpenFixture("stereo_44k_q3.ogg"));
-        byte[] chained = [.. Bytes("stereo_44k_q3.ogg"), .. Bytes("mono_22k_q4.ogg")];
+        float[] third = VorbisFixtureTests.DecodeAll(OpenFixture("stereo_44k_clicks_q5.ogg"));
+        // The mono 22,050 Hz link: doubled to stereo, then resampled to 44,100 Hz.
+        float[] second = ToStereo(Resampled("mono_22k_q4.ogg", 44100), 1);
+        byte[] chained = [.. Bytes("stereo_44k_q3.ogg"), .. Bytes("mono_22k_q4.ogg"), .. Bytes("stereo_44k_clicks_q5.ogg")];
         using VorbisDecoder decoder = VorbisDecoder.Open(new MemoryStream(chained));
-        Assert.That(VorbisFixtureTests.DecodeAll(decoder), Has.Length.EqualTo(first.Length));
+        Assert.That((decoder.SampleRate, decoder.Channels), Is.EqualTo((44100, 2)));
+        float[] decoded = VorbisFixtureTests.DecodeAll(decoder);
+        Assert.That(decoded, Has.Length.EqualTo(first.Length + second.Length + third.Length));
+        Assert.That(decoded[..first.Length], Is.EqualTo(first));
+        Assert.That(decoded[first.Length..^third.Length], Is.EqualTo(second).Within(1e-6f));
+        Assert.That(decoded[^third.Length..], Is.EqualTo(third), "the link after a converted one plays directly");
+
+        // Seeking back to the start, and into the converted link, gives the same samples again.
+        Assert.That(decoder.Seek(0), Is.True);
+        Assert.That(VorbisFixtureTests.DecodeAll(decoder), Is.EqualTo(decoded));
+        long target = first.Length / 2 + 1234;
+        Assert.That(decoder.Seek(target), Is.True);
+        float[] block = new float[2 * 3000];
+        Assert.That(decoder.Read(block, 3000), Is.EqualTo(3000));
+        Assert.That(block, Is.EqualTo(decoded.AsSpan((int)target * 2, 6000).ToArray()));
+        // And into the link after the converted one, which plays directly again.
+        target = (first.Length + second.Length) / 2 + 777;
+        Assert.That(decoder.Seek(target), Is.True);
+        Assert.That(decoder.Read(block, 3000), Is.EqualTo(3000));
+        Assert.That(block, Is.EqualTo(decoded.AsSpan((int)target * 2, 6000).ToArray()));
+    }
+
+    [Test]
+    public void ChainedStreams_FoldSurroundLinks_AndAverageThemForAMonoFirstLink()
+    {
+        // 5.1 at 48 kHz after mono at 22,050 Hz: folded to stereo, averaged to mono, then resampled.
+        float[] first = VorbisFixtureTests.DecodeAll(OpenFixture("mono_22k_q4.ogg"));
+        float[] stereo = ToStereo(VorbisFixtureTests.DecodeAll(OpenFixture("surround_48k_q4.ogg")), 6);
+        float[] mono = new float[stereo.Length / 2];
+        for (int i = 0; i < mono.Length; i++) mono[i] = 0.5f * (stereo[2 * i] + stereo[2 * i + 1]);
+        float[] second = VorbisFixtureTests.DecodeAll(new AudioResampler(new PcmSource(mono, 48000), 22050));
+        byte[] chained = [.. Bytes("mono_22k_q4.ogg"), .. Bytes("surround_48k_q4.ogg")];
+        using VorbisDecoder decoder = VorbisDecoder.Open(new MemoryStream(chained));
+        float[] decoded = VorbisFixtureTests.DecodeAll(decoder);
+        Assert.That(decoded[..first.Length], Is.EqualTo(first));
+        Assert.That(decoded[first.Length..], Is.EqualTo(second).Within(1e-6f));
+    }
+
+    [Test]
+    public void ChainedStreams_PutAStereoLinkInTheFrontOfASurroundFirstLink()
+    {
+        float[] first = VorbisFixtureTests.DecodeAll(OpenFixture("surround_48k_q4.ogg"));
+        float[] stereo = Resampled("stereo_8k_q2.ogg", 48000);
+        byte[] chained = [.. Bytes("surround_48k_q4.ogg"), .. Bytes("stereo_8k_q2.ogg")];
+        using VorbisDecoder decoder = VorbisDecoder.Open(new MemoryStream(chained));
+        float[] decoded = VorbisFixtureTests.DecodeAll(decoder);
+        Assert.That(decoded, Has.Length.EqualTo(first.Length + stereo.Length * 3));
+        float[] tail = decoded[first.Length..];
+        for (int i = 0; i < stereo.Length / 2; i++)
+        {
+            Assert.That(tail.AsSpan(i * 6, 6).ToArray(), Is.EqualTo(new[] { stereo[2 * i], stereo[2 * i + 1], 0f, 0f, 0f, 0f }), $"frame {i}");
+        }
     }
 
     [Test]

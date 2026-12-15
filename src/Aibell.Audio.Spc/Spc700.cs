@@ -84,6 +84,55 @@ internal sealed class Spc700
         stopped = false;
     }
 
+    /// <summary>The size of the state <see cref="Save"/> writes.</summary>
+    public static readonly int StateBytes = MeasureState();
+
+    private static int MeasureState()
+    {
+        var writer = new SpcStateWriter(new byte[0x20000]);
+        new Spc700().Save(ref writer);
+        return writer.Length;
+    }
+
+    /// <summary>Writes the whole state of the CPU, its memory, timers and ports, and the DSP: restoring it carries on exactly from here.</summary>
+    public void Save(ref SpcStateWriter state)
+    {
+        state.Bytes(ram);
+        state.Bytes(extraRam);
+        state.Bytes(portIn);
+        state.Bytes(portOut);
+        state.Bools(timerEnabled);
+        state.Ints(timerClock);
+        state.Ints(timerStage);
+        state.Ints(timerOutput);
+        Span<int> registers = [a, x, y, sp, pc, n, v, h, z, c, psw, dspAddress, frameCycles];
+        state.Ints(registers);
+        state.Bool(romEnabled);
+        state.Bool(stopped);
+        Dsp.Save(ref state);
+    }
+
+    /// <summary>Restores what <see cref="Save"/> wrote.</summary>
+    public void Restore(ref SpcStateReader state)
+    {
+        state.Bytes(ram);
+        state.Bytes(extraRam);
+        state.Bytes(portIn);
+        state.Bytes(portOut);
+        state.Bools(timerEnabled);
+        state.Ints(timerClock);
+        state.Ints(timerStage);
+        state.Ints(timerOutput);
+        Span<int> registers = stackalloc int[13];
+        state.Ints(registers);
+        (a, x, y, sp, pc, n, v, h, z, c, psw, dspAddress, frameCycles) =
+            (registers[0], registers[1], registers[2], registers[3], registers[4], registers[5], registers[6], registers[7], registers[8], registers[9],
+            registers[10], registers[11], registers[12]);
+        romEnabled = state.Bool();
+        stopped = state.Bool();
+        Dsp.Restore(ref state);
+    }
+
     /// <summary>The value the CPU last wrote to output port 0-3 (what the main CPU would read).</summary>
     public byte ReadOutputPort(int port) => portOut[port & 3];
 

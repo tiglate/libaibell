@@ -110,6 +110,39 @@ public class SpcDecoderTests
         Assert.That(again, Is.EqualTo(first.AsSpan(2000, 2000).ToArray()));
     }
 
+    // A song whose program keeps changing voice 0's pitch on timer 0 (125 Hz): the CPU, its timers, RAM and the DSP all move on as it plays.
+    // MOV $F2,#$4C / MOV $F3,#$01 (KON) / MOV $FA,#$40 / MOV $F1,#$01 (timer 0 on) / loop: MOV A,$FD / BEQ loop / INC $20 / MOV A,$20 /
+    // MOV $F2,#$03 / MOV $F3,A (pitch high) / BRA loop.
+    private static SpcFile Sweep()
+    {
+        SpcBuilder builder = SpcBuilder.SquareVoice();
+        builder.Program(0x8F, 0x4C, 0xF2, 0x8F, 0x01, 0xF3, 0x8F, 0x40, 0xFA, 0x8F, 0x01, 0xF1, 0xE4, 0xFD, 0xF0, 0xFC, 0xAB, 0x20, 0xE4, 0x20,
+            0x8F, 0x03, 0xF2, 0xC4, 0xF3, 0x2F, 0xF1);
+        builder.Dsp(0x6C, 0x00).Dsp(0x0D, 0x40).Dsp(0x7D, 0x02).Dsp(0x6D, 0x80).Dsp(0x2C, 0x40).Dsp(0x3C, 0x40).Dsp(0x4D, 0x01);
+        return SpcFile.Open(new MemoryStream(builder.Build()));
+    }
+
+    [Test]
+    public void Seek_Backward_RestoresASnapshot_AndMatchesPlayingThrough()
+    {
+        SpcFile file = Sweep();
+        using SpcDecoder playing = SpcDecoder.Open(file, TimeSpan.FromSeconds(2), 8000);
+        float[] through = Read(playing, 64000);
+        Assert.That(through.Max(Math.Abs), Is.GreaterThan(0.05f));
+
+        using SpcDecoder seeking = SpcDecoder.Open(file, TimeSpan.FromSeconds(2), 8000);
+        Read(seeking, 50000);
+        Assert.That(seeking.SnapshotsTaken, Is.EqualTo(6));
+        foreach (int target in new[] { 41234, 8000, 16001, 7999, 0, 55555 })
+        {
+            Assert.That(seeking.Seek(target), Is.True);
+            Assert.That(Read(seeking, 3000), Is.EqualTo(through.AsSpan(target * 2, 6000).ToArray()), $"from frame {target}");
+        }
+        // Seeking forward past the last snapshot takes more on the way.
+        Assert.That(seeking.Seek(60000), Is.True);
+        Assert.That(seeking.SnapshotsTaken, Is.EqualTo(7));
+    }
+
     [Test]
     public void Seek_ForwardMatchesPlayingThrough()
     {

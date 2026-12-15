@@ -15,7 +15,7 @@ Plays Super Nintendo music by running the console's sound unit — the SPC700 CP
 | **Detection** | `AudioContainer.Spc` |
 | **Output** | 32 kHz stereo — the S-DSP's native rate |
 | **Length** | from the ID666 / xid6 tag (play + fade), else 3 min + 10 s fade |
-| **Seeking** | forward runs the emulator on; backward restarts from the saved state |
+| **Seeking** | exact; forward runs the emulator on, backward restores the nearest earlier snapshot |
 | **Muted voices** | the xid6 field is applied; `SpcDecoder.MutedVoices` changes it at any time |
 
 ## Quick start
@@ -86,7 +86,8 @@ flowchart LR
   `new AudioResampler(SpcDecoder.Open(stream), 48000)` keeps the tags and seeks exactly.
 - The xid6 timing fields (intro, loop, loop count, end, fade) set the length and the muted-voice field is applied. The mixing-level field
   is not: the format description gives it no range or meaning.
-- Seeking backwards replays from the start, so it takes time proportional to the target.
+- Backward seeks run on from the nearest snapshot of the emulator. Snapshots are taken while playing at most 24 times a song, at least 10
+  seconds apart (about 66 KB each, made with the decoder); a backward seek runs at most one gap of emulation.
 
 ## See also
 

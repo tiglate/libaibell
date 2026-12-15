@@ -113,6 +113,13 @@ public class OggOpusBehaviourTests
         Assert.That(decoded[..first.Length], Is.EqualTo(first));
         // The second link starts from a fresh decoder, exactly as when it is played alone.
         Assert.That(decoded[first.Length..], Is.EqualTo(second));
+        // Seeking after playing into the second link goes back to the first link's stream and decoder.
+        Assert.That(decoder.Seek(0), Is.True);
+        Assert.That(OpusFixtureTests.DecodeAll(decoder), Is.EqualTo(decoded));
+        Assert.That(decoder.Seek(1000), Is.True);
+        float[] block = new float[2 * 500];
+        Assert.That(decoder.Read(block, 500), Is.EqualTo(500));
+        Assert.That(block, Is.EqualTo(decoded.AsSpan(2000, 1000).ToArray()));
     }
 
     [Test]

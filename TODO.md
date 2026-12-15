@@ -21,8 +21,10 @@ here. Items are grouped by library and tagged by kind:
 
 ## WAV / RF64 — `Aibell.Audio.Wav`
 
-- [ ] 🎵 GSM 6.10 is played only as mono with 65-byte (two-frame) blocks; stereo or other block sizes are refused.
-- [ ] 🎵 Other compressed format tags (for example G.721/G.723 ADPCM, Yamaha ADPCM, TrueSpeech) are refused.
+- [ ] 🎵 GSM 6.10 is played only as mono with 65-byte (two-frame) blocks; stereo or other block sizes are refused (no available source
+      defines them).
+- [ ] 🎵 Other compressed format tags (for example G.721/G.723 ADPCM, Yamaha ADPCM, TrueSpeech) are refused: no available source gives
+      their WAVE packing or, for Yamaha, the algorithm.
 - [ ] 🏷️ `LIST/adtl` `note` and `ltxt` entries, the `inst` chunk and the `smpl` sampler-specific data are not exposed.
 
 ## AIFF / AIFF-C — `Aibell.Audio.Aiff`
@@ -43,7 +45,6 @@ here. Items are grouped by library and tagged by kind:
 ## DSD — `Aibell.Audio.Dsd`
 
 - [ ] 🎵 DSF files carry raw DSD only (by specification); DST in DSDIFF is decoded only at DSD64, DSD128 and DSD256 (44.1 kHz family).
-- [ ] 🧰 Output is always PCM; there is no DoP (DSD over PCM) or native 1-bit output for DACs that accept it.
 - [ ] 🏷️ The DSDIFF `DIIN` markers (`MARK`) and edited master ID (`EMID`) are not exposed.
 
 ## Audio CD — `Aibell.Audio.Cdda`
@@ -79,13 +80,15 @@ here. Items are grouped by library and tagged by kind:
 
 ## Vorbis — `Aibell.Audio.Vorbis`
 
-- [ ] 🎵 Chained streams must keep the same sample rate and channel count; a link that changes them is not played.
+- [ ] 🧰 A chained link with another sample rate or channel count is converted to the first link's format (resampled, and folded through
+      stereo when the channel count differs); it cannot be played in its own format through `IAudioDecoder`.
+- [ ] 🧰 Seeking past the first link of a chained stream decodes forward from the end of the first link: only its pages are searched
+      (Opus and Ogg FLAC do the same).
 
 ## WMA — `Aibell.Audio.Wma`
 
 - [ ] 🎵 WMA Pro, WMA Lossless and WMA Voice are refused.
 - [ ] 🎵 DRM-protected files are refused (by design: no key handling).
-- [ ] 🎵 ASF files with variable-size data packets are refused.
 - [ ] 🏷️ The Metadata Object's per-stream attributes and the ASF Marker Object are not read.
 
 ## GSM 06.10 — `Aibell.Audio.Core`
@@ -98,14 +101,15 @@ here. Items are grouped by library and tagged by kind:
       GS and XG parameters other than the resets, the drum part assignment and the XG master volume, transpose and tune.
 - [ ] 🎵 The built-in synthesizer stores bank select but has one bank; drum kits and variation tones other than the GM set are not
       available without a SoundFont.
-- [ ] 🎵 Sostenuto (CC 66), soft pedal (CC 67), portamento (CC 5/65) and NRPN / fine and coarse tuning RPNs are ignored.
+- [ ] 🎵 The soft pedal (CC 67) and NRPNs are ignored: no available source gives the soft pedal's effect or the GS/XG NRPN tables.
+- [ ] 🎵 Portamento glides in a straight line over times read from measurements of GS and XG modules (quoted in a FluidSynth comment),
+      not over a curve from a Roland or Yamaha document.
 - [ ] 🎵 SoundFont ROM samples, and SoundFont 3 samples that are not mono Ogg Vorbis, are skipped; SoundFont versions other than 2.x and 3
       are refused; DLS banks are not read.
 
 ## SPC — `Aibell.Audio.Spc`
 
 - [ ] 🧰 The xid6 mixing-level field is not applied: the format description gives it no range or meaning (the muted-voice field is).
-- [ ] 🧰 Seeking backwards replays from the start (the emulator has no snapshots).
 
 ## Matroska / WebM — `Aibell.Audio.Matroska`
 
@@ -152,12 +156,12 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 12 | ✅ ~~ASF content description and extended description tags~~ | WMA | S | ★★★ | Includes the Metadata Library Object, where large pictures go |
 | 13 | ✅ ~~GS and XG SysEx~~ (GS master volume, key shift, pan and tune still open: no published table) | MIDI | S | ★★ | Reset messages plus the common parameters |
 | 14 | VBRI encoder delay (the seek table is not needed: the frame index seeks exactly) | MP3 | S | ★★ | Blocked: no source says what the delay counts; FFmpeg, mpg123, Rockbox and MediaInfo skip it |
-| 15 | Variable-size ASF data packets | WMA | S | ★★ | |
+| 15 | ✅ ~~Variable-size ASF data packets~~ | WMA | S | ★★ | |
 | 16 | ✅ ~~Chapters~~ (`MatroskaChapters`) | Matroska | S | ★★ | |
 | 17 | ✅ ~~`LIST/INFO`, `bext`, `cue ` and `smpl` chunks~~ | WAV | S | ★★ | `id3 ` chunk ☞ #22 |
 | 18 | ✅ ~~`NAME`/`AUTH`/`ANNO`/`MARK`/`INST` chunks~~ | AIFF | S | ★★ | `ID3 ` chunk ☞ #22 |
-| 19 | Stereo GSM and other block sizes | WAV / AIFF | S | ★ | Rare in real files |
-| 20 | Yamaha ADPCM, and G.721/G.723 ADPCM | WAV | S each | ★ | Fits `BlockCodec`; G.726 is a public ITU spec |
+| 19 | Stereo GSM and other block sizes | WAV / AIFF | S | ★ | Blocked: no available source defines the stereo layout or other block sizes |
+| 20 | Yamaha ADPCM, and G.721/G.723 ADPCM | WAV | S each | ★ | Blocked: G.726 covers the codec only; no available source gives the WAVE packing (Microsoft's RIFF additions could not be read) or Yamaha's algorithm |
 | 21 | ✅ ~~**Common metadata model**~~ | Cross-cutting | M | ★★★★★ | Mostly design work; every tag item depends on it |
 | 22 | ✅ ~~ID3v1, ID3v2 (2.2/2.3/2.4) and APEv2 parser~~ | MP3 | M | ★★★★★ | Reused by TTA, DSF, AIFF and WAV |
 | 23 | ✅ ~~Table-of-contents reader~~ | CDDA | M | ★★★★ | Separate system call per OS (Linux and Windows) |
@@ -165,13 +169,13 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 25 | ✅ ~~Restart notes still sounding after a seek~~ | MIDI | M | ★★★ | |
 | 26 | ✅ ~~TTA tags~~ | TTA | XS ☞ #22 | ★★ | |
 | 27 | ✅ ~~DSF ID3v2 and DSDIFF `DIIN` / comment chunks~~ | DSD | XS–S ☞ #22 | ★ | |
-| 28 | Backward seek with snapshots | SPC | M | ★★ | Save and restore the SPC700 and DSP state |
-| 29 | Sostenuto, soft pedal, portamento, NRPN and tuning RPNs | MIDI | M | ★★ | Portamento is most of the work |
-| 30 | Chained streams that change sample rate or channel count | Vorbis | M | ★★ | Clashes with the fixed `SampleRate`/`Channels` in `IAudioDecoder` |
-| 31 | DoP and native 1-bit output | DSD | M | ★★ | Mostly API design |
+| 28 | ✅ ~~Backward seek with snapshots~~ | SPC | M | ★★ | |
+| 29 | ✅ ~~Sostenuto, portamento and tuning RPNs~~ (soft pedal and NRPN still open) | MIDI | M | ★★ | No available source gives the soft pedal's effect or the GS/XG NRPN tables |
+| 30 | ✅ ~~Chained streams that change sample rate or channel count~~ | Vorbis | M | ★★ | Converted to the first link's format |
+| 31 | ✅ ~~DoP and native 1-bit output~~ | DSD | M | ★★ | `DopDecoder`, `DsdDecoder.ReadDsd` |
 | 32 | CAF container | ALAC | M | ★★ | |
 | 33 | ✅ ~~CD-Text, ISRC and the media catalog number~~ (raw P–W sub-channel still open) | CDDA | M | ★★ | Uses the same OS plumbing as #23 |
-| 34 | DST at 48 kHz-family rates | DSD | S–M | ★ | Few real files exist |
+| 34 | DST at 48 kHz-family rates | DSD | S–M | ★ | Blocked: the DST standard's Frame_Length table covers the 44.1 kHz family only |
 | 35 | LATM/LOAS | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
 | 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
 | 37 | Tagging live files and files with data after the Segment | Matroska | M | ★ | |
@@ -194,8 +198,8 @@ Blocked by policy or by the format itself, so not ranked:
 | TrueSpeech (WAV), `QDMC` / `Qclp` / `MAC3` / `MAC6` (AIFF-C) | No published specification |
 | WebM pictures | The WebM specification has no attachments |
 
-Suggested order: #15 → #29 → #28 → #30 → #20. Every item rated ★★★ or more is done. #15 is small and completes WMA's container support;
-#29 and #28 finish MIDI's controllers and SPC's seeking; #30 needs a decision about `IAudioDecoder`.
+Every item rated ★★★ or more is done. The open items left are blocked on sources (#14, #19, #20, #34) or are large (codecs and
+containers that are not read yet).
 
 ---
 

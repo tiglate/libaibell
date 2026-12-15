@@ -281,7 +281,12 @@ public class OggFlacTests
         Wrap(FlacTestEncoder.Encode(second, new FlacEncodeOptions()), writer: link);
         byte[] same = [.. writer.ToArray(), .. link.ToArray()];
         using (OggFlacDecoder decoder = OggFlacDecoder.Open(new MemoryStream(same)))
+        {
             Assert.That(DecodeAll(decoder), Is.EqualTo(Expected(first).Concat(Expected(second)).ToArray()));
+            // Seeking after playing into the second link goes back to the first link's stream.
+            Assert.That(decoder.Seek(3000), Is.True);
+            Assert.That(DecodeAll(decoder), Is.EqualTo(Expected(first)[(3000 * 2)..].Concat(Expected(second)).ToArray()));
+        }
 
         OggTestWriter other = new(3);
         Wrap(FlacTestEncoder.Encode(second, new FlacEncodeOptions { SampleRate = 48000 }), writer: other);
