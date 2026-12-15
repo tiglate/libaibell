@@ -5,9 +5,9 @@ public class MidiDecoderTests
 {
     private const int Rate = 44100;
 
-    private static MidiDecoder Open(byte[] data) => MidiDecoder.Open(new MemoryStream(data), Rate);
+    internal static MidiDecoder Open(byte[] data) => MidiDecoder.Open(new MemoryStream(data), Rate);
 
-    private static float[] ReadAll(MidiDecoder decoder)
+    internal static float[] ReadAll(MidiDecoder decoder)
     {
         var all = new List<float>();
         var buffer = new float[1024 * 2];
@@ -17,7 +17,7 @@ public class MidiDecoderTests
     }
 
     // Peak absolute value of the left channel between two frames.
-    private static float Peak(float[] pcm, double fromSeconds, double toSeconds)
+    internal static float Peak(float[] pcm, double fromSeconds, double toSeconds)
     {
         float peak = 0;
         for (int i = (int)(fromSeconds * Rate); i < (int)(toSeconds * Rate) && i * 2 < pcm.Length; i++) peak = Math.Max(peak, Math.Abs(pcm[i * 2]));
@@ -27,7 +27,7 @@ public class MidiDecoderTests
     private static readonly ComplexFft SpectrumFft = new(Rate);
 
     // Magnitude of the left channel at each frequency (1 Hz steps up to maxHz), Hann window of 8192 frames starting at fromSeconds.
-    private static double[] Spectrum(float[] pcm, double fromSeconds, int maxHz = 4000)
+    internal static double[] Spectrum(float[] pcm, double fromSeconds, int maxHz = 4000)
     {
         const int N = 8192;
         int start = (int)(fromSeconds * Rate);
@@ -45,14 +45,14 @@ public class MidiDecoderTests
     }
 
     // Frequency of the strongest component.
-    private static double Frequency(float[] pcm, double fromSeconds, int maxHz = 4000)
+    internal static double Frequency(float[] pcm, double fromSeconds, int maxHz = 4000)
     {
         double[] spectrum = Spectrum(pcm, fromSeconds, maxHz);
         return Array.IndexOf(spectrum, spectrum.Max());
     }
 
     // Share of the spectral magnitude above 1.5 kHz.
-    private static double BrightShare(float[] pcm, double fromSeconds)
+    internal static double BrightShare(float[] pcm, double fromSeconds)
     {
         double[] m = Spectrum(pcm, fromSeconds, 8000);
         return m.Skip(1500).Sum() / m.Sum();

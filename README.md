@@ -45,16 +45,16 @@ but managed code.
 | [ALAC](docs/wiki/ALAC.md) | `Aibell.Audio.Alac` | 🟢 lossless | 16/20/24/32-bit, up to 8 channels, MP4 edit lists, iTunes tags and cover art |
 | [TTA](docs/wiki/TTA.md) | `Aibell.Audio.Tta` | 🟢 lossless | including password-protected files, ID3 and APE tags |
 | [DSD](docs/wiki/DSD.md) | `Aibell.Audio.Dsd` | 🟢 1-bit | DSF, DSDIFF and DST-compressed DSDIFF to PCM, ID3 and DIIN tags |
-| [Audio CD](docs/wiki/CDDA.md) | `Aibell.Audio.Cdda` | 🟢 PCM | digital extraction and the table of contents on Linux and Windows |
-| [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming, ID3v1/v2 and APEv2 tags |
+| [Audio CD](docs/wiki/CDDA.md) | `Aibell.Audio.Cdda` | 🟢 PCM | digital extraction, the table of contents, CD-Text, ISRCs and the catalog number on Linux and Windows |
+| [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming, Xing and VBRI headers, ID3v1/v2 and APEv2 tags |
 | [AAC](docs/wiki/AAC.md) | `Aibell.Audio.Aac` | 🟠 lossy | LC, Main, LTP, HE-AAC v1/v2 in MP4, ADTS files and streams, MPEG-TS, iTunes tags and cover art |
 | [Opus](docs/wiki/Opus.md) | `Aibell.Audio.Opus` | 🟠 lossy | SILK, CELT, hybrid, surround, in Ogg and MP4, bare packets (RTP/WebRTC), OpusTags, R128 gains |
 | [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams, comments |
 | [WMA](docs/wiki/WMA.md) | `Aibell.Audio.Wma` | 🟠 lossy | WMA 1 and WMA 2–9 Standard in ASF, ASF tags and pictures |
 | [GSM 06.10](docs/wiki/GSM-610.md) | `Aibell.Audio.Core` | 🟠 speech | raw `.gsm`, WAV, AIFF-C, QuickTime |
-| [MIDI](docs/wiki/MIDI.md) | `Aibell.Audio.Midi` | 🟣 synthesis | built-in GM synthesizer or SoundFont 2/3 banks |
+| [MIDI](docs/wiki/MIDI.md) | `Aibell.Audio.Midi` | 🟣 synthesis | built-in GM synthesizer or SoundFont 2/3 banks, GS and XG system messages |
 | [SPC](docs/wiki/SPC.md) | `Aibell.Audio.Spc` | 🟣 emulation | SNES SPC700 + S-DSP, ID666 tags, voice muting, `.rsn` sets, any output rate through `AudioResampler` |
-| [Matroska / WebM](docs/wiki/Matroska.md) | `Aibell.Audio.Matroska` | 🔵 container | nine codec families, track selection, tags and cover art, read **and write** |
+| [Matroska / WebM](docs/wiki/Matroska.md) | `Aibell.Audio.Matroska` | 🔵 container | nine codec families, track selection, chapters, tags and cover art, read **and write** |
 | [Ogg](docs/wiki/Ogg.md) | `Aibell.Audio.Ogg` | 🔵 container | page and packet readers, bisection seeking |
 | [RAR](docs/wiki/RAR.md) | `Aibell.Archive.Rar` | 🔵 archive | RAR 1.5–4.x and RAR 5, solid and multi-volume |
 

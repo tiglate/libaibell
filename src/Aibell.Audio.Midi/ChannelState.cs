@@ -7,6 +7,9 @@ internal sealed class ChannelState
     public float Bend, BendRange;
     public bool Sustain;
 
+    /// <summary>True for a drum part: channel 10 after a reset, or any channel a GS or XG message made one.</summary>
+    public bool IsRhythm;
+
     /// <summary>The last value of every MIDI controller (read by SoundFont modulators).</summary>
     public readonly byte[] Controllers = new byte[128];
 

@@ -91,7 +91,7 @@ internal sealed class ToneVoice : Voice
         float depth = t.VibratoDepth * Math.Clamp((seconds - t.VibratoDelay) / .5f, 0, 1) + channel.Modulation / 127f * .5f;
         lfo += 5.5f * MidiSynth.ControlFrames / synth.SampleRate;
         lfo -= MathF.Floor(lfo);
-        double semitones = Note - 69 + channel.Bend * channel.BendRange + depth * MathF.Sin(2 * MathF.PI * lfo);
+        double semitones = Note - 69 + synth.MasterPitch(channel) + channel.Bend * channel.BendRange + depth * MathF.Sin(2 * MathF.PI * lfo);
         double f0 = 440.0 * Math.Pow(2, semitones / 12);
         double spread = Math.Pow(2, t.DetuneCents / 2400);
         incrementA = f0 * spread / synth.SampleRate;

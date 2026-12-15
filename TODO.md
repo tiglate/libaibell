@@ -49,15 +49,17 @@ here. Items are grouped by library and tagged by kind:
 ## Audio CD — `Aibell.Audio.Cdda`
 
 - [ ] 🖥️ macOS is not supported (`CdAudioReader.Open` throws `PlatformNotSupportedException`).
-- [ ] 🧰 Neither table-of-contents reader (Linux `CDROMREADTOCENTRY`, Windows `IOCTL_CDROM_READ_TOC_EX`) has run against a real drive yet:
-      only their parsing and struct layouts are tested.
-- [ ] 🏷️ CD-Text, ISRC and subchannel data are not read.
+- [ ] 🧰 None of the drive queries (the table of contents, CD-Text, ISRCs and the media catalog number, on Linux and on Windows) has run
+      against a real drive yet: only their parsing, struct layouts and constants are tested.
+- [ ] 🏷️ Raw sub-channel data (the P–W channels, such as CD+G graphics) is not read. CD-Text blocks in MS-JIS (double-byte) are skipped,
+      and the CD-Text CRC is not checked: no source this library is written from gives its algorithm.
 - [ ] 🧰 No secure-rip features (re-reads, offset correction, AccurateRip / CRC checks).
 
 ## MP3 — `Aibell.Audio.Mp3`
 
-- [ ] 🎵 Of a VBRI (Fraunhofer) header only the frame count is used: its seek table and encoder delay are ignored, so such files are not
-      trimmed gaplessly.
+- [ ] 🎵 The delay field of a VBRI (Fraunhofer) header is not applied, so VBRI files are not trimmed gaplessly: no published description
+      says what unit it is in or how a decoder applies it, and FFmpeg, mpg123, Rockbox and MediaInfo skip it too. (Its seek table is not
+      needed: the frame index seeks exactly.)
 - [ ] 🏷️ ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 tags and a second ID3v2 tag appended at the end of the file are not read.
 
 ## AAC — `Aibell.Audio.Aac`
@@ -92,13 +94,13 @@ here. Items are grouped by library and tagged by kind:
 
 ## MIDI — `Aibell.Audio.Midi`
 
-- [ ] 🎵 GS and XG SysEx messages are ignored; only GM System On is recognised.
+- [ ] 🎵 GS master volume, key shift, pan and tune are ignored (no published GS parameter table was available to write them from), as are
+      GS and XG parameters other than the resets, the drum part assignment and the XG master volume, transpose and tune.
 - [ ] 🎵 The built-in synthesizer stores bank select but has one bank; drum kits and variation tones other than the GM set are not
       available without a SoundFont.
 - [ ] 🎵 Sostenuto (CC 66), soft pedal (CC 67), portamento (CC 5/65) and NRPN / fine and coarse tuning RPNs are ignored.
 - [ ] 🎵 SoundFont ROM samples, and SoundFont 3 samples that are not mono Ogg Vorbis, are skipped; SoundFont versions other than 2.x and 3
       are refused; DLS banks are not read.
-- [ ] 🎵 After a seek, notes that would still be sounding at the target are not restarted.
 
 ## SPC — `Aibell.Audio.Spc`
 
@@ -113,7 +115,7 @@ here. Items are grouped by library and tagged by kind:
       track is played with `MatroskaDecoder.Open(stream, trackNumber)`.
 - [ ] 🏷️ Live files (unknown-size Segment or elements) or files with data after the Segment cannot be tagged.
 - [ ] 🏷️ WebM pictures cannot be written (WebM has no attachments).
-- [ ] 🏷️ Chapters are not exposed.
+- [ ] 🧰 Ordered editions (chapters played as a timeline of their own) are listed by `MatroskaChapters.Read` but not played in that order.
 
 ## RAR — `Aibell.Archive.Rar`
 
@@ -148,10 +150,10 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 10 | ✅ ~~Track selection~~ | Matroska | S | ★★★ | |
 | 11 | ✅ ~~Header-stripped (content compression) tracks~~ (zlib still open) | Matroska | S | ★★★ | zlib would inflate every frame, so `Read` would allocate |
 | 12 | ✅ ~~ASF content description and extended description tags~~ | WMA | S | ★★★ | Includes the Metadata Library Object, where large pictures go |
-| 13 | GS and XG SysEx | MIDI | S | ★★ | Reset messages plus the common parameters |
-| 14 | VBRI seek table and encoder delay | MP3 | S | ★★ | |
+| 13 | ✅ ~~GS and XG SysEx~~ (GS master volume, key shift, pan and tune still open: no published table) | MIDI | S | ★★ | Reset messages plus the common parameters |
+| 14 | VBRI encoder delay (the seek table is not needed: the frame index seeks exactly) | MP3 | S | ★★ | Blocked: no source says what the delay counts; FFmpeg, mpg123, Rockbox and MediaInfo skip it |
 | 15 | Variable-size ASF data packets | WMA | S | ★★ | |
-| 16 | Chapters | Matroska | S | ★★ | |
+| 16 | ✅ ~~Chapters~~ (`MatroskaChapters`) | Matroska | S | ★★ | |
 | 17 | ✅ ~~`LIST/INFO`, `bext`, `cue ` and `smpl` chunks~~ | WAV | S | ★★ | `id3 ` chunk ☞ #22 |
 | 18 | ✅ ~~`NAME`/`AUTH`/`ANNO`/`MARK`/`INST` chunks~~ | AIFF | S | ★★ | `ID3 ` chunk ☞ #22 |
 | 19 | Stereo GSM and other block sizes | WAV / AIFF | S | ★ | Rare in real files |
@@ -160,7 +162,7 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 22 | ✅ ~~ID3v1, ID3v2 (2.2/2.3/2.4) and APEv2 parser~~ | MP3 | M | ★★★★★ | Reused by TTA, DSF, AIFF and WAV |
 | 23 | ✅ ~~Table-of-contents reader~~ | CDDA | M | ★★★★ | Separate system call per OS (Linux and Windows) |
 | 24 | ✅ ~~Resampler (the 32 kHz output)~~ (`AudioResampler` in Core) | SPC (better in Core) | S–M | ★★★ | Serves every format |
-| 25 | Restart notes still sounding after a seek | MIDI | M | ★★★ | |
+| 25 | ✅ ~~Restart notes still sounding after a seek~~ | MIDI | M | ★★★ | |
 | 26 | ✅ ~~TTA tags~~ | TTA | XS ☞ #22 | ★★ | |
 | 27 | ✅ ~~DSF ID3v2 and DSDIFF `DIIN` / comment chunks~~ | DSD | XS–S ☞ #22 | ★ | |
 | 28 | Backward seek with snapshots | SPC | M | ★★ | Save and restore the SPC700 and DSP state |
@@ -168,7 +170,7 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 30 | Chained streams that change sample rate or channel count | Vorbis | M | ★★ | Clashes with the fixed `SampleRate`/`Channels` in `IAudioDecoder` |
 | 31 | DoP and native 1-bit output | DSD | M | ★★ | Mostly API design |
 | 32 | CAF container | ALAC | M | ★★ | |
-| 33 | CD-Text, ISRC and subchannel data | CDDA | M | ★★ | Uses the same OS plumbing as #23 |
+| 33 | ✅ ~~CD-Text, ISRC and the media catalog number~~ (raw P–W sub-channel still open) | CDDA | M | ★★ | Uses the same OS plumbing as #23 |
 | 34 | DST at 48 kHz-family rates | DSD | S–M | ★ | Few real files exist |
 | 35 | LATM/LOAS | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
 | 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
@@ -192,8 +194,8 @@ Blocked by policy or by the format itself, so not ranked:
 | TrueSpeech (WAV), `QDMC` / `Qclp` / `MAC3` / `MAC6` (AIFF-C) | No published specification |
 | WebM pictures | The WebM specification has no attachments |
 
-Suggested order: #14 → #16 → #25 → #13 → #33. Every ★★★★★ and ★★★★ item is done. #14 and #16 are a few days each; #25 is the most
-useful item left; #33 reuses the table-of-contents plumbing.
+Suggested order: #15 → #29 → #28 → #30 → #20. Every item rated ★★★ or more is done. #15 is small and completes WMA's container support;
+#29 and #28 finish MIDI's controllers and SPC's seeking; #30 needs a decision about `IAudioDecoder`.
 
 ---
 

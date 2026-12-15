@@ -3,8 +3,8 @@ namespace Aibell.Audio.Midi;
 /// <summary>
 /// Plays a Standard MIDI File as stereo audio: the file is laid out on the sample timeline (tempo map applied) and rendered by the built-in
 /// <see cref="MidiSynth"/>, which needs no sound bank. The length is known up front (end of the last track plus a short release tail).
-/// Seeking restores the controller state (program, volume, pan, bend, ...) at the target; notes already sounding at that point are not
-/// restarted.
+/// Seeking restores the controller state (program, volume, pan, bend, ...) at the target and starts again, from their attack, the notes of
+/// melodic parts still held there by a key or the sustain pedal; drum hits before the target are not struck again.
 /// </summary>
 /// <example>
 /// <code language="csharp">
@@ -105,6 +105,7 @@ public sealed class MidiDecoder : IAudioDecoder
         TimedEvent[] events = sequence.Events;
         next = 0;
         while (next < events.Length && events[next].Frame < frame) synth.Handle(events[next++], sound: false);
+        synth.RestartChasedNotes();
         position = frame;
         return true;
     }

@@ -47,4 +47,9 @@ ffmpeg -hide_banner -loglevel error -y -i "$here/generated/fixture.wav" -i "$her
     -map 0:a -map 1:a -map 2:a -c:a:0 ac3 -c:a:1 copy -c:a:2 copy -metadata:s:a:0 language=eng -metadata:s:a:1 language=eng \
     -metadata:s:a:2 language=fre -metadata:s:a:2 title=Commentary -disposition:a:0 0 -disposition:a:1 default -disposition:a:2 0 \
     "$out/multitrack.mka"
+# Two chapters (FFmpeg's metadata format; it writes them as one ordinary edition with an English ChapterDisplay each).
+chapters="$(mktemp)"
+trap 'rm -f "$chapters"' EXIT
+printf ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=150\ntitle=Opening\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=150\nEND=400\ntitle=Second part\n' > "$chapters"
+ffmpeg -hide_banner -loglevel error -y -i "$out/flac_stereo.mka" -i "$chapters" -map 0:a -map_metadata 1 -map_chapters 1 -c copy "$out/chapters.mka"
 ls -l "$out"

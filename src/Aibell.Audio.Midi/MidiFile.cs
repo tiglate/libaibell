@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace Aibell.Audio.Midi;
 
-/// <summary>One channel message (or, with status 0xFF, a General MIDI reset) at a tick of its track.</summary>
+/// <summary>One channel message, or with a status of 0xF1 or above one of the system messages of <see cref="MidiSysEx"/>, at a tick of its track.</summary>
 internal readonly record struct RawEvent(long Tick, byte Status, byte Data1, byte Data2);
 
 /// <summary>A message placed on the sample timeline.</summary>
@@ -19,7 +19,7 @@ internal sealed class MidiTrack
 
 /// <summary>
 /// A Standard MIDI File (formats 0, 1 and 2, also inside an RMID wrapper): header, tracks with running status, variable-length
-/// times, tempo and track-name meta events, and the General MIDI reset. Format reference: the MIDI 1.0 Detailed Specification
+/// times, tempo and track-name meta events, and the GM, GS and XG system-exclusive messages of <see cref="MidiSysEx"/>. Format reference: the MIDI 1.0 Detailed Specification
 /// and the Standard MIDI Files 1.0 specification (RP-001). Damage inside a track ends that track instead of failing the file.
 /// </summary>
 public sealed class MidiFile
@@ -171,11 +171,8 @@ public sealed class MidiFile
                 if (!TryReadVlq(data, ref p, out uint sysexLength) || sysexLength > data.Length - p) break;
                 ReadOnlySpan<byte> body = data.Slice(p, (int)sysexLength);
                 p += (int)sysexLength;
-                // F0 7E <device> 09 01 F7: General MIDI System On.
-                if (status == 0xF0 && body.Length >= 5 && body[0] == 0x7E && body[2] == 0x09 && body[3] == 0x01)
-                {
-                    track.Events.Add(new RawEvent(tick, 0xFF, 0, 0));
-                }
+                // An F7 escape carries arbitrary bytes, not a message: only F0 messages are read.
+                if (status == 0xF0) MidiSysEx.Parse(body, tick, track.Events);
             }
             else if (status >= 0xF1)
             {

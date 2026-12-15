@@ -3,7 +3,8 @@ namespace Aibell.Audio.Midi;
 /// <summary>
 /// A General MIDI style synthesizer with no sound bank: 16 channels, 64 pitched voices and 24 drum voices, an effects bus (reverb and chorus sends,
 /// CC 91 and 93) and a smooth peak limiter. It handles notes, program change, bank select (stored), modulation, volume, expression, pan, sustain pedal,
-/// pitch bend with its range (RPN 0), all notes/sound off and reset controllers. Deterministic: noise generators belong to voices and every voice
+/// pitch bend with its range (RPN 0), all notes/sound off and reset controllers, and the system messages of <see cref="MidiSysEx"/> (resets, drum
+/// parts on any channel, master volume, transpose and tune). Deterministic: noise generators belong to voices and every voice
 /// parameter changes only at fixed positions of the timeline, so the same file renders to the same samples however the reads are split. Allocation-free
 /// once built.
 /// </summary>
@@ -28,6 +29,12 @@ internal sealed class MidiSynth
     private readonly Reverb reverb;
     private readonly Chorus chorus;
     private long clock;
+    // The notes a replay without sound has left down: velocity (0 when up) and whether only the sustain pedal holds them.
+    private readonly byte[] chasedVelocity = new byte[16 * 128];
+    private readonly bool[] chasedByPedal = new bool[16 * 128];
+    private float masterGain;
+    private int masterTranspose;
+    private double masterTuneSemitones;
 
     public MidiSynth(int sampleRate, SoundFont? bank = null)
     {
@@ -53,18 +60,75 @@ internal sealed class MidiSynth
     public void Reset()
     {
         foreach (Voice v in all) v.Stage = Stage.Off;
-        foreach (ChannelState c in channels) c.Reset();
+        for (int i = 0; i < channels.Length; i++)
+        {
+            channels[i].Reset();
+            channels[i].IsRhythm = i == 9;
+        }
+        Array.Clear(chasedVelocity);
+        Array.Clear(chasedByPedal);
+        masterGain = 1;
+        masterTranspose = 0;
+        masterTuneSemitones = 0;
         reverb.Clear();
         chorus.Clear();
         clock = 0;
     }
 
+    /// <summary>
+    /// Starts the notes that a replay with <c>sound</c> false left down, as after a seek into the middle of them: every note of a melodic part
+    /// still held by its key or by the sustain pedal starts again from its attack with its velocity. Drum notes are not struck again, since a
+    /// drum hit at the seek target was not played there.
+    /// </summary>
+    public void RestartChasedNotes()
+    {
+        for (int ch = 0; ch < channels.Length; ch++)
+        {
+            ChannelState channel = channels[ch];
+            for (int note = 0; note < 128; note++)
+            {
+                int index = ch * 128 + note;
+                byte velocity = chasedVelocity[index];
+                if (velocity == 0 || channel.IsRhythm) continue;
+                NoteOn(ch, note, velocity);
+                if (!chasedByPedal[index]) continue;
+                foreach (Voice v in all)
+                {
+                    if (v.Stage != Stage.Off && v.Channel == ch && v.Note == note) v.Held = true;
+                }
+            }
+        }
+        Array.Clear(chasedVelocity);
+        Array.Clear(chasedByPedal);
+    }
+
+    private void ChaseOff(int ch, int note)
+    {
+        int index = ch * 128 + note;
+        if (chasedVelocity[index] == 0) return;
+        if (channels[ch].Sustain) chasedByPedal[index] = true;
+        else chasedVelocity[index] = 0;
+    }
+
+    private void ForgetChased(int ch, bool keepPedal)
+    {
+        for (int note = 0; note < 128; note++)
+        {
+            int index = ch * 128 + note;
+            if (keepPedal && channels[ch].Sustain && chasedVelocity[index] != 0) chasedByPedal[index] = true;
+            else chasedVelocity[index] = 0;
+        }
+    }
+
+    /// <summary>The shift in semitones the master transpose and tune give a voice of <paramref name="channel"/> (drum parts are tuned, not transposed).</summary>
+    internal double MasterPitch(ChannelState channel) => masterTuneSemitones + (channel.IsRhythm ? 0 : masterTranspose);
+
     /// <summary>Applies one message. With <paramref name="sound"/> false, note messages are ignored (used to restore controller state after a seek).</summary>
     public void Handle(in TimedEvent e, bool sound = true)
     {
-        if (e.Status == 0xFF)
+        if (e.Status > 0xF0)
         {
-            Reset();
+            System(e, sound);
             return;
         }
         int ch = e.Status & 0x0F;
@@ -73,10 +137,19 @@ internal sealed class MidiSynth
         {
             case 0x80:
                 if (sound) NoteOff(ch, e.Data1);
+                else ChaseOff(ch, e.Data1);
                 break;
             case 0x90:
-                if (!sound) break;
-                if (e.Data2 == 0) NoteOff(ch, e.Data1);
+                if (!sound)
+                {
+                    if (e.Data2 == 0) ChaseOff(ch, e.Data1);
+                    else
+                    {
+                        chasedVelocity[ch * 128 + e.Data1] = e.Data2;
+                        chasedByPedal[ch * 128 + e.Data1] = false;
+                    }
+                }
+                else if (e.Data2 == 0) NoteOff(ch, e.Data1);
                 else NoteOn(ch, e.Data1, e.Data2);
                 break;
             case 0xB0:
@@ -110,7 +183,7 @@ internal sealed class MidiSynth
             }
             chorus.Process(chorusBus, output, count);
             reverb.Process(reverbBus, output, count);
-            for (int i = 0; i < output.Length; i++) output[i] = Limit(output[i]);
+            for (int i = 0; i < output.Length; i++) output[i] = Limit(output[i] * masterGain);
             offset += count;
             clock += count;
         }
@@ -127,6 +200,37 @@ internal sealed class MidiSynth
         return (amplitude * MathF.Cos(angle), amplitude * MathF.Sin(angle), amplitude * channel.ReverbSend / 127f, amplitude * channel.ChorusSend / 127f);
     }
 
+    // The messages of MidiSysEx.
+    private void System(in TimedEvent e, bool sound)
+    {
+        switch (e.Status)
+        {
+            case MidiSysEx.Reset:
+                Reset();
+                break;
+            case MidiSysEx.PartMode when e.Data1 < channels.Length:
+                // A part changing mode starts over as that kind of part: its notes stop, its controllers reset and it plays program 1.
+                ChannelState channel = channels[e.Data1];
+                if (sound) foreach (Voice v in all) if (v.Channel == e.Data1) v.Stage = Stage.Off;
+                ForgetChased(e.Data1, keepPedal: false);
+                channel.ResetControllers();
+                channel.Program = 0;
+                channel.IsRhythm = e.Data2 != 0;
+                break;
+            case MidiSysEx.MasterVolume:
+                // The same squared curve as channel volume.
+                float volume = (e.Data2 << 7 | e.Data1) / 16383f;
+                masterGain = volume * volume;
+                break;
+            case MidiSysEx.MasterTranspose:
+                masterTranspose = e.Data2 - 64;
+                break;
+            case MidiSysEx.MasterTune:
+                masterTuneSemitones = ((e.Data2 << 7 | e.Data1) - 1024) / 1000.0;
+                break;
+        }
+    }
+
     private void ControlTick()
     {
         foreach (Voice v in all)
@@ -140,18 +244,18 @@ internal sealed class MidiSynth
         NoteOff(ch, note);
         ChannelState channel = channels[ch];
         if (bank is not null && StartSamples(ch, channel, note, velocity)) return;
-        Voice v = ch == 9 ? Allocate(drums) : Allocate(tones);
+        Voice v = channel.IsRhythm ? Allocate(drums) : Allocate(tones);
         v.Channel = ch;
         v.Held = false;
         v.Age = clock;
         v.Start(this, channel, note, velocity / 127f);
     }
 
-    // Plays the note from the SoundFont preset of the channel (bank select and program change; channel 10 uses the percussion bank 128).
+    // Plays the note from the SoundFont preset of the channel (bank select and program change; a drum part uses the percussion bank 128).
     // False when the bank has nothing for it, so the built-in instruments take over.
     private bool StartSamples(int ch, ChannelState channel, int note, int velocity)
     {
-        bool percussion = ch == 9;
+        bool percussion = channel.IsRhythm;
         SoundFont.Preset? preset = bank!.FindPreset(percussion ? 128 : channel.BankMsb, channel.Program, percussion);
         if (preset is null) return false;
         bool started = false;
@@ -206,7 +310,15 @@ internal sealed class MidiSynth
             case 93: channel.ChorusSend = value; break;
             case 64:
                 channel.Sustain = value >= 64;
-                if (!channel.Sustain) ReleaseHeld(ch);
+                if (!channel.Sustain)
+                {
+                    ReleaseHeld(ch);
+                    for (int note = 0; note < 128; note++)
+                    {
+                        if (chasedByPedal[ch * 128 + note]) chasedVelocity[ch * 128 + note] = 0;
+                        chasedByPedal[ch * 128 + note] = false;
+                    }
+                }
                 break;
             case 98 or 99: channel.RpnMsb = channel.RpnLsb = 127; break;
             case 100: channel.RpnLsb = value; break;
@@ -216,11 +328,13 @@ internal sealed class MidiSynth
                 break;
             case 120:
                 if (sound) foreach (Voice v in all) if (v.Channel == ch) v.Stage = Stage.Off;
+                ForgetChased(ch, keepPedal: false);
                 break;
             case 121:
                 channel.ResetControllers();
                 break;
             case 123:
+                ForgetChased(ch, keepPedal: true);
                 if (!sound) break;
                 foreach (Voice v in all)
                 {

@@ -32,7 +32,7 @@ works and what is not supported yet.
 
 🟢 PCM and lossless · 🔵 lossy · 🟠 synthesized · 🟣 container or archive
 
-¹ Controllers are restored at the target; notes already sounding there are not restarted.
+¹ Controllers are restored at the target, and notes still held there start again from their attack.
 
 ## Which decoder do I need?
 
@@ -92,7 +92,8 @@ if (decoder is IAudioTagSource { Tags: { IsEmpty: false } tags })
 | DSF / DSDIFF | ID3v2 metadata chunk (DSF), `ID3 ` chunk then `DIIN` and `COMT` (DSDIFF) |
 | WMA / ASF | Content Description, Extended Content Description (`WM/AlbumTitle`, `WM/Picture`…) and the Metadata Library |
 | SPC | ID666 and xid6 |
-| Matroska / WebM | `MatroskaTags.Read(file).ToAudioTags(MatroskaPictures.Read(file))` |
+| Matroska / WebM | `MatroskaTags.Read(file).ToAudioTags(MatroskaPictures.Read(file))`; chapters with `MatroskaChapters.Read(file)` |
+| Audio CD | CD-Text: `drive.ReadCdText()?.ToAudioTags(trackNumber)`; ISRCs and the catalog number from the drive reader |
 
 When a file carries several tag formats, the first one listed wins field by field (`AudioTags.MergeWith`). The parsers are public too:
 `Id3Tags.ReadV2`, `Id3Tags.ReadV1`, `ApeTags.Read`, `Mp4Metadata.Read` and `AudioTags.FromVorbisComments`. Format-specific data stays

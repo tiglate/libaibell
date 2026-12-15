@@ -124,11 +124,49 @@ public class Mp3UnitTests
         byte[] vbri = Frame(3, 0, (data, offset) =>
         {
             "VBRI"u8.CopyTo(data.AsSpan(36));
+            BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(36 + 4), 1);
+            BinaryPrimitives.WriteUInt16BigEndian(data.AsSpan(36 + 6), 1105);
             BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(36 + 14), 777);
         });
         header = Parse(BinaryPrimitives.ReadUInt32BigEndian(vbri));
         Assert.That(Mp3InfoTag.TryParse(vbri, header, out Mp3InfoTag tag), Is.True);
-        Assert.That(tag.Frames, Is.EqualTo(777));
+        // The delay is not applied: nothing says what it counts.
+        Assert.That(tag, Is.EqualTo(new Mp3InfoTag(777, 0, 0, false)));
+        // Another version is still a frame without audio, but its frame count is not trusted.
+        BinaryPrimitives.WriteUInt16BigEndian(vbri.AsSpan(36 + 4), 2);
+        Assert.That(Mp3InfoTag.TryParse(vbri, header, out tag), Is.True);
+        Assert.That(tag.Frames, Is.Zero);
+    }
+
+    [Test]
+    public void VbriFrame_IsSkipped_AndTheWholeDecodedLengthIsPlayed()
+    {
+        byte[] original = File.ReadAllBytes(Mp3FixtureTests.Path("mpeg1_44k_stereo_128k.mp3"));
+        int info = original.AsSpan().IndexOf("Info"u8);
+        int start = original.AsSpan(0, info).LastIndexOf((byte)0xFF);
+        Mp3Header header = Parse(BinaryPrimitives.ReadUInt32BigEndian(original.AsSpan(start)));
+        Assert.That(Mp3InfoTag.TryParse(original.AsSpan(start, header.FrameLength), header, out Mp3InfoTag lame), Is.True);
+
+        // The same file with its Info frame turned into a VBRI frame giving the same frame count.
+        byte[] vbri = (byte[])original.Clone();
+        Span<byte> frame = vbri.AsSpan(start, header.FrameLength);
+        frame[4..].Clear();
+        "VBRI"u8.CopyTo(frame[36..]);
+        BinaryPrimitives.WriteUInt16BigEndian(frame[40..], 1);
+        BinaryPrimitives.WriteInt32BigEndian(frame[50..], lame.Frames);
+
+        float[] trimmed = Mp3FixtureTests.DecodeAll(Mp3Decoder.Open(new MemoryStream(original)));
+        using Mp3Decoder decoder = Mp3Decoder.Open(new MemoryStream(vbri));
+        Assert.That(decoder.TotalFrames, Is.EqualTo((long)lame.Frames * 1152));
+        float[] whole = Mp3FixtureTests.DecodeAll(decoder);
+        Assert.That(whole, Has.Length.EqualTo(lame.Frames * 1152 * 2));
+        // Not trimmed: the gapless output of the LAME file sits inside it after the encoder and decoder delay.
+        int skip = (lame.EncoderDelay + Mp3InfoTag.DecoderDelay) * 2;
+        Assert.That(whole.AsSpan(skip, trimmed.Length).ToArray(), Is.EqualTo(trimmed));
+
+        // On a forward-only stream the length comes from the VBRI frame count.
+        using Mp3Decoder forward = Mp3Decoder.Open(new Aibell.Audio.Wav.Tests.ForwardOnlyStream(vbri));
+        Assert.That(forward.TotalFrames, Is.EqualTo((long)lame.Frames * 1152));
     }
 
     [Test]

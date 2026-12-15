@@ -10,7 +10,8 @@ Plays tracks straight off an audio CD by digital audio extraction.
 
 | | |
 | --- | --- |
-| **Classes** | `CddaDecoder`, `CdAudioReader`, `ICdAudioReader` |
+| **Classes** | `CddaDecoder`, `CdAudioReader`, `ICdAudioReader`, `CdTableOfContents`, `CdText` |
+| **Disc information** | table of contents, CD-Text, ISRCs, media catalog number (UPC/EAN) |
 | **Format** | 44.1 kHz, 16-bit, stereo; 2352-byte sectors, 75 per second |
 | **Platforms** | Linux (`/dev/sr0`, needs read access — usually the `cdrom` group) and Windows (`E:`) |
 | **Seeking** | exact, by sector |
@@ -32,6 +33,29 @@ is audio, and whether it was recorded with pre-emphasis. A track ends where the 
 of the one before it, as on a CD player. On an Enhanced CD the last audio track ends 11,400 sectors before the data track of the second
 session (the lead-out, lead-in and pregap between them). The `CddaDecoder(reader, startLba, endLba)` constructor still takes any sector
 range, from a cue sheet for example.
+
+## CD-Text, ISRCs and the catalog number
+
+```csharp
+CdText? text = drive.ReadCdText();                  // null when the disc has none
+AudioTags tags = text?.ToAudioTags(1, toc.Tracks.Count) ?? AudioTags.Empty;
+Console.WriteLine($"{text?.Disc.Performer} – {text?.Disc.Title}");
+string? isrc = drive.ReadIsrc(1);                     // e.g. "USRC17607839", or null
+string? barcode = drive.ReadMediaCatalogNumber();     // 13 digits, or null (most discs have none)
+```
+
+`CdText` holds the disc's fields (`Disc`: title, performer, songwriter, composer, arranger, message, UPC) and each track's (`Track(n)`), from
+the first language block when it is written in ISO 8859-1 or ASCII. `ToAudioTags` maps them to the common tag model: the track's title and
+performer (else the disc performer), the disc title as the album.
+
+| Query | Linux | Windows |
+| --- | --- | --- |
+| Catalog number | `CDROM_GET_MCN` | `IOCTL_CDROM_READ_Q_CHANNEL` |
+| ISRC | READ SUB-CHANNEL through `SG_IO` | `IOCTL_CDROM_READ_Q_CHANNEL` |
+| CD-Text | READ TOC/PMA/ATIP format 5 through `SG_IO` | `IOCTL_CDROM_READ_TOC_EX` (CD-Text format) |
+
+`SG_IO` sends SCSI commands to the drive; the kernel allows these read-only ones on a device opened for reading, so the `cdrom` group is
+still all that is needed.
 
 ## Scratches
 
@@ -60,9 +84,10 @@ Implement `ICdAudioReader.ReadSectors` to play from an image file, a network dri
 
 ## Limitations
 
-- No CD-Text or subchannel (ISRC, MCN) reading.
+- Raw sub-channel data (P–W, such as CD+G graphics) is not read. CD-Text in MS-JIS is skipped, and the CD-Text CRC is not checked.
 - Pre-emphasis is reported (`CdTrack.HasPreEmphasis`) but not undone.
-- Neither table-of-contents reader has run against a real drive yet: only the parsing and the struct layouts are tested.
+- None of the drive queries (table of contents, CD-Text, ISRCs, catalog number) has run against a real drive yet: only the parsing, the
+  struct layouts and the constants are tested.
 - No C2 error pointers or AccurateRip-style verification.
 - macOS is not supported (`PlatformNotSupportedException`).
 
