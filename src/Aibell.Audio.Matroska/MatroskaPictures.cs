@@ -21,7 +21,7 @@ public static class MatroskaPictures
 {
     internal const long EbmlHeader = 0x1A45DFA3, Segment = 0x18538067, SeekHead = 0x114D9B74, Seek = 0x4DBB, SeekId = 0x53AB, SeekPosition = 0x53AC;
     internal const long Attachments = 0x1941A469, AttachedFile = 0x61A7, FileDescription = 0x467E, FileName = 0x466E, FileMediaType = 0x4660;
-    internal const long FileData = 0x465C, FileUid = 0x46AE;
+    internal const long FileData = 0x465C, FileUid = 0x46AE, Cluster = 0x1F43B675;
 
     /// <summary>The most bytes of attachments read (fonts and other files of a video can be large; pictures rarely are).</summary>
     internal const int MaxAttachmentsBytes = 64 << 20;
@@ -34,7 +34,7 @@ public static class MatroskaPictures
     {
         ArgumentNullException.ThrowIfNull(stream);
         List<MatroskaPicture> pictures = [];
-        foreach (byte[] attachments in ReadAttachments(stream))
+        foreach (byte[] attachments in ReadTopLevel(stream, Attachments, MaxAttachmentsBytes, "attachment"))
         {
             foreach (var (id, start, end) in EbmlReader.Children(attachments))
             {
@@ -67,10 +67,14 @@ public static class MatroskaPictures
 
     private static string Text(ReadOnlySpan<byte> value) => System.Text.Encoding.UTF8.GetString(value).TrimEnd('\0').Trim();
 
-    // The bodies of the Attachments elements: the top-level walk (clusters skipped by size), then the SeekHead's targets.
-    private static List<byte[]> ReadAttachments(Stream stream)
+    /// <summary>
+    /// The bodies of the top-level elements of the Segment with the ID <paramref name="element"/> (Attachments, Chapters): the top-level walk,
+    /// clusters skipped by their size (or by their children's when it is unknown), then the elements the SeekHead points at when the walk stopped early. Elements larger
+    /// than <paramref name="maxBytes"/> are left out.
+    /// </summary>
+    internal static List<byte[]> ReadTopLevel(Stream stream, long element, int maxBytes, string what)
     {
-        if (!stream.CanSeek) throw new NotSupportedException("Matroska attachment reading needs a seekable stream.");
+        if (!stream.CanSeek) throw new NotSupportedException($"Matroska {what} reading needs a seekable stream.");
         EbmlReader reader = new(stream, stream.Position);
         if (reader.ReadId() != EbmlHeader) throw new NotSupportedException("This is not a Matroska file.");
         reader.Skip(Math.Max(0, reader.ReadSize()));
@@ -92,8 +96,8 @@ public static class MatroskaPictures
         void Take(long id, long position, long size)
         {
             if (!read.Add(position)) return;
-            if (id == Attachments && size <= MaxAttachmentsBytes) found.Add(reader.ReadBody(size, MaxAttachmentsBytes));
-            else if (id == SeekHead && size <= 1 << 20) sought.AddRange(SeekTargets(reader.ReadBody(size, 1 << 20), segmentStart));
+            if (id == element && size <= maxBytes) found.Add(reader.ReadBody(size, maxBytes));
+            else if (id == SeekHead && size <= 1 << 20) sought.AddRange(SeekTargets(reader.ReadBody(size, 1 << 20), segmentStart, element));
         }
         while (reader.Position < segmentEnd)
         {
@@ -102,7 +106,13 @@ public static class MatroskaPictures
             if (id < 0) break;
             long size = reader.ReadSize();
             long bodyStart = reader.Position;
-            if (size < 0 || bodyStart + size > reader.Length) break;
+            if (size < 0)
+            {
+                // A cluster written live: it ends where an element that cannot be in it starts.
+                if (id != Cluster || reader.UnknownSizeEnd(bodyStart, segmentEnd) < 0) break;
+                continue;
+            }
+            if (bodyStart + size > reader.Length) break;
             Take(id, position, size);
             reader.Seek(bodyStart + size);
         }
@@ -110,15 +120,15 @@ public static class MatroskaPictures
         {
             if (position < segmentStart || position >= segmentEnd || read.Contains(position)) continue;
             reader.Seek(position);
-            if (reader.ReadId() != Attachments) continue;
+            if (reader.ReadId() != element) continue;
             long size = reader.ReadSize();
             if (size < 0 || reader.Position + size > reader.Length) continue;
-            Take(Attachments, position, size);
+            Take(element, position, size);
         }
         return found;
     }
 
-    private static IEnumerable<long> SeekTargets(byte[] seekHead, long segmentStart)
+    private static IEnumerable<long> SeekTargets(byte[] seekHead, long segmentStart, long element)
     {
         foreach (var (id, start, end) in EbmlReader.Children(seekHead))
         {
@@ -130,7 +140,7 @@ public static class MatroskaPictures
                 if (childId == SeekId) target = (long)EbmlReader.UInt(data);
                 else if (childId == SeekPosition) position = (long)EbmlReader.UInt(data);
             }
-            if (position >= 0 && target == Attachments) yield return segmentStart + position;
+            if (position >= 0 && target == element) yield return segmentStart + position;
         }
     }
 }

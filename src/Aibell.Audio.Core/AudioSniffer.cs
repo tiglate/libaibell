@@ -3,7 +3,7 @@ namespace Aibell.Audio;
 /// <summary>The file formats <see cref="AudioSniffer.Detect"/> tells apart, each read by one of the decoder libraries.</summary>
 public enum AudioContainer
 {
-    /// <summary>None of the formats below (raw MP3, ADTS AAC and raw GSM have no fixed signature: try their decoders).</summary>
+    /// <summary>None of the formats below (raw MP3, ADTS and LOAS AAC and raw GSM have no fixed signature: try their decoders).</summary>
     Unknown,
 
     /// <summary>RIFF/WAVE or RF64 (<c>Aibell.Audio.Wav</c>).</summary>
@@ -50,12 +50,15 @@ public enum AudioContainer
 
     /// <summary>TTA (True Audio) version 1 (<c>Aibell.Audio.Tta</c>).</summary>
     Tta,
+
+    /// <summary>Apple's Core Audio Format; Apple Lossless in it is decoded (<c>Aibell.Audio.Alac</c>).</summary>
+    Caf,
 }
 
 /// <summary>Recognizes the managed decoders' formats from their first bytes.</summary>
 /// <remarks>
 /// Read <see cref="HeadLength"/> bytes, skip an ID3v2 tag if <see cref="Id3v2Length"/> finds one, and pass the bytes after it to
-/// <see cref="Detect"/>. Formats without a signature (MP3, ADTS AAC, raw GSM) come back as <see cref="AudioContainer.Unknown"/>.
+/// <see cref="Detect"/>. Formats without a signature (MP3, ADTS and LOAS AAC, raw GSM) come back as <see cref="AudioContainer.Unknown"/>.
 /// </remarks>
 /// <example>
 /// <code language="csharp">
@@ -101,6 +104,7 @@ public static class AudioSniffer
         if (head.Length >= 4 && head[..4].SequenceEqual("TTA1"u8)) return AudioContainer.Tta;
         if (head.Length >= 4 && head[..4].SequenceEqual("OggS"u8)) return DetectOgg(head);
         if (head.Length >= 12 && head.Slice(4, 4).SequenceEqual("ftyp"u8)) return AudioContainer.Mp4;
+        if (head.Length >= 8 && head[..4].SequenceEqual("caff"u8) && head[4] == 0 && head[5] == 1) return AudioContainer.Caf;
         if (head.Length >= 16 && head[..16].SequenceEqual(AsfHeaderGuid)) return AudioContainer.Asf;
         if (head.Length >= 32 && head[..4].SequenceEqual("DSD "u8) && head.Slice(28, 4).SequenceEqual("fmt "u8)) return AudioContainer.Dsf;
         if (head.Length >= 16 && head[..4].SequenceEqual("FRM8"u8) && head.Slice(12, 4).SequenceEqual("DSD "u8)) return AudioContainer.Dff;

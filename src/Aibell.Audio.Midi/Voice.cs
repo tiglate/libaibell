@@ -12,7 +12,16 @@ internal abstract class Voice
     public int Channel, Note;
     public float Velocity;
     public bool Held;
+
+    /// <summary>Kept sounding by the sostenuto pedal, which latched it while its key was down.</summary>
+    public bool Latched;
+
+    /// <summary>Portamento: the pitch the voice starts at, in semitones from its note, and the seconds it takes to glide to the note.</summary>
+    public float GlideFrom, GlideSeconds;
     public long Age;
+
+    /// <summary>The portamento offset in semitones <paramref name="seconds"/> after the start: a straight glide to 0.</summary>
+    protected float Glide(float seconds) => GlideSeconds <= 0 ? 0 : GlideFrom * MathF.Max(0, 1 - seconds / GlideSeconds);
 
     public bool IsDrum { get; protected init; }
 
@@ -91,7 +100,7 @@ internal sealed class ToneVoice : Voice
         float depth = t.VibratoDepth * Math.Clamp((seconds - t.VibratoDelay) / .5f, 0, 1) + channel.Modulation / 127f * .5f;
         lfo += 5.5f * MidiSynth.ControlFrames / synth.SampleRate;
         lfo -= MathF.Floor(lfo);
-        double semitones = Note - 69 + channel.Bend * channel.BendRange + depth * MathF.Sin(2 * MathF.PI * lfo);
+        double semitones = Note - 69 + synth.PitchOffset(channel) + Glide(seconds) + channel.Bend * channel.BendRange + depth * MathF.Sin(2 * MathF.PI * lfo);
         double f0 = 440.0 * Math.Pow(2, semitones / 12);
         double spread = Math.Pow(2, t.DetuneCents / 2400);
         incrementA = f0 * spread / synth.SampleRate;

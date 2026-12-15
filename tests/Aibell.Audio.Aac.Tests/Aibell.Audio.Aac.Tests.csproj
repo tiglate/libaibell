@@ -32,5 +32,6 @@
     <None Include="../fixtures/aac-ltp/*" Link="fixtures/aac-ltp/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/aac-he-synthetic/*" Link="fixtures/aac-he-synthetic/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/aac-he/*" Link="fixtures/aac-he/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/latm/*" Link="fixtures/latm/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

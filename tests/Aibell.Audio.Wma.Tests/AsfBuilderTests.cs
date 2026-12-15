@@ -19,7 +19,7 @@ public class AsfBuilderTests
     private static readonly Guid AudioSpread = new("BFC3CD50-618F-11CF-8BB2-00AA00B4E220");
 
     internal sealed record Options(int PacketSize = 512, int StreamFlags = 1, bool Encryption = false, int Span = 1, int ObjectPackets = 1, bool Compressed = false,
-        byte[]? Descriptor = null);
+        byte[]? Descriptor = null, bool Variable = false);
 
     private static byte[] Object(Guid id, ReadOnlySpan<byte> body)
     {
@@ -70,6 +70,21 @@ public class AsfBuilderTests
         }
 
         List<byte[]> packets = options.Compressed ? CompressedPackets(objects, options.PacketSize) : FragmentedPackets(objects, options.PacketSize);
+        if (options.Variable)
+        {
+            // Variable-size packets: the padding is cut off and its WORD field (at byte 5, after the error correction data and the two flag
+            // bytes) becomes a WORD Packet Length (length type 2, padding type 0).
+            for (int i = 0; i < packets.Count; i++)
+            {
+                byte[] fixedPacket = packets[i];
+                int length = options.PacketSize - BinaryPrimitives.ReadUInt16LittleEndian(fixedPacket.AsSpan(5));
+                byte[] packet = fixedPacket[..length];
+                packet[3] = (byte)((fixedPacket[3] & 0x01) | 0x40);
+                BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(5), (ushort)length);
+                packets[i] = packet;
+            }
+        }
+        int packetBytes = packets.Sum(p => p.Length);
 
         byte[] fileProperties = new byte[80];
         BinaryPrimitives.WriteUInt64LittleEndian(fileProperties.AsSpan(32), (ulong)packets.Count);
@@ -77,7 +92,7 @@ public class AsfBuilderTests
         BinaryPrimitives.WriteUInt64LittleEndian(fileProperties.AsSpan(40), (ulong)(samples * 10_000_000 / format.SampleRate + 30_000_000));
         BinaryPrimitives.WriteUInt64LittleEndian(fileProperties.AsSpan(56), 3000);
         BinaryPrimitives.WriteUInt32LittleEndian(fileProperties.AsSpan(64), 2);
-        BinaryPrimitives.WriteUInt32LittleEndian(fileProperties.AsSpan(68), (uint)options.PacketSize);
+        BinaryPrimitives.WriteUInt32LittleEndian(fileProperties.AsSpan(68), (uint)(options.Variable ? Math.Min(packets.Min(p => p.Length), options.PacketSize - 1) : options.PacketSize));
         BinaryPrimitives.WriteUInt32LittleEndian(fileProperties.AsSpan(72), (uint)options.PacketSize);
 
         byte[] typeData = options.Descriptor ?? Descriptor(format);
@@ -113,13 +128,18 @@ public class AsfBuilderTests
             offset += child.Length;
         }
 
-        byte[] data = new byte[50 + packets.Count * options.PacketSize];
+        byte[] data = new byte[50 + packetBytes];
         DataObject.TryWriteBytes(data);
         BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(16), (ulong)data.Length);
         BinaryPrimitives.WriteUInt64LittleEndian(data.AsSpan(40), (ulong)packets.Count);
         data[48] = 1;
         data[49] = 1;
-        for (int p = 0; p < packets.Count; p++) packets[p].CopyTo(data.AsSpan(50 + p * options.PacketSize));
+        int at = 50;
+        foreach (byte[] packet in packets)
+        {
+            packet.CopyTo(data.AsSpan(at));
+            at += packet.Length;
+        }
         return [.. header, .. data];
     }
 
@@ -225,6 +245,39 @@ public class AsfBuilderTests
         float[] expected = SpecVectorTests.DecodePackets(format, packets)[0];
         float[] decoded = DecodeAsf(Build(format, packets, new Options(packetSize, ObjectPackets: objectPackets)));
         Assert.That(decoded, Is.EqualTo(expected));
+    }
+
+    [TestCase(300, 1)]
+    [TestCase(1000, 2)]
+    public void VariableSizePacketsAreRead(int packetSize, int objectPackets)
+    {
+        (WmaFormat format, byte[] packets) = Basis(objectPackets == 2 ? 1 : 0);
+        byte[] fixedFile = Build(format, packets, new Options(packetSize, ObjectPackets: objectPackets));
+        byte[] variableFile = Build(format, packets, new Options(packetSize, ObjectPackets: objectPackets, Variable: true));
+        Assert.That(variableFile, Has.Length.LessThan(fixedFile.Length));
+        Assert.That(DecodeAsf(variableFile), Is.EqualTo(DecodeAsf(fixedFile)));
+    }
+
+    [Test]
+    public void VariableSizePackets_SeekExactly_AndEndAtAMissingLength()
+    {
+        (WmaFormat format, byte[] packets) = Basis(3);
+        byte[] file = Build(format, packets, new Options(300, Variable: true));
+        float[] whole = DecodeAsf(file);
+        using (WmaDecoder decoder = WmaDecoder.Open(new MemoryStream(file)))
+        {
+            long target = decoder.TotalFrames / 2;
+            Assert.That(decoder.Seek(target), Is.True);
+            Assert.That(SpecVectorTests.DecodeAll(decoder, 512), Is.EqualTo(whole.AsSpan((int)target * decoder.Channels).ToArray()));
+        }
+        // The packets start after the header object (its size at byte 16) and the 50-byte data object prefix. Zero the length of the 13th
+        // packet: the next packet cannot be found, so the data ends there and what came before it still plays.
+        int at = (int)BinaryPrimitives.ReadUInt64LittleEndian(file.AsSpan(16)) + 50;
+        for (int i = 0; i < 12; i++) at += BinaryPrimitives.ReadUInt16LittleEndian(file.AsSpan(at + 5));
+        file[at + 5] = file[at + 6] = 0;
+        float[] cut = DecodeAsf(file);
+        Assert.That(cut.Length, Is.GreaterThan(0).And.LessThan(whole.Length));
+        Assert.That(cut, Is.EqualTo(whole.AsSpan(0, cut.Length).ToArray()));
     }
 
     [Test]

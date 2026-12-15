@@ -19,6 +19,7 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
     private readonly FlacStreamInfo info;
     private readonly FlacFrameDecoder frameDecoder;
     private readonly long audioStart;
+    private readonly uint firstSerial;
     private readonly long streamEnd;
     private int frameLength;
     private int frameRead;
@@ -33,6 +34,7 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
         this.packets = packets;
         this.info = info;
         this.audioStart = audioStart;
+        firstSerial = packets.SerialNumber;
         TotalFrames = totalFrames;
         streamEnd = packets.CanSeek ? packets.Pages.Length : -1;
         frameDecoder = new FlacFrameDecoder(info.Channels, info.BitsPerSample, info.MaxBlockSize);
@@ -143,8 +145,9 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
         }
         // The page found ends at or before the target, so the frame holding it starts on that page or after it.
         long offset = audioStart;
-        if (frame > 0 && OggSeeker.FindLastPageAtOrBefore(packets.Pages, packets.SerialNumber, audioStart, streamEnd, frame, out long found, out _)) offset = found;
-        packets.SeekToPage(offset);
+        // Every seek lands in the first link of a chained stream.
+        if (frame > 0 && OggSeeker.FindLastPageAtOrBefore(packets.Pages, firstSerial, audioStart, streamEnd, frame, out long found, out _)) offset = found;
+        packets.SeekToPage(offset, firstSerial);
         seekTarget = frame;
         DecodeNext();
         return true;

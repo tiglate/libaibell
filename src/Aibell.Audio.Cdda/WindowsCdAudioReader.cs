@@ -3,13 +3,26 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Aibell.Audio.Cdda;
 
-/// <summary>Audio extraction on Windows with <c>IOCTL_CDROM_RAW_READ</c> (CDDA track mode) on the drive's volume handle.</summary>
+/// <summary>
+/// Audio extraction on Windows with <c>IOCTL_CDROM_RAW_READ</c> (CDDA track mode) on the drive's volume handle; the table of contents and CD-Text
+/// come from <c>IOCTL_CDROM_READ_TOC_EX</c> and the media catalog number and ISRCs from <c>IOCTL_CDROM_READ_Q_CHANNEL</c> (ntddcdrm.h).
+/// </summary>
 internal sealed unsafe partial class WindowsCdAudioReader : ICdAudioReader
 {
     // CTL_CODE(IOCTL_CDROM_BASE = 2, 0x000F, METHOD_OUT_DIRECT = 2, FILE_READ_ACCESS = 1)
     internal const uint IoctlCdromRawRead = (2u << 16) | (1u << 14) | (0x000Fu << 2) | 2u;
     // CTL_CODE(IOCTL_CDROM_BASE = 2, 0x0015, METHOD_BUFFERED = 0, FILE_READ_ACCESS = 1)
     internal const uint IoctlCdromReadTocEx = (2u << 16) | (1u << 14) | (0x0015u << 2);
+    // CTL_CODE(IOCTL_CDROM_BASE = 2, 0x000B, METHOD_BUFFERED = 0, FILE_READ_ACCESS = 1)
+    internal const uint IoctlCdromReadQChannel = (2u << 16) | (1u << 14) | (0x000Bu << 2);
+    // CDROM_SUB_Q_DATA_FORMAT.Format: IOCTL_CDROM_MEDIA_CATALOG and IOCTL_CDROM_TRACK_ISRC.
+    private const byte MediaCatalog = 0x02, TrackIsrc = 0x03;
+    // sizeof(SUB_Q_CHANNEL_DATA): its largest members, SUB_Q_MEDIA_CATALOG_NUMBER and SUB_Q_TRACK_ISRC, are 24 bytes.
+    private const int SubQBytes = 24;
+    // CDROM_READ_TOC_EX: Format 5 (CDROM_READ_TOC_EX_FORMAT_CDTEXT), no MSF, session/track 0. The output is CDROM_TOC_CD_TEXT_DATA: the length,
+    // two reserved bytes and 18-byte CDROM_TOC_CD_TEXT_DATA_BLOCKs, at most 8 blocks of 256 packs.
+    private static ReadOnlySpan<byte> CdTextRequest => [0x05, 0, 0, 0];
+    private const int MaxCdTextBytes = 4 + 8 * 256 * 18;
     // CDROM_READ_TOC_EX: Format 0 (CDROM_READ_TOC_EX_FORMAT_TOC) in the low four bits, Msf in the top bit (MSF addresses); SessionTrack 1.
     private static ReadOnlySpan<byte> TocRequest => [0x80, 1, 0, 0];
     // sizeof(CDROM_TOC): the length, first and last track, then 100 TRACK_DATA of 8 bytes.
@@ -75,6 +88,44 @@ internal sealed unsafe partial class WindowsCdAudioReader : ICdAudioReader
         }
         if (leadOut is null) throw new InvalidDataException("The table of contents has no lead-out.");
         return CdTableOfContents.Build(entries, leadOut.Value);
+    }
+
+    public string? ReadMediaCatalogNumber() => ReadQChannel(MediaCatalog, 0);
+
+    public string? ReadIsrc(int track)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(track, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(track, 99);
+        return ReadQChannel(TrackIsrc, (byte)track);
+    }
+
+    // CDROM_SUB_Q_DATA_FORMAT in; SUB_Q_MEDIA_CATALOG_NUMBER or SUB_Q_TRACK_ISRC out, laid out as the READ SUB-CHANNEL response.
+    private string? ReadQChannel(byte format, byte track)
+    {
+        byte* request = stackalloc byte[] { format, track };
+        byte* response = stackalloc byte[SubQBytes];
+        if (!DeviceIoControl(handle, IoctlCdromReadQChannel, request, 2, response, SubQBytes, out uint returned, 0))
+        {
+            if (Marshal.GetLastPInvokeError() is ErrorNotReady or ErrorNoMediaInDrive) throw new IOException("There is no disc in the drive.");
+            return null;
+        }
+        return CdText.ParseSubChannel(new ReadOnlySpan<byte>(response, (int)Math.Min(returned, SubQBytes)), isrc: format == TrackIsrc);
+    }
+
+    public CdText? ReadCdText()
+    {
+        byte[] output = new byte[MaxCdTextBytes];
+        fixed (byte* request = CdTextRequest)
+        fixed (byte* pointer = output)
+        {
+            if (!DeviceIoControl(handle, IoctlCdromReadTocEx, request, (uint)CdTextRequest.Length, pointer, (uint)output.Length, out uint returned, 0))
+            {
+                if (Marshal.GetLastPInvokeError() is ErrorNotReady or ErrorNoMediaInDrive) throw new IOException("There is no disc in the drive.");
+                // A disc without CD-Text makes the drive refuse the request.
+                return null;
+            }
+            return CdText.Parse(output.AsSpan(0, (int)Math.Min(returned, (uint)output.Length)));
+        }
     }
 
     public bool ReadSectors(int lba, int count, Span<byte> destination)

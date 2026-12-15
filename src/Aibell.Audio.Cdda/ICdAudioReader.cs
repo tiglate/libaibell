@@ -19,4 +19,33 @@ public interface ICdAudioReader : IDisposable
     /// <exception cref="IOException">The drive could not read it, or there is no disc in the drive.</exception>
     /// <exception cref="InvalidDataException">The drive reported a table that does not describe a disc.</exception>
     CdTableOfContents ReadTableOfContents() => throw new NotSupportedException("This reader cannot read the table of contents.");
+
+    /// <summary>
+    /// Reads the disc's media catalog number (its UPC/EAN bar code, 13 digits) from the Q sub-channel. The readers <see cref="CdAudioReader.Open"/>
+    /// returns implement it; a reader of your own need not.
+    /// </summary>
+    /// <returns>The 13 digits, or null when the disc has none (most discs).</returns>
+    /// <exception cref="NotSupportedException">This reader cannot read sub-channel data.</exception>
+    /// <exception cref="IOException">The drive could not be asked, or there is no disc in the drive.</exception>
+    string? ReadMediaCatalogNumber() => throw new NotSupportedException("This reader cannot read the media catalog number.");
+
+    /// <summary>
+    /// Reads a track's ISRC (International Standard Recording Code, 12 letters and digits such as <c>USRC17607839</c>) from the Q sub-channel.
+    /// The readers <see cref="CdAudioReader.Open"/> returns implement it; a reader of your own need not.
+    /// </summary>
+    /// <param name="track">The track number, 1 to 99.</param>
+    /// <returns>The ISRC, or null when the track has none.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="track"/> is outside 1 to 99.</exception>
+    /// <exception cref="NotSupportedException">This reader cannot read sub-channel data.</exception>
+    /// <exception cref="IOException">The drive could not be asked, or there is no disc in the drive.</exception>
+    string? ReadIsrc(int track) => throw new NotSupportedException("This reader cannot read ISRCs.");
+
+    /// <summary>
+    /// Reads the disc's CD-Text: album, track titles and performers, written in the lead-in by many discs made since the late 1990s. The readers
+    /// <see cref="CdAudioReader.Open"/> returns implement it; a reader of your own need not.
+    /// </summary>
+    /// <returns>The CD-Text, or null when the disc (or the drive) gives none.</returns>
+    /// <exception cref="NotSupportedException">This reader cannot read CD-Text.</exception>
+    /// <exception cref="IOException">The drive could not be asked, or there is no disc in the drive.</exception>
+    CdText? ReadCdText() => throw new NotSupportedException("This reader cannot read CD-Text.");
 }

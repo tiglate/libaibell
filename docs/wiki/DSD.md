@@ -42,6 +42,22 @@ Console.WriteLine($"DSD{dsf.DsdRate / 44100} → {dsf.SampleRate} Hz PCM");
 using DffDecoder dff = DffDecoder.Open(File.OpenRead("track.dff")); // plain or DST
 ```
 
+## DoP and native DSD
+
+For a DAC that plays DSD itself, the conversion to PCM can be skipped:
+
+- `DsdDecoder.ReadDsd` returns the 1-bit data: bytes interleaved by channel, the earliest sample in bit 7 (DSF files are converted). It
+  has its own position (`SeekDsd`, `DsdBytesPerChannel`); `Read` and `Seek` do not move it.
+- `DopDecoder` wraps a DSD decoder as an `IAudioDecoder` of DoP frames (DoP open standard 1.1): 24-bit words at 1/16 of the DSD rate
+  (176.4 kHz for DSD64), the marker 0x05 / 0xFA alternating in the top byte, then 16 DSD samples with the oldest in the most significant
+  bit. A sample is the word divided by 2²³, exact in a float, so it must reach the DAC untouched (no volume, resampling or dither). The
+  markers keep alternating across reads and seeks.
+
+```csharp
+using DopDecoder dop = new(DsfDecoder.Open(File.OpenRead("track.dsf")));
+// Send the samples to a DoP-capable DAC as 24-bit PCM at dop.SampleRate.
+```
+
 ## How the conversion works
 
 ```mermaid
@@ -70,7 +86,6 @@ flowchart LR
 - DSF files whose `fmt ` chunk declares anything but raw DSD are refused.
 - DST is decoded at DSD64, DSD128 and DSD256 (44.1 kHz family), the rates the standard defines; others throw `NotSupportedException`.
 - DSDIFF `DIIN` markers and the edited master ID are not exposed.
-- No DoP (DSD over PCM) output: the decoder always converts to PCM.
 
 ## See also
 

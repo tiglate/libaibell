@@ -36,6 +36,9 @@ public abstract class DsdDecoder : IAudioDecoder, IAudioTagSource
     private int windowFill;
     private long position;
     private bool disposed;
+    // Native DSD output: its own position, in bytes per channel, and a buffer made on first use.
+    private long dsdPosition;
+    private byte[][]? dsdBuffer;
 
     /// <summary>Sets up the filter for a stream of <paramref name="channels"/> channels at <paramref name="dsdRate"/>.</summary>
     /// <param name="dsdRate">The DSD sample rate in hertz, a multiple of <see cref="Ratio"/>.</param>
@@ -130,6 +133,57 @@ public abstract class DsdDecoder : IAudioDecoder, IAudioTagSource
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         position = Math.Clamp(frame, 0, TotalFrames);
+        return true;
+    }
+
+    /// <summary>The DSD bytes of each channel: eight 1-bit samples per byte.</summary>
+    public long DsdBytesPerChannel => channelBytes;
+
+    /// <summary>
+    /// Reads native 1-bit DSD for a DAC that takes it: <paramref name="bytes"/> bytes of every channel from the DSD position, interleaved byte by
+    /// byte (channel 0, channel 1, ... in WAVE channel order), each byte most significant bit first (the earliest sample in bit 7, as in DSDIFF;
+    /// DSF files are converted). The DSD position is separate from the PCM one: <see cref="Read"/> and <see cref="Seek"/> do not move it.
+    /// </summary>
+    /// <param name="destination">Room for <paramref name="bytes"/> × <see cref="Channels"/> bytes.</param>
+    /// <param name="bytes">The bytes to read per channel.</param>
+    /// <returns>The bytes read per channel; 0 at the end of the data.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bytes"/> is negative.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> is too small.</exception>
+    /// <remarks>The first call allocates a buffer; later calls allocate nothing.</remarks>
+    public int ReadDsd(Span<byte> destination, int bytes)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+        if (destination.Length < (long)bytes * channels) throw new ArgumentException("The destination is too small.", nameof(destination));
+        if (dsdBuffer is null)
+        {
+            dsdBuffer = new byte[channels][];
+            for (int c = 0; c < channels; c++) dsdBuffer[c] = new byte[ChunkFrames * BytesPerFrame];
+        }
+        int produced = 0;
+        while (produced < bytes && dsdPosition < channelBytes)
+        {
+            int count = (int)Math.Min(Math.Min(bytes - produced, dsdBuffer[0].Length), channelBytes - dsdPosition);
+            ReadBytes(dsdPosition, count, dsdBuffer, 0);
+            for (int c = 0; c < channels; c++)
+            {
+                byte[] channel = dsdBuffer[c];
+                for (int i = 0; i < count; i++) destination[(produced + i) * channels + c] = channel[i];
+            }
+            produced += count;
+            dsdPosition += count;
+        }
+        return produced;
+    }
+
+    /// <summary>Moves the DSD position of <see cref="ReadDsd"/> to byte <paramref name="byteIndex"/> of every channel.</summary>
+    /// <param name="byteIndex">The byte per channel, from 0 to <see cref="DsdBytesPerChannel"/>.</param>
+    /// <returns>False when the index is outside the data.</returns>
+    public bool SeekDsd(long byteIndex)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (byteIndex < 0 || byteIndex > channelBytes) return false;
+        dsdPosition = byteIndex;
         return true;
     }
 

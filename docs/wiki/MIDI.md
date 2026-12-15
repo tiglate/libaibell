@@ -17,7 +17,7 @@ SoundFont 3 bank.
 | **File formats** | SMF types 0, 1 and 2, running status, SMPTE and PPQ timing, tempo map |
 | **Output** | stereo float at any rate from 8 to 192 kHz |
 | **Length** | known up front: the last event plus a 3 s release tail |
-| **Seeking** | restores controller state (program, volume, pan, bend…) at the target |
+| **Seeking** | restores controller state (program, volume, pan, bend…) at the target and restarts held notes |
 
 ## Two ways to play
 
@@ -70,12 +70,26 @@ Rendering is **deterministic**: the same file gives the same samples however you
 | Note on / off, velocity | ✅ |
 | Program change, bank select (MSB/LSB) | ✅ (bank select is used by SoundFont presets) |
 | Modulation, volume, expression, pan, sustain pedal | ✅ |
-| Pitch bend with its range (RPN 0) | ✅ |
+| Sostenuto (CC 66): holds the notes whose keys are down when it goes down | ✅ |
+| Portamento on/off, time and control (CC 65, 5 and 84) | ✅ |
+| Pitch bend with its range (RPN 0), channel fine and coarse tuning (RPN 1 and 2) | ✅ |
 | Reverb (CC 91) and chorus (CC 93) sends | ✅ |
 | All notes off, all sound off, reset controllers | ✅ |
-| General MIDI System On SysEx | ✅ |
-| GS / XG SysEx, NRPN, fine/coarse tuning RPNs | ❌ |
-| Sostenuto, soft pedal, portamento | ❌ |
+| GM System On / Off, GM2 System On, Master Volume (universal SysEx) | ✅ |
+| GS Reset, GS Use For Rhythm Part (any channel as a drum part) | ✅ |
+| XG System On, XG Master Volume, Transpose and Tune, XG Part Mode (drum parts) | ✅ |
+| GS master volume, key shift, pan and tune; other GS / XG parameters | ❌ |
+| NRPN (ignored; data entry after an NRPN changes nothing), soft pedal | ❌ |
+
+GS messages need a correct Roland checksum: one that fails is ignored, as a Roland module ignores it. A drum part plays the synthesizer's
+drums, or bank 128 of a SoundFont; Master Transpose moves pitched parts and leaves drum parts alone. A GS, XG or GM reset puts every part
+and master setting back to its power-on value.
+
+Portamento glides in a straight line in pitch. Its time follows CC 5 through the glide times John Novak measured on GS and XG modules, as
+quoted in a comment of FluidSynth's `fluid_chan.c`, with straight lines between them; FluidSynth's own curve fit and its scaling by the
+interval are not used. Reset All Controllers lifts the pedals and turns portamento off (MMA RP-015). After a seek, the notes that are still
+held at the target, by their keys, the sustain pedal or the sostenuto pedal, start again at their own pitch; drum hits are not struck
+again.
 
 ## SoundFont support
 
@@ -89,7 +103,9 @@ Rendering is **deterministic**: the same file gives the same samples however you
 
 - ROM samples, and compressed SoundFont 3 samples in other codecs or with more than one channel, are skipped with their zones.
 - DLS banks and XMF/RMI-embedded banks are not read.
-- Notes already sounding at a seek target are not restarted.
+- After a seek, notes held at the target start again from their attack rather than from where they were. Drum hits before the target are
+  not struck again.
+- GS master volume, key shift, pan and tune are not read: no published GS parameter table was available to write them from.
 
 ## See also
 

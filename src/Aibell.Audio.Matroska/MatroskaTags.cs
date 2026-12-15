@@ -45,7 +45,7 @@ public sealed record MatroskaTags(
 {
     private const long EbmlHeader = 0x1A45DFA3, Segment = 0x18538067, SeekHead = 0x114D9B74, Seek = 0x4DBB, SeekId = 0x53AB, SeekPosition = 0x53AC;
     private const long Info = 0x1549A966, TimestampScale = 0x2AD7B1, DurationElement = 0x4489, SegmentTitle = 0x7BA9;
-    private const long Tracks = 0x1654AE6B, TrackEntry = 0xAE, TrackType = 0x83, TrackUid = 0x73C5;
+    private const long Cluster = 0x1F43B675, Tracks = 0x1654AE6B, TrackEntry = 0xAE, TrackType = 0x83, TrackUid = 0x73C5;
     private const long TagsElement = 0x1254C367, Tag = 0x7373, Targets = 0x63C0, TargetTypeValue = 0x68CA, TagTrackUid = 0x63C5;
     private const long TagEditionUid = 0x63C9, TagChapterUid = 0x63C4, TagAttachmentUid = 0x63C6, SimpleTag = 0x67C8, TagName = 0x45A3, TagString = 0x4487;
     private const int MaxElementBytes = 16 << 20;
@@ -72,8 +72,8 @@ public sealed record MatroskaTags(
         long segmentStart = reader.Position;
         long segmentEnd = segmentSize < 0 ? reader.Length : Math.Min(reader.Length, segmentStart + segmentSize);
 
-        // The top-level elements, clusters skipped by their size (Tags are often written after them), then those the SeekHead points at when a
-        // cluster of unknown size stopped the walk.
+        // The top-level elements, clusters skipped by their size or, when it is unknown, by their children's (Tags are often written after them),
+        // then those the SeekHead points at when the walk stopped early.
         byte[]? info = null, tracks = null;
         List<byte[]> tags = [];
         List<long> sought = [];
@@ -93,7 +93,13 @@ public sealed record MatroskaTags(
             if (id < 0) break;
             long size = reader.ReadSize();
             long bodyStart = reader.Position;
-            if (size < 0 || bodyStart + size > reader.Length) break;
+            if (size < 0)
+            {
+                // A cluster written live: it ends where an element that cannot be in it starts.
+                if (id != Cluster || reader.UnknownSizeEnd(bodyStart, segmentEnd) < 0) break;
+                continue;
+            }
+            if (bodyStart + size > reader.Length) break;
             Take(id, position, size);
             reader.Seek(bodyStart + size);
         }

@@ -8,7 +8,9 @@ namespace Aibell.Audio.Cdda;
 /// <example>
 /// <code language="csharp">
 /// ICdAudioReader drive = CdAudioReader.Open(OperatingSystem.IsWindows() ? "E:" : "/dev/sr0");
-/// CdTrack first = drive.ReadTableOfContents().AudioTracks.First();
+/// CdTableOfContents toc = drive.ReadTableOfContents();
+/// CdTrack first = toc.AudioTracks.First();
+/// AudioTags tags = drive.ReadCdText()?.ToAudioTags(first.Number, toc.Tracks.Count) ?? AudioTags.Empty;
 /// using CddaDecoder track = new(drive, first);
 /// </code>
 /// </example>

@@ -68,7 +68,13 @@ internal sealed record AudioSpecificConfig(int ObjectType, int SamplingIndex, in
     /// tail is not looked for. Throws <see cref="NotSupportedException"/> for what the decoder cannot play and <see cref="InvalidDataException"/>
     /// for a damaged configuration.
     /// </summary>
-    public static AudioSpecificConfig Parse(ReadOnlySpan<byte> data, int? bitLength = null)
+    public static AudioSpecificConfig Parse(ReadOnlySpan<byte> data, int? bitLength = null) => Parse(data, bitLength, out _);
+
+    /// <summary>
+    /// Parses <paramref name="data"/> as <see cref="Parse(ReadOnlySpan{byte}, int?)"/> does, and says how many bits the configuration took
+    /// (<paramref name="bitsRead"/>): what LATM's StreamMuxConfig needs when it does not give the length (audioMuxVersion 0).
+    /// </summary>
+    public static AudioSpecificConfig Parse(ReadOnlySpan<byte> data, int? bitLength, out int bitsRead)
     {
         int limit = bitLength ?? data.Length * 8;
         ArgumentOutOfRangeException.ThrowIfNegative(limit, nameof(bitLength));
@@ -131,11 +137,16 @@ internal sealed record AudioSpecificConfig(int ObjectType, int SamplingIndex, in
                     }
                     sbr = true;
                     (extensionIndex, extensionRate) = reader.ReadExtensionRate();
-                    if (reader.BitsLeft >= 12 && reader.Read(11) == PsSyncExtension) ps = reader.ReadFlag();
+                    if (reader.BitsLeft >= 12 && reader.Peek(11) == PsSyncExtension)
+                    {
+                        reader.Read(11);
+                        ps = reader.ReadFlag();
+                    }
                     break;
                 }
             }
 
+            bitsRead = reader.Position;
             if (!literalCore) coreRate = SamplingRates.FromIndex(samplingIndex);
             if (sbr == true && extensionRate != coreRate && extensionRate != 2 * coreRate)
                 throw new NotSupportedException($"The HE-AAC extension sampling rate {extensionRate} Hz is not supported with a {coreRate} Hz core.");

@@ -10,7 +10,8 @@ Plays tracks straight off an audio CD by digital audio extraction.
 
 | | |
 | --- | --- |
-| **Classes** | `CddaDecoder`, `CdAudioReader`, `ICdAudioReader` |
+| **Classes** | `CddaDecoder`, `CdAudioReader`, `ICdAudioReader`, `CdTableOfContents`, `CdText` |
+| **Disc information** | table of contents, CD-Text, ISRCs, media catalog number (UPC/EAN) |
 | **Format** | 44.1 kHz, 16-bit, stereo; 2352-byte sectors, 75 per second |
 | **Platforms** | Linux (`/dev/sr0`, needs read access — usually the `cdrom` group) and Windows (`E:`) |
 | **Seeking** | exact, by sector |
@@ -33,6 +34,29 @@ of the one before it, as on a CD player. On an Enhanced CD the last audio track 
 session (the lead-out, lead-in and pregap between them). The `CddaDecoder(reader, startLba, endLba)` constructor still takes any sector
 range, from a cue sheet for example.
 
+## CD-Text, ISRCs and the catalog number
+
+```csharp
+CdText? text = drive.ReadCdText();                  // null when the disc has none
+AudioTags tags = text?.ToAudioTags(1, toc.Tracks.Count) ?? AudioTags.Empty;
+Console.WriteLine($"{text?.Disc.Performer} – {text?.Disc.Title}");
+string? isrc = drive.ReadIsrc(1);                     // e.g. "USRC17607839", or null
+string? barcode = drive.ReadMediaCatalogNumber();     // 13 digits, or null (most discs have none)
+```
+
+`CdText` holds the disc's fields (`Disc`: title, performer, songwriter, composer, arranger, message, UPC) and each track's (`Track(n)`), from
+the first language block when it is written in ISO 8859-1 or ASCII. `ToAudioTags` maps them to the common tag model: the track's title and
+performer (else the disc performer), the disc title as the album.
+
+| Query | Linux | Windows |
+| --- | --- | --- |
+| Catalog number | `CDROM_GET_MCN` | `IOCTL_CDROM_READ_Q_CHANNEL` |
+| ISRC | READ SUB-CHANNEL through `SG_IO` | `IOCTL_CDROM_READ_Q_CHANNEL` |
+| CD-Text | READ TOC/PMA/ATIP format 5 through `SG_IO` | `IOCTL_CDROM_READ_TOC_EX` (CD-Text format) |
+
+`SG_IO` sends SCSI commands to the drive; the kernel allows these read-only ones on a device opened for reading, so the `cdrom` group is
+still all that is needed.
+
 ## Scratches
 
 ```mermaid
@@ -48,6 +72,43 @@ flowchart LR
 
 A scratch costs a click instead of the track.
 
+## Secure rips
+
+`CdSecureRip.Rip` copies a track to a stream as the disc's own bytes (16-bit little-endian stereo PCM) and checks every sector:
+
+```csharp
+using ICdAudioReader drive = CdAudioReader.Open("/dev/sr0");
+CdTableOfContents toc = drive.ReadTableOfContents();
+using FileStream pcm = File.Create("track01.pcm");
+CdRipReport report = CdSecureRip.Rip(drive, toc, toc.AudioTracks.First(), pcm, new CdRipOptions { ReadOffset = 6 });
+Console.WriteLine(report.IsSecure ? $"Secure, CRC {report.Crc32:X8}" : $"Suspect sectors: {string.Join(", ", report.SuspectSectors)}");
+```
+
+```mermaid
+flowchart LR
+    P1[Read a window<br/>≈ 2.4 MB] --> X[Read far away<br/>to empty the cache] --> P2[Read the window again]
+    P2 --> M{Each sector:<br/>2 copies agree?}
+    M -->|yes| W[Write it]
+    M -->|no| R[Empty the cache,<br/>read it again]
+    R --> M
+    R -->|16 reads| S[Suspect: keep the<br/>most frequent copy]
+    S --> W
+```
+
+| `CdRipOptions` | Default | Meaning |
+| --- | --- | --- |
+| `ReadOffset` | 0 | the drive's read offset correction in frames: track frame `n` is the drive's frame `n + ReadOffset` (±2,940 at most) |
+| `MinimumMatches` | 2 | identical copies needed to accept a sector (1: no verification) |
+| `MaximumReads` | 16 | reads of one sector before it is reported as suspect |
+| `CacheDefeatSectors` | 2,048 | sectors read at the other end of the disc before each re-read (0: none) |
+| `WindowSectors` | 1,024 | sectors read and compared at once |
+
+Frames that the offset moves before the start of the disc or into the lead-out cannot be read by most drives; they are written as silence
+and counted in `CdRipReport.EdgeFrames`. On a disc with a data session after the audio, frames moved past the last audio track are
+reported as suspect instead. Check the sign of a read offset with a disc whose correct audio is known: a drive whose audio starts 6
+frames early needs +6. `Crc32` is the CRC-32 of the bytes written, so two rips can be compared. Copies that agree show
+that the drive gave the same audio each time, not that it is the disc's: no AccurateRip comparison is made.
+
 ## Custom drives
 
 Implement `ICdAudioReader.ReadSectors` to play from an image file, a network drive or a test double:
@@ -60,10 +121,12 @@ Implement `ICdAudioReader.ReadSectors` to play from an image file, a network dri
 
 ## Limitations
 
-- No CD-Text or subchannel (ISRC, MCN) reading.
+- Raw sub-channel data (P–W, such as CD+G graphics) is not read. CD-Text in MS-JIS is skipped, and the CD-Text CRC is not checked.
 - Pre-emphasis is reported (`CdTrack.HasPreEmphasis`) but not undone.
-- Neither table-of-contents reader has run against a real drive yet: only the parsing and the struct layouts are tested.
-- No C2 error pointers or AccurateRip-style verification.
+- None of the drive queries (table of contents, CD-Text, ISRCs, catalog number) has run against a real drive yet: only the parsing, the
+  struct layouts and the constants are tested.
+- No C2 error pointers and no AccurateRip check (no published specification). Whether the cache-defeat reads empty a drive's cache
+  depends on the drive, and they have not run against a real one.
 - macOS is not supported (`PlatformNotSupportedException`).
 
 ## See also

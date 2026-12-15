@@ -4,7 +4,7 @@ namespace Aibell.Audio.Wma;
 
 /// <summary>
 /// Advanced Systems Format reader for one audio stream (spec clause 5, ASF specification revision 01.20.05 clauses 3, 5 and 9): it parses the
-/// header, then reads the fixed-size data packets in order, reassembles the stream's media objects from their payload fragments (compressed
+/// header, then reads the data packets in order (fixed-size ones, or variable-size ones that each give their own length), reassembles the stream's media objects from their payload fragments (compressed
 /// payloads included), undoes the Audio Spread correction and hands out B-byte codec packets. Seeking restarts from a recorded packet boundary.
 /// </summary>
 internal sealed class AsfReader
@@ -25,6 +25,7 @@ internal sealed class AsfReader
     private readonly long dataStart;
     private readonly long dataEnd;
     private readonly int packetSize;
+    private readonly bool variablePackets;
     private readonly int streamNumber;
     private readonly int spanCount;
     private readonly int spanPacket;
@@ -44,12 +45,14 @@ internal sealed class AsfReader
     private int queueStart;
     private int queueLength;
 
-    private long nextPacket;
-    private readonly List<(long Packet, long CodecPacket)> checkpoints = [(0, 0)];
+    // The byte offset of the next data packet from the start of the packets.
+    private long nextOffset;
+    private readonly List<(long Offset, long CodecPacket)> checkpoints = [(0, 0)];
 
-    private AsfReader(Stream stream, WmaFormat format, int streamNumber, long dataStart, long dataEnd, int packetSize, (int Span, int Packet, int Chunk) spread,
-        long durationFrames, AudioTags tags)
+    private AsfReader(Stream stream, WmaFormat format, int streamNumber, long dataStart, long dataEnd, int packetSize, bool variablePackets,
+        (int Span, int Packet, int Chunk) spread, long durationFrames, AudioTags tags)
     {
+        this.variablePackets = variablePackets;
         Tags = tags;
         this.stream = stream;
         Format = format;
@@ -98,6 +101,7 @@ internal sealed class AsfReader
 
         long packetCount = -1, playDuration = 0, preroll = 0;
         int packetSize = 0;
+        bool variablePackets = false;
         bool broadcast = false, encrypted = false, otherWma = false;
         WmaFormat? chosen = null;
         int chosenStream = 0;
@@ -117,10 +121,13 @@ internal sealed class AsfReader
                 playDuration = (long)Math.Min(BinaryPrimitives.ReadUInt64LittleEndian(body[40..]), long.MaxValue);
                 preroll = (long)Math.Min(BinaryPrimitives.ReadUInt64LittleEndian(body[56..]), long.MaxValue);
                 broadcast = (BinaryPrimitives.ReadUInt32LittleEndian(body[64..]) & 1) != 0;
+                // 3.2: the minimum and maximum data packet sizes. When they differ each packet gives its length (5.2.2, Packet Length) and
+                // the packets follow one another; the maximum sizes the buffer.
                 uint minimum = BinaryPrimitives.ReadUInt32LittleEndian(body[68..]);
                 uint maximum = BinaryPrimitives.ReadUInt32LittleEndian(body[72..]);
-                if (minimum != maximum || minimum == 0 || minimum > 1 << 20) throw new NotSupportedException("ASF: variable-size data packets.");
-                packetSize = (int)minimum;
+                if (maximum == 0 || maximum > 1 << 20 || minimum > maximum) throw new InvalidDataException("ASF: bad data packet sizes.");
+                variablePackets = minimum != maximum;
+                packetSize = (int)maximum;
             }
             else if (id == StreamPropertiesObject && body.Length >= 54)
             {
@@ -178,8 +185,8 @@ internal sealed class AsfReader
         long dataStart = start + (long)headerSize + DataObjectPrefix;
         long dataEnd = long.MaxValue;
         if (dataSize >= DataObjectPrefix && !broadcast) dataEnd = dataStart + (long)Math.Min(dataSize - DataObjectPrefix, (ulong)(long.MaxValue - dataStart));
-        if (!broadcast && dataPackets > 0) dataEnd = Math.Min(dataEnd, dataStart + dataPackets * packetSize);
-        else if (!broadcast && packetCount > 0) dataEnd = Math.Min(dataEnd, dataStart + packetCount * packetSize);
+        if (!broadcast && !variablePackets && dataPackets > 0) dataEnd = Math.Min(dataEnd, dataStart + dataPackets * packetSize);
+        else if (!broadcast && !variablePackets && packetCount > 0) dataEnd = Math.Min(dataEnd, dataStart + packetCount * packetSize);
 
         long duration = -1;
         if (!broadcast && playDuration > 0)
@@ -187,7 +194,7 @@ internal sealed class AsfReader
             double seconds = playDuration / 1e7 - preroll / 1e3;
             if (seconds > 0) duration = (long)Math.Round(seconds * chosen.SampleRate);
         }
-        return new AsfReader(stream, chosen, chosenStream, dataStart, dataEnd, packetSize, chosenSpread, duration, tags.ToAudioTags());
+        return new AsfReader(stream, chosen, chosenStream, dataStart, dataEnd, packetSize, variablePackets, chosenSpread, duration, tags.ToAudioTags());
     }
 
     // 5.2: span S, virtual packet length P, virtual chunk length K.
@@ -228,8 +235,8 @@ internal sealed class AsfReader
         }
         if (!(CodecPacketIndex <= index && CodecPacketIndex >= checkpoints[found].CodecPacket))
         {
-            (long dataPacket, long codecPacket) = checkpoints[found];
-            nextPacket = dataPacket;
+            (long dataOffset, long codecPacket) = checkpoints[found];
+            nextOffset = dataOffset;
             CodecPacketIndex = codecPacket;
             queueStart = queueLength = 0;
             objectActive = false;
@@ -244,25 +251,38 @@ internal sealed class AsfReader
 
     private void RecordCheckpoint()
     {
-        if (nextPacket > checkpoints[^1].Packet) checkpoints.Add((nextPacket, CodecPacketIndex));
+        if (nextOffset > checkpoints[^1].Offset) checkpoints.Add((nextOffset, CodecPacketIndex));
     }
 
     private bool ReadDataPacket()
     {
-        long offset = dataStart + nextPacket * packetSize;
-        if (offset + packetSize > dataEnd) return false;
+        long offset = dataStart + nextOffset;
+        // A variable-size packet may be shorter than the maximum: read what is there, then take the length the packet gives.
+        int wanted = variablePackets ? (int)Math.Min(packetSize, dataEnd - offset) : packetSize;
+        if (wanted <= 0 || offset + wanted > dataEnd) return false;
         stream.Seek(offset, SeekOrigin.Begin);
         int filled = 0;
-        while (filled < packetSize)
+        while (filled < wanted)
         {
-            int read = stream.Read(packet, filled, packetSize - filled);
-            if (read <= 0) return false;
+            int read = stream.Read(packet, filled, wanted - filled);
+            if (read <= 0)
+            {
+                if (!variablePackets || filled == 0) return false;
+                break;
+            }
             filled += read;
         }
-        nextPacket++;
+        int length = packetSize;
+        if (variablePackets)
+        {
+            // Without a usable length the next packet cannot be found: the data ends here.
+            length = VariablePacketLength(packet.AsSpan(0, filled));
+            if (length == 0) return false;
+        }
+        nextOffset += length;
         try
         {
-            ParsePacket(packet);
+            ParsePacket(packet.AsSpan(0, length));
         }
         catch (InvalidDataException)
         {
@@ -270,6 +290,27 @@ internal sealed class AsfReader
             DropPartialObject();
         }
         return true;
+    }
+
+    // The Packet Length field of a variable-size packet (5.2.2), or 0 when it is missing or does not fit what was read.
+    private static int VariablePacketLength(ReadOnlySpan<byte> data)
+    {
+        int p = 0;
+        if (data.IsEmpty) return 0;
+        if ((data[0] & 0x80) != 0) p = 1 + ((data[0] & 0x60) != 0 ? 0 : data[0] & 0x0F);
+        if (p + 2 > data.Length) return 0;
+        int lengthType = (data[p] >> 5) & 3;
+        p += 2;
+        if (lengthType == 0) return 0;
+        int width = lengthType == 3 ? 4 : lengthType;
+        if (p + width > data.Length) return 0;
+        long length = width switch
+        {
+            1 => data[p],
+            2 => BinaryPrimitives.ReadUInt16LittleEndian(data[p..]),
+            _ => BinaryPrimitives.ReadUInt32LittleEndian(data[p..])
+        };
+        return length > p + width && length <= data.Length ? (int)length : 0;
     }
 
     // ASF 5.2: error correction data, payload parsing information, then one payload or several.

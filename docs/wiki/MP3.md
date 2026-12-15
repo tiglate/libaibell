@@ -18,7 +18,7 @@ MPEG-1, MPEG-2 and MPEG-2.5 audio, Layers I, II and III, written from ISO/IEC 11
 | **Channels** | mono, stereo, joint stereo (M/S and intensity), dual channel |
 | **Seeking** | exact, through an index of the frames (seekable streams) |
 | **Forward-only streams** | yes (plays from the start; no seeking) |
-| **Gapless** | Xing/Info/LAME tag: encoder delay and padding are trimmed (VBRI gives the frame count) |
+| **Gapless** | Xing/Info/LAME tag: encoder delay and padding are trimmed (a VBRI header gives the frame count only) |
 
 ## Quick start
 
@@ -73,6 +73,10 @@ Layers I and II skip the Huffman and IMDCT stages: subband samples go straight t
 When the first frame is a Xing/Info frame with a LAME extension, the decoder drops the encoder delay (plus the decoder's own 529-sample
 delay) at the start and the padding at the end, and `TotalFrames` is the original length. Albums mastered gaplessly then play gaplessly.
 
+A Fraunhofer VBRI frame is skipped like a Xing frame and its frame count (version 1) gives the length of a forward-only stream. Its seek
+table is not used, since the frame index already seeks exactly. Its delay field is not applied either: no published description says what
+it counts, and FFmpeg, mpg123 and MediaInfo ignore it too. A VBRI file plays with its encoder delay and padding.
+
 ## Robustness
 
 The decoder resynchronizes after damage by requiring consecutive compatible frame headers. A frame that cannot be decoded is replaced by
@@ -81,8 +85,7 @@ silence, so timing is preserved.
 ## Limitations
 
 - ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 tags and the ReplayGain fields of the LAME header are not read.
-
-- Of a VBRI (Fraunhofer) header only the frame count is used: its seek table and the encoder delay are ignored, so such files are not trimmed gaplessly.
+- The delay of a VBRI (Fraunhofer) header is not applied, so such files are not trimmed gaplessly.
 - The MPEG-2 BC multichannel extension is not decoded; such files play as their backwards-compatible stereo.
 
 ## See also

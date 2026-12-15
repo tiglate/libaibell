@@ -158,19 +158,126 @@ public class MatroskaTagWriterTests
         Assert.That(stream.ToArray(), Is.EqualTo(original));
     }
 
-    [Test]
-    public void LiveFiles_AreRefused()
+    private static byte[] LiveBuilt(bool tagsFirst) => Built() is var builder ? new MatroskaBuilder
     {
-        byte[] live = Built() is var builder ? new MatroskaBuilder
+        CodecId = builder.CodecId,
+        CodecPrivate = builder.CodecPrivate,
+        Frames = builder.Frames,
+        UnknownSizes = true,
+        Tags = builder.Tags,
+        TagsFirst = tagsFirst,
+        DocType = "matroska"
+    }.Build() : [];
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LiveFiles_SegmentAndClustersOfUnknownSize_AreTagged(bool tagsFirst)
+    {
+        // Every Cluster and the Segment have an unknown size; the Tags come after the last Cluster (ending it) or before the first.
+        byte[] live = LiveBuilt(tagsFirst);
+        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(live)), Is.Null);
+        Assert.That(Tags(live).Title, Is.EqualTo("Old Title"));
+        byte[] written = Written(live, new MatroskaTagEdit(Title: "Live " + new string('t', 200), Composer: "Someone"));
+        Assert.That(Tags(written).Title, Is.EqualTo("Live " + new string('t', 200)));
+        Assert.That(Tags(written).Composer, Is.EqualTo("Someone"));
+        Assert.That(Tags(written).Artist, Is.EqualTo("Old Artist"));
+        Assert.That(Decode(written), Is.EqualTo(Decode(live)));
+        // A second write finds the appended Tags again.
+        byte[] again = Written(written, new MatroskaTagEdit(Title: "Short"));
+        Assert.That(Tags(again).Title, Is.EqualTo("Short"));
+        Assert.That(Decode(again), Is.EqualTo(Decode(live)));
+        // Cover art is appended after the Tags; the picture reader walks past the Clusters of unknown size to find it.
+        byte[] cover = File.ReadAllBytes(Fixture("artwork/cover.jpg"));
+        byte[] pictured = Written(again, new MatroskaTagEdit(Artwork: new MatroskaArtworkEdit(null, cover)));
+        Assert.That(MatroskaPictures.Read(new MemoryStream(pictured)).Single().Data, Is.EqualTo(cover));
+        Assert.That(Tags(pictured).Title, Is.EqualTo("Short"));
+        Assert.That(Decode(pictured), Is.EqualTo(Decode(live)));
+    }
+
+    [Test]
+    public void FfmpegPipeOutput_IsTagged()
+    {
+        byte[] live = File.ReadAllBytes(Fixture("xiph-containers/tagged_vorbis_live.mka"));
+        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(live)), Is.Null);
+        byte[] written = Written(live, new MatroskaTagEdit(Title: new string('x', 400), Genre: "Live Genre"));
+        Assert.That(Tags(written).Title, Is.EqualTo(new string('x', 400)));
+        Assert.That(Tags(written).Genre, Is.EqualTo("Live Genre"));
+        Assert.That(Tags(written).Album, Is.EqualTo("Tagged Album"));
+        Assert.That(Decode(written), Is.EqualTo(Decode(live)));
+        Probe(written, "Live Genre");
+    }
+
+    [TestCase(10)]
+    [TestCase(400)]
+    public void DataAfterTheSegment_IsKeptAfterIt(int titleLength)
+    {
+        byte[] original = File.ReadAllBytes(Fixture("xiph-containers/tagged_vorbis.mka"));
+        // An ID3v1 tag, as some tools append to any file.
+        byte[] trailing = [.. "TAG"u8, .. Enumerable.Range(0, 125).Select(i => (byte)i)];
+        byte[] file = [.. original, .. trailing];
+        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(file)), Is.Null);
+        byte[] written = Written(file, new MatroskaTagEdit(Title: new string('y', titleLength)));
+        Assert.That(written[^trailing.Length..], Is.EqualTo(trailing));
+        Assert.That(Tags(written).Title, Is.EqualTo(new string('y', titleLength)));
+        Assert.That(Decode(written), Is.EqualTo(Decode(original)));
+        // The Segment ends where the trailing data starts.
+        byte[] segment = written[..^trailing.Length];
+        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(segment)), Is.Null);
+        Assert.That(Tags(segment).Title, Is.EqualTo(new string('y', titleLength)));
+        Probe(written, new string('y', titleLength));
+    }
+
+    [Test]
+    public void OtherElementsOfUnknownSize_AndCutOffFiles_AreRefused()
+    {
+        byte[] live = LiveBuilt(false);
+        // The Tracks element given an unknown size: only Clusters can be measured.
+        int tracks = live.AsSpan().IndexOf(new byte[] { 0x16, 0x54, 0xAE, 0x6B });
+        byte[] tracksUnknown = [.. live[..(tracks + 4)], 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, .. Body(live, tracks + 4)];
+        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(tracksUnknown)), Is.Not.Null);
+        Assert.Throws<NotSupportedException>(() => MatroskaTagWriter.Write(new MemoryStream(tracksUnknown), new MatroskaTagEdit(Title: "x")));
+        byte[] original = File.ReadAllBytes(Fixture("xiph-containers/tagged_vorbis.mka"));
+        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(original[..^20])), Does.Contain("damaged"));
+    }
+
+    // The bytes after the size of the element whose size starts at `sizeAt`.
+    private static byte[] Body(byte[] file, int sizeAt)
+    {
+        int length = System.Numerics.BitOperations.LeadingZeroCount((uint)file[sizeAt]) - 23;
+        return file[(sizeAt + length)..];
+    }
+
+    // FFmpeg, when present, must read the written file's tags too.
+    private static void Probe(byte[] file, string expected)
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"aibell-{Guid.NewGuid():N}.mka");
+        File.WriteAllBytes(path, file);
+        try
         {
-            CodecId = builder.CodecId,
-            CodecPrivate = builder.CodecPrivate,
-            Frames = builder.Frames,
-            UnknownSizes = true,
-            DocType = "matroska"
-        }.Build() : [];
-        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(live)), Is.Not.Null);
-        Assert.That(MatroskaTagWriter.Restriction(File.OpenRead(Fixture("xiph-containers/tagged_vorbis.mka"))), Is.Null);
-        Assert.Throws<NotSupportedException>(() => MatroskaTagWriter.Write(new MemoryStream(live), new MatroskaTagEdit(Title: "x")));
+            System.Diagnostics.ProcessStartInfo start = new("ffprobe", ["-v", "error", "-show_entries", "format_tags", "-of", "default=nw=1", path])
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            System.Diagnostics.Process process;
+            try
+            {
+                process = System.Diagnostics.Process.Start(start)!;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                return; // no FFmpeg
+            }
+            using (process)
+            {
+                string output = process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                Assert.That(output, Does.Contain(expected));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 }

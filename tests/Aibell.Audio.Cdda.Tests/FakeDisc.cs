@@ -10,6 +10,14 @@ internal sealed class FakeDisc(int sectors) : ICdAudioReader
     /// <summary>Sectors that fail this many times before they read fine.</summary>
     public Dictionary<int, int> FailuresLeft { get; } = [];
 
+    /// <summary>Sectors that read with different wrong bytes this many times before they read right.</summary>
+    public Dictionary<int, int> CorruptReadsLeft { get; } = [];
+
+    /// <summary>Sectors that read wrong every time, then right once each <c>n</c> reads (0: never right).</summary>
+    public Dictionary<int, int> AlwaysCorrupt { get; } = [];
+
+    private int corruptions;
+
     public bool Gone { get; set; }
 
     public bool Disposed { get; private set; }
@@ -39,6 +47,18 @@ internal sealed class FakeDisc(int sectors) : ICdAudioReader
                 BitConverter.TryWriteBytes(destination.Slice(at, 2), Left(absolute));
                 BitConverter.TryWriteBytes(destination.Slice(at + 2, 2), (short)-Left(absolute));
             }
+        }
+        for (int sector = 0; sector < count; sector++)
+        {
+            bool corrupt = false;
+            if (CorruptReadsLeft.TryGetValue(lba + sector, out int left) && left > 0)
+            {
+                CorruptReadsLeft[lba + sector] = left - 1;
+                corrupt = true;
+            }
+            corrupt |= AlwaysCorrupt.ContainsKey(lba + sector);
+            // A different wrong sample each time, as a drive's error concealment gives.
+            if (corrupt) destination[sector * CddaDecoder.SectorBytes + 100] ^= (byte)(1 + corruptions++ % 255);
         }
         return true;
     }

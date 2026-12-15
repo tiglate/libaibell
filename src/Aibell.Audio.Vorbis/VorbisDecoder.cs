@@ -4,17 +4,33 @@ namespace Aibell.Audio.Vorbis;
 
 /// <summary>
 /// Ogg Vorbis I decoder written from the Vorbis I specification and RFC 3533: header parsing, floors 0 and 1, residue 0/1/2, channel coupling, the inverse MDCT with
-/// overlap-add, granule-position based trimming at the start and end, chained streams (of the same format), and seeking by bisecting the pages by granule position.
+/// overlap-add, granule-position based trimming at the start and end, chained streams, and seeking by bisecting the pages by granule position.
 /// Both floor types are decoded: floor 1, and floor 0 (the LSP envelope of the encoders before libVorbis 1.0). Decoding allocates nothing once the stream
 /// has played a block of each size.
 /// </summary>
+/// <remarks>
+/// The output format is the first link's. A later link of a chained stream with another sample rate or channel count is converted to it: its
+/// rate with <see cref="AudioResampler"/>, its channels folded to stereo with <see cref="ChannelMixer"/> and from there to the first link's
+/// channels (both sides averaged for mono; front left and right, the rest silent, for more than two). Starting a link allocates. A link whose
+/// rate differs from the first's by more than <see cref="AudioResampler.MaxRatio"/> times ends the stream.
+/// </remarks>
 public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
 {
     private readonly Stream stream;
     private readonly OggPacketReader packets;
+    private readonly VorbisIdentification firstIdentification;
+    private readonly VorbisSynthesizer firstSynthesizer;
     private VorbisIdentification identification;
     private VorbisSynthesizer synthesizer;
+
+    // A link of another format: the headers of the next link once the current one has ended, and the conversion of the link playing.
+    private (VorbisIdentification Identification, VorbisSetup Setup)? pendingLink;
+    private IAudioDecoder? converter;
+    private ChannelMixer? linkMixer;
+    private float[] linkStereo = [];
+    private long outputSkip;
     private readonly long audioStart;
+    private readonly uint firstSerial;
     private readonly long streamEnd;
     private int pcmStart;
     private int pcmEnd;
@@ -30,18 +46,19 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     {
         this.stream = stream;
         this.packets = packets;
-        this.identification = identification;
-        this.synthesizer = synthesizer;
+        this.identification = firstIdentification = identification;
+        this.synthesizer = firstSynthesizer = synthesizer;
         this.audioStart = audioStart;
+        firstSerial = packets.SerialNumber;
         TotalFrames = totalFrames;
         streamEnd = packets.CanSeek ? packets.Pages.Length : -1;
     }
 
     /// <inheritdoc />
-    public int SampleRate => identification.SampleRate;
+    public int SampleRate => firstIdentification.SampleRate;
 
     /// <inheritdoc />
-    public int Channels => identification.Channels;
+    public int Channels => firstIdentification.Channels;
 
     /// <inheritdoc />
     public long TotalFrames { get; }
@@ -109,17 +126,123 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        int channels = identification.Channels;
+        int channels = Channels;
         int produced = 0;
         while (produced < frames)
         {
-            if (pcmStart >= pcmEnd && !DecodeNext()) break;
+            if (converter is not null)
+            {
+                int got = converter.Read(destination[(produced * channels)..], frames - produced);
+                if (got > 0)
+                {
+                    // What a seek left to skip is counted in output frames while a link is converted.
+                    int drop = (int)Math.Min(outputSkip, got);
+                    outputSkip -= drop;
+                    if (drop > 0) destination.Slice((produced + drop) * channels, (got - drop) * channels).CopyTo(destination[(produced * channels)..]);
+                    produced += got - drop;
+                    continue;
+                }
+                converter.Dispose();
+                converter = null;
+                skipRemaining = outputSkip;
+                outputSkip = 0;
+                if (!StartPendingLink()) break;
+                continue;
+            }
+            if (pcmStart >= pcmEnd && !DecodeNext())
+            {
+                if (!StartPendingLink()) break;
+                continue;
+            }
             int count = Math.Min(pcmEnd - pcmStart, frames - produced);
             synthesizer.Output.AsSpan(pcmStart * channels, count * channels).CopyTo(destination[(produced * channels)..]);
             pcmStart += count;
             produced += count;
         }
         return produced;
+    }
+
+    // Starts the link whose headers ended the previous one; false when there is none. A link of the first link's format is played directly,
+    // another through a converter.
+    private bool StartPendingLink()
+    {
+        if (pendingLink is not { } link) return false;
+        pendingLink = null;
+        identification = link.Identification;
+        synthesizer = new VorbisSynthesizer(link.Identification, link.Setup);
+        decodedEnd = 0;
+        granuleSynced = false;
+        ended = false;
+        pcmStart = pcmEnd = 0;
+        if (link.Identification.SampleRate == SampleRate && link.Identification.Channels == Channels) return true;
+        int rate = link.Identification.SampleRate;
+        if ((long)rate * AudioResampler.MaxRatio < SampleRate || (long)SampleRate * AudioResampler.MaxRatio < rate)
+        {
+            // Too far from the first link's rate for the resampler: the stream ends here.
+            ended = true;
+            return false;
+        }
+        linkMixer = new ChannelMixer(link.Identification.Channels);
+        linkStereo = new float[2 * 1024];
+        IAudioDecoder source = new LinkSource(this, link.Identification.SampleRate);
+        converter = link.Identification.SampleRate == SampleRate ? source : new AudioResampler(source, SampleRate);
+        outputSkip = skipRemaining;
+        skipRemaining = 0;
+        return true;
+    }
+
+    // The current link's samples with the first link's channel count, for the converter; 0 at the end of the link.
+    private int ReadLink(Span<float> destination, int frames)
+    {
+        int channels = Channels;
+        int linkChannels = identification.Channels;
+        int produced = 0;
+        while (produced < frames)
+        {
+            if (pcmStart >= pcmEnd && !DecodeNext()) break;
+            int count = Math.Min(Math.Min(pcmEnd - pcmStart, frames - produced), linkStereo.Length / 2);
+            Span<float> output = destination.Slice(produced * channels, count * channels);
+            ReadOnlySpan<float> input = synthesizer.Output.AsSpan(pcmStart * linkChannels, count * linkChannels);
+            if (linkChannels == channels)
+            {
+                input.CopyTo(output);
+            }
+            else
+            {
+                linkMixer!.ToStereo(input, linkStereo, count);
+                if (channels == 2) linkStereo.AsSpan(0, count * 2).CopyTo(output);
+                else if (channels == 1) for (int i = 0; i < count; i++) output[i] = 0.5f * (linkStereo[2 * i] + linkStereo[2 * i + 1]);
+                else
+                {
+                    output.Clear();
+                    for (int i = 0; i < count; i++)
+                    {
+                        output[i * channels] = linkStereo[2 * i];
+                        output[i * channels + 1] = linkStereo[2 * i + 1];
+                    }
+                }
+            }
+            pcmStart += count;
+            produced += count;
+        }
+        return produced;
+    }
+
+    private sealed class LinkSource(VorbisDecoder owner, int sampleRate) : IAudioDecoder
+    {
+        public int SampleRate => sampleRate;
+
+        public int Channels => owner.Channels;
+
+        public long TotalFrames => -1;
+
+        public int Read(Span<float> destination, int frames) => owner.ReadLink(destination, frames);
+
+        public bool Seek(long frame) => false;
+
+        public void Dispose()
+        {
+        }
     }
 
     /// <inheritdoc />
@@ -129,15 +252,22 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
         if (!packets.CanSeek || frame < 0 || audioStart < 0) return false;
         pcmStart = pcmEnd = 0;
         ended = false;
+        // Every seek lands in the first link: its decoder comes back.
+        converter?.Dispose();
+        converter = null;
+        pendingLink = null;
+        outputSkip = 0;
+        identification = firstIdentification;
+        synthesizer = firstSynthesizer;
         if (TotalFrames >= 0 && frame >= TotalFrames)
         {
             ended = true;
             return true;
         }
         synthesizer.Reset();
-        if (frame > 0 && OggSeeker.FindLastPageAtOrBefore(packets.Pages, packets.SerialNumber, audioStart, streamEnd, frame, out long offset, out long granule) && granule > 0)
+        if (frame > 0 && OggSeeker.FindLastPageAtOrBefore(packets.Pages, firstSerial, audioStart, streamEnd, frame, out long offset, out long granule) && granule > 0)
         {
-            packets.SeekToPage(offset);
+            packets.SeekToPage(offset, firstSerial);
             anchored = false;
             seekTarget = frame;
             skipRemaining = 0;
@@ -145,7 +275,7 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
             decodedEnd = 0;
             return true;
         }
-        packets.SeekToPage(audioStart);
+        packets.SeekToPage(audioStart, firstSerial);
         anchored = true;
         granuleSynced = false;
         decodedEnd = 0;
@@ -192,19 +322,25 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>Decodes packets until some audio is ready. False at the end of the stream.</summary>
     private bool DecodeNext()
     {
-        if (ended) return false;
+        // A link of another format waits for Read to start it.
+        if (ended || pendingLink is not null) return false;
         while (packets.ReadPacket(out OggPacket packet))
         {
             if (packet.BeginOfStream)
             {
-                // A chained stream: only continued when its format is the same, since the output format cannot change mid-stream.
+                // A chained stream: the next link starts. One of the same format as the link playing goes on in this loop; another ends the
+                // link, and Read starts it with a converter.
                 try
                 {
                     if (!VorbisIdentification.IsIdentification(packet.Data)) continue;
                     VorbisIdentification next = VorbisIdentification.Parse(packet.Data);
-                    if (next.Channels != identification.Channels || next.SampleRate != identification.SampleRate) break;
                     if (!packets.ReadPacket(out _) || !packets.ReadPacket(out OggPacket setupPacket)) break;
                     VorbisSetup setup = VorbisSetup.Parse(setupPacket.Data, next.Channels);
+                    if (next.Channels != identification.Channels || next.SampleRate != identification.SampleRate)
+                    {
+                        pendingLink = (next, setup);
+                        return false;
+                    }
                     identification = next;
                     synthesizer = new VorbisSynthesizer(next, setup);
                     decodedEnd = 0;

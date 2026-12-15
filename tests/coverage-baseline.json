@@ -17,12 +17,12 @@
       "branchPercentMinimum": 88
     },
     "Aibell.Audio.Alac": {
-      "linePercentMinimum": 92,
+      "linePercentMinimum": 93,
       "branchPercentMinimum": 80
     },
     "Aibell.Audio.Cdda": {
-      "linePercentMinimum": 66,
-      "branchPercentMinimum": 51
+      "linePercentMinimum": 75,
+      "branchPercentMinimum": 72
     },
     "Aibell.Audio.Core": {
       "linePercentMinimum": 78.5,
@@ -42,7 +42,7 @@
     },
     "Aibell.Audio.Matroska": {
       "linePercentMinimum": 93,
-      "branchPercentMinimum": 75.5
+      "branchPercentMinimum": 77
     },
     "Aibell.Audio.Midi": {
       "linePercentMinimum": 93,

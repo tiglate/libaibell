@@ -132,13 +132,14 @@ and then `gzip -9 -n`. (`oggdec` stops early on such streams; GStreamer decodes 
 Matroska audio and MP4 (`generate-xiph-containers.sh`). The packets are the Ogg files' own, so the Matroska and MP4 decoders must give exactly
 what the Ogg decoders give. Shapes FFmpeg does not write (laced blocks, BlockGroups, unknown sizes, header stripping, encryption) are built
 from the same frames by the Matroska test project's `MatroskaBuilder`. `opus_long_frag.mp4` and `opus_6ch_frag.mp4` are fragmented MP4 (an empty sample
-table, then fragments of about 100 ms) and must decode exactly like their Ogg sources too.
+table, then fragments of about 100 ms) and must decode exactly like their Ogg sources too. `tagged_vorbis_live.mka` is `tagged_vorbis.mka` written by FFmpeg
+to a pipe: its Segment has an unknown size, as a live recording's has, and the tag writer must tag it.
 
 `matroska-codecs/` holds AAC, FLAC, MPEG audio and PCM fixtures from `aac-mp4/`, `aac-he/`, `flac/`, `mp3/`, `mp3-layer2/` and `generated/`
 remuxed unchanged by FFmpeg into Matroska audio (`generate-matroska-codecs.sh`); the big-endian PCM files are the same WAV audio rewritten as
 `pcm_s16be` and `pcm_s24be`. The AAC streams are also remuxed into MP4 files without an edit list or iTunSMPB (`aac_stereo.m4a`, `aac_6ch.m4a`,
 `he_aac_ps.m4a`) so the MP4 decoder plays the same whole media. The ALAC files of `alac/` and the IMA and Microsoft ADPCM WAV files of `adpcm/`
-(and `gsm/tone_8k.wav`, GSM 6.10) are remuxed the same way (`A_ALAC`, and `A_MS/ACM` with the WAVEFORMATEX as private data). Each `.mka` must decode exactly like its source. `multitrack.mka` holds three audio tracks for track selection: AC-3 (encoded from `generated/fixture.wav`; not decoded by this library), then `generated/fixture.opus` (English, the default track) and `generated/fixture.flac` (a French track named "Commentary") copied unchanged.
+(and `gsm/tone_8k.wav`, GSM 6.10) are remuxed the same way (`A_ALAC`, and `A_MS/ACM` with the WAVEFORMATEX as private data). Each `.mka` must decode exactly like its source. `multitrack.mka` holds three audio tracks for track selection: AC-3 (encoded from `generated/fixture.wav`; not decoded by this library), then `generated/fixture.opus` (English, the default track) and `generated/fixture.flac` (a French track named "Commentary") copied unchanged. `chapters.mka` is `flac_stereo.mka` with two chapters added from an FFmpeg metadata file ("Opening" 0–150 ms and "Second part" 150–400 ms).
 `cover_vorbis.mka` is `xiph-containers/vorbis_stereo.mka` with `artwork/cover.jpg` and `artwork/back.png` attached as `cover.jpg` and
 `back.png` (FFmpeg's layout: the Attachments element before the clusters, with a SeekHead entry); the cover art writer must keep its audio
 and other attachments.
@@ -146,3 +147,16 @@ and other attachments.
 `alac-apple/a16_stereo_switch.m4a` and `a16_stereo_switch_frag.m4a` join `a16_stereo_frame1000.m4a` and `a16_stereo_frame16384.m4a` into one
 track with two sample entries (`alac-splice.py`, run by `generate-alac-apple.sh`): the second half's chunk, or its movie fragment's `tfhd`, names
 the second entry. They must decode as the two references joined end to end. FFmpeg decodes only the first half of them.
+
+`alac/s16_stereo_44k_deep.caf`, `s16_mono_8k.caf`, `s24_stereo_96k.caf` and `s16_6ch_48k.caf` are the packets of the `.m4a` files of the same
+names remuxed by FFmpeg into Core Audio Format files (`generate-alac.sh`), and must decode to the same `.pcm.gz` references. FFmpeg writes
+the magic cookie in its `frma`/`alac` atoms, puts the packet table after the audio data, and counts the last, partial packet as whole in it.
+The CAF tests also build CAF files from the MP4 fixtures' packets, with priming and remainder frames, an unknown data size and damage.
+
+## LOAS/LATM fixtures
+
+`latm/` holds ADTS fixtures remuxed unchanged by FFmpeg into LOAS/LATM (`generate-latm.sh`): `ms_22k_stereo.latm` (AAC-LC, the
+StreamMuxConfig every 20 elements), `ms_22k_stereo_smc1.latm` (the same with it in every element), `noise_44k_ps.latm` (HE-AAC v2 from
+`aac-he/`) and `config_40.latm` (channel configuration 0 with a program config element, from `aac-pce/`). Each must decode exactly like its
+ADTS source. The syntax FFmpeg does not write (audioMuxVersion 1, several sub-frames, fixed frame lengths, other data, length escapes, junk
+and damage) is built by `LoasAacDecoderTests` from the same access units.

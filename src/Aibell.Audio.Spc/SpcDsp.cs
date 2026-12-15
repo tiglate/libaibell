@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Aibell.Audio.Spc;
 
 /// <summary>
@@ -83,6 +85,38 @@ internal sealed class SpcDsp
     }
 
     public byte Read(int register) => registers[register & 0x7F];
+
+    /// <summary>Writes every part of the DSP's state that changes as it runs (not <see cref="MutedVoices"/>, a listener's choice).</summary>
+    public void Save(ref SpcStateWriter state)
+    {
+        state.Bytes(registers);
+        state.Bytes(MemoryMarshal.AsBytes(voices.AsSpan()));
+        state.Ints(firLeft);
+        state.Ints(firRight);
+        state.Int(firPosition);
+        state.Int(rateCounter);
+        state.Int(noise);
+        state.Int(keyOn);
+        state.Int(echoIndex);
+        state.Int(echoLimit);
+        state.Int(Address);
+    }
+
+    /// <summary>Restores what <see cref="Save"/> wrote.</summary>
+    public void Restore(ref SpcStateReader state)
+    {
+        state.Bytes(registers);
+        state.Bytes(MemoryMarshal.AsBytes(voices.AsSpan()));
+        state.Ints(firLeft);
+        state.Ints(firRight);
+        firPosition = state.Int();
+        rateCounter = state.Int();
+        noise = state.Int();
+        keyOn = state.Int();
+        echoIndex = state.Int();
+        echoLimit = state.Int();
+        Address = state.Int();
+    }
 
     public void Write(int register, byte value)
     {

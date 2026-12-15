@@ -22,6 +22,10 @@ public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
     private byte[] packetBuffer = new byte[4096];
     private OpusHead head;
     private float gain;
+    // The first link of a chained stream, where every seek lands.
+    private readonly OpusHead firstHead;
+    private readonly OpusMultistream firstMultistream;
+    private readonly uint firstSerial;
     private int pcmStart;
     private int pcmEnd;
     private long decodedEnd;
@@ -44,7 +48,9 @@ public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
         this.audioStart = audioStart;
         TotalFrames = totalFrames;
         streamEnd = packets.CanSeek ? packets.Pages.Length : -1;
-        multistream = new OpusMultistream(head);
+        multistream = firstMultistream = new OpusMultistream(head);
+        firstHead = head;
+        firstSerial = packets.SerialNumber;
         pcm = new float[OpusDecoder.MaxPacketFrames * head.Channels];
         gain = head.Gain;
         skipRemaining = head.PreSkip;
@@ -168,18 +174,21 @@ public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
             ended = true;
             return true;
         }
+        head = firstHead;
+        gain = firstHead.Gain;
+        multistream = firstMultistream;
         multistream.Reset();
         long target = frame + head.PreSkip;
-        if (OggSeeker.FindLastPageAtOrBefore(packets.Pages, packets.SerialNumber, audioStart, streamEnd, target - PreRollFrames, out long offset, out long granule) && granule > 0)
+        if (OggSeeker.FindLastPageAtOrBefore(packets.Pages, firstSerial, audioStart, streamEnd, target - PreRollFrames, out long offset, out long granule) && granule > 0)
         {
-            packets.SeekToPage(offset);
+            packets.SeekToPage(offset, firstSerial);
             anchored = false;
             seekTarget = target;
             skipRemaining = 0;
             decodedEnd = 0;
             return true;
         }
-        packets.SeekToPage(audioStart);
+        packets.SeekToPage(audioStart, firstSerial);
         anchored = true;
         decodedEnd = 0;
         skipRemaining = target;

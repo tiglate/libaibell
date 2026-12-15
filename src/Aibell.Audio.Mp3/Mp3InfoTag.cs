@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 
 namespace Aibell.Audio.Mp3;
 
-/// <summary>The Xing/Info header (and the LAME extension) found in the first frame of many files: frame count and the encoder delay and padding for gapless playback.</summary>
+/// <summary>The Xing/Info header (and the LAME extension) or the Fraunhofer VBRI header found in the first frame of many files: frame count and the encoder delay and padding for gapless playback.</summary>
 internal readonly record struct Mp3InfoTag(int Frames, int EncoderDelay, int EncoderPadding, bool HasGaplessInfo)
 {
     /// <summary>The samples every decoder adds before the first sample of the signal.</summary>
@@ -15,8 +15,13 @@ internal readonly record struct Mp3InfoTag(int Frames, int EncoderDelay, int Enc
         int offset = header.HeaderAndSideLength;
         if (frame.Length >= 36 + 4 && frame.Slice(36, 4).SequenceEqual("VBRI"u8))
         {
-            // The Fraunhofer variant: a frame without audio; only its frame count is used.
-            tag = new Mp3InfoTag(frame.Length >= 36 + 18 ? BinaryPrimitives.ReadInt32BigEndian(frame[(36 + 14)..]) : 0, 0, 0, false);
+            // The Fraunhofer variant, 32 bytes after the header: a frame without audio. Its fields (big-endian) are a version, a delay, a
+            // quality, the stream's bytes and frames, then a seek table of byte counts of groups of frames. Only the frame count of version 1,
+            // the one version in use, is read. The frame index of Mp3Decoder seeks exactly, so the table adds nothing. No published
+            // description says what unit the delay is in or how a decoder applies it (FFmpeg, mpg123, Rockbox and MediaInfo all skip it), so
+            // VBRI files are not trimmed.
+            bool version1 = frame.Length >= 36 + 18 && BinaryPrimitives.ReadUInt16BigEndian(frame[(36 + 4)..]) == 1;
+            tag = new Mp3InfoTag(version1 ? Math.Max(0, BinaryPrimitives.ReadInt32BigEndian(frame[(36 + 14)..])) : 0, 0, 0, false);
             return true;
         }
         if (frame.Length < offset + 8) return false;
