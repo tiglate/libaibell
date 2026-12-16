@@ -67,6 +67,32 @@ public class CdSecureRipTests
     }
 
     [Test]
+    public void ManySectorsInDoubt_AreReadAgainInRounds_WithOneCacheDefeatPerRound()
+    {
+        // 200 sectors read wrong (differently) in both passes: every round empties the cache once and reads all of them again.
+        FakeDisc disc = new(3000);
+        for (int lba = 300; lba < 500; lba++) disc.CorruptReadsLeft[lba] = 2;
+        CdRipOptions options = new() { CacheDefeatSectors = 64, WindowSectors = 1024 };
+        using MemoryStream output = new();
+        CdRipReport report = CdSecureRip.Rip(disc, 0, 1024, 3000, output, options);
+        Assert.That(output.ToArray(), Is.EqualTo(Expected(0, 1024L * Frames, 3000)));
+        Assert.That(report.IsSecure, Is.True);
+        // Each sector: two wrong passes, then two right re-reads (one per round).
+        Assert.That(report.Rereads, Is.EqualTo(200 * 2));
+        // Cache defeats: before the second pass and before each of the two rounds, 64 sectors in 4 reads each.
+        Assert.That(disc.Requests.Count(r => r.Lba >= 3000 - 64), Is.EqualTo(3 * 4));
+    }
+
+    [Test]
+    public void ASectorWithNoReadsLeft_IsNotReadAgain()
+    {
+        FakeDisc disc = new(200);
+        disc.BadSectors.Add(20);
+        (CdRipReport report, _) = Rip(disc, 10, 30, 200, new CdRipOptions { MinimumMatches = 1, MaximumReads = 1, CacheDefeatSectors = 0 });
+        Assert.That((report.Rereads, report.SuspectSectors.Single(), report.UnreadableSectors.Single()), Is.EqualTo((0, 20, 20)));
+    }
+
+    [Test]
     public void SectorsWhoseCopiesNeverAgree_AreReportedAsSuspect()
     {
         FakeDisc disc = new(200);

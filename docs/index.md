@@ -76,7 +76,7 @@ while ((frames = decoder.Read(buffer, 4096)) > 0)
 | [Ogg](wiki/Ogg.md) | `Aibell.Audio.Ogg` | <span class="badge badge-container">container</span> | page and packet readers, bisection seeking |
 | [MIDI](wiki/MIDI.md) | `Aibell.Audio.Midi` | <span class="badge badge-synth">synthesis</span> | built-in synthesizer or SoundFont 2/3 banks |
 | [SPC](wiki/SPC.md) | `Aibell.Audio.Spc` | <span class="badge badge-synth">emulation</span> | SNES SPC700 + S-DSP, ID666 tags, `.rsn` sets |
-| [Audio CD](wiki/CDDA.md) | `Aibell.Audio.Cdda` | <span class="badge badge-lossless">PCM</span> | digital extraction, secure rips and AccurateRip checks on Linux and Windows |
+| [Audio CD](wiki/CDDA.md) | `Aibell.Audio.Cdda` | <span class="badge badge-lossless">PCM</span> | digital extraction, secure rips and AccurateRip lookups and checks on Linux and Windows |
 | [GSM 06.10](wiki/GSM-610.md) | `Aibell.Audio.Core` | <span class="badge badge-lossy">speech</span> | raw `.gsm`, WAV, AIFF-C, QuickTime, exact seeks |
 | [RAR](wiki/RAR.md) | `Aibell.Archive.Rar` | <span class="badge badge-container">archive</span> | RAR 1.5–4.x and RAR 5, solid and multi-volume |
 

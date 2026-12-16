@@ -55,7 +55,11 @@ performer (else the disc performer), the disc title as the album.
 | CD-Text | READ TOC/PMA/ATIP format 5 through `SG_IO` | `IOCTL_CDROM_READ_TOC_EX` (CD-Text format) |
 
 `SG_IO` sends SCSI commands to the drive; the kernel allows these read-only ones on a device opened for reading, so the `cdrom` group is
-still all that is needed.
+still all that is needed. On Linux the audio itself is read the same way, with READ CD, rather than with the `CDROMREADAUDIO` ioctl: after
+one failed read that ioctl drops to one frame per command until the drive is reconnected, which makes a rip of a scratched disc crawl.
+
+Drives find an ISRC by scanning the sub-channel, and some now and then answer with the previous track's. `ReadIsrc` therefore asks until two
+answers in a row agree (at most five times) and returns null if they never do.
 
 ## Scratches
 
@@ -89,7 +93,7 @@ flowchart LR
     P1[Read a window<br/>≈ 2.4 MB] --> X[Read far away<br/>to empty the cache] --> P2[Read the window again]
     P2 --> M{Each sector:<br/>2 copies agree?}
     M -->|yes| W[Write it]
-    M -->|no| R[Empty the cache,<br/>read it again]
+    M -->|no| R[Empty the cache once,<br/>read every such sector again]
     R --> M
     R -->|16 reads| S[Suspect: keep the<br/>most frequent copy]
     S --> W
@@ -100,8 +104,11 @@ flowchart LR
 | `ReadOffset` | 0 | the drive's read offset correction in frames: track frame `n` is the drive's frame `n + ReadOffset` (±2,940 at most) |
 | `MinimumMatches` | 2 | identical copies needed to accept a sector (1: no verification) |
 | `MaximumReads` | 16 | reads of one sector before it is reported as suspect |
-| `CacheDefeatSectors` | 2,048 | sectors read at the other end of the disc before each re-read (0: none) |
+| `CacheDefeatSectors` | 2,048 | sectors read at the other end of the disc before the second pass and each round of re-reads (0: none) |
 | `WindowSectors` | 1,024 | sectors read and compared at once |
+
+Re-reads go in rounds: the sectors of a window that are still in doubt are read again together, after one cache-defeat read, so a scratched
+window costs one far seek per round instead of one per sector.
 
 Frames that the offset moves before the start of the disc or into the lead-out cannot be read by most drives; they are written as silence
 and counted in `CdRipReport.EdgeFrames`. On a disc with a data session after the audio, frames moved past the last audio track are
@@ -111,15 +118,28 @@ that the drive gave the same audio each time, not that it is the disc's: that ta
 
 ## AccurateRip
 
-AccurateRip compares a rip with checksums of other people's copies of the same disc. The library computes everything needed and checks a
-database file offline; it does not fetch the file (its operator allows third-party access only by agreement) or submit results.
+AccurateRip compares a rip with checksums of other people's copies of the same disc. The library computes the checksums and the disc's key,
+fetches the disc's file from the database (`AccurateRipLookup`) and checks the rip against it. It does not submit results.
 
 ```csharp
 CdRipReport report = CdSecureRip.Rip(drive, toc, track, pcm, new CdRipOptions { ReadOffset = 6 });
 AccurateRipDiscId disc = AccurateRipDiscId.FromTableOfContents(toc);        // disc.LookupPath names the database file
-AccurateRipDatabase database = AccurateRipDatabase.Parse(fileBytes, disc);
-AccurateRipTrackResult result = AccurateRipVerifier.VerifyTrack(database, audioTrackPosition, report.AccurateRip!.Value);
+
+using HttpClient http = new();
+http.DefaultRequestHeaders.UserAgent.ParseAdd("MyRipper/1.0");             // name your application
+AccurateRipDatabase? database = await AccurateRipLookup.LookupAsync(http, disc);   // null: the disc is not in the database
+AccurateRipTrackResult result = AccurateRipVerifier.VerifyTrack(database!, audioTrackPosition, report.AccurateRip!.Value);
 ```
+
+The lookup is one HTTP GET of `http://www.accuraterip.com/accuraterip/{h0}/{h1}/{h2}/dBAR-{N}-{ID1}-{ID2}-{IDc}.bin`, where h0, h1 and
+h2 are ID1's last three hex digits, last first. The file holds checksums and confidences, not audio, and is capped at 16 MiB. A 404 means
+the disc is not in the database; other errors throw `HttpRequestException`. The file is served over plain HTTP without a signature.
+`AccurateRipDatabase.Parse` reads a file obtained some other way.
+
+> [!IMPORTANT]
+> AccurateRip's operator, Illustrate, requires its prior agreement for third-party applications that query the database, and a
+> commercial licence for commercial use. The library only provides the means: an application that calls `AccurateRipLookup` must obtain
+> that permission itself.
 
 | Type | Does |
 | --- | --- |
@@ -155,14 +175,16 @@ Implement `ICdAudioReader.ReadSectors` to play from an image file, a network dri
 
 - Raw sub-channel data (P–W, such as CD+G graphics) is not read. CD-Text in MS-JIS is skipped, and the CD-Text CRC is not checked.
 - Pre-emphasis is reported (`CdTrack.HasPreEmphasis`) but not undone.
-- None of the drive queries (table of contents, CD-Text, ISRCs, catalog number) has run against a real drive yet: only the parsing, the
-  struct layouts and the constants are tested.
-- No C2 error pointers. Whether the cache-defeat reads empty a drive's cache depends on the drive, and they have not run against a real
-  one.
-- AccurateRip is offline: the database file must be fetched by the caller, and results are not submitted. The key of an Enhanced CD ends
-  at the last audio track; whether the database uses that end or the disc's lead-out is not confirmed. On a disc that starts with a data
-  track, the first and last audio tracks are taken as the checksums' first and last. AccurateRip result tags are neither read nor
-  written.
+- The Windows reader has not run against a real drive: only its parsing, struct layouts and constants are tested. The Linux reader has
+  read a disc's table of contents and ISRCs and made a secure rip that AccurateRip verified; the catalog number and CD-Text were only seen
+  absent.
+- No C2 error pointers, so every sector is read at least twice. Whether the cache-defeat reads empty a drive's cache depends on the drive.
+- AccurateRip results are not submitted. The key of an Enhanced CD ends at the last audio track; whether the database uses that end or the
+  disc's lead-out is not confirmed. On a disc that starts with a data track, the first and last audio tracks are taken as the checksums'
+  first and last.
+- AccurateRip result tags are neither read nor written. Rippers store them as `AccurateRipDiscID` (the disc key, `-` and the track
+  number) and `AccurateRipResult` (a status and the file's v2 checksum in square brackets), but only the "not in database" status has
+  been seen, so the wording of a verified result is unknown. Verification reads the audio, never these tags.
 - macOS is not supported (`PlatformNotSupportedException`).
 
 ## See also

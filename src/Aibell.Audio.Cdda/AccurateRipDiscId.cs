@@ -12,8 +12,9 @@ namespace Aibell.Audio.Cdda;
 /// AccurateRip part (the track count and both sums count the audio tracks only, numbered from 1) but stay in the CDDB-style identifier.
 /// </para>
 /// <para>
-/// This library does not fetch the file. AccurateRip's operator allows third-party access to its database only by prior agreement; a caller
-/// that has one fetches the file and hands its bytes to <see cref="AccurateRipDatabase.Parse"/>.
+/// <see cref="AccurateRipLookup"/> fetches the file; a caller that gets it some other way hands its bytes to
+/// <see cref="AccurateRipDatabase.Parse"/>. AccurateRip's operator requires its agreement for third-party applications that query the
+/// database: see <see cref="AccurateRipLookup"/>.
 /// </para>
 /// </remarks>
 /// <param name="TrackCount">The number of audio tracks, 1 to 99.</param>

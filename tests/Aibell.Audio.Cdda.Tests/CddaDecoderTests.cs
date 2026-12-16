@@ -184,11 +184,20 @@ public sealed class CddaDecoderTests
     }
 
     [Test]
-    public void LinuxRequestStruct_MatchesTheKernelLayout()
+    public void LinuxReadCommand_IsReadCdForAudio()
     {
-        // struct cdrom_read_audio: union (4), format (1) + padding, int nframes, pointer. 24 bytes with 8-byte pointers, 16 with 4-byte ones.
-        Assert.That(Marshal.SizeOf<LinuxCdAudioReader.ReadAudioRequest>(), Is.EqualTo(IntPtr.Size == 8 ? 24 : 16));
-        Assert.That(Marshal.OffsetOf<LinuxCdAudioReader.ReadAudioRequest>(nameof(LinuxCdAudioReader.ReadAudioRequest.Frames)), Is.EqualTo((IntPtr)8));
+        // READ CD: CD-DA sectors, LBA and count big-endian, user data only.
+        Assert.That(LinuxCdAudioReader.ReadCdCommand(0x01020304, 26), Is.EqualTo(new byte[] { 0xBE, 0x04, 1, 2, 3, 4, 0, 0, 26, 0x10, 0, 0 }));
+        Assert.That(LinuxCdAudioReader.ReadCdCommand(-150, 1)[2..6], Is.EqualTo(new byte[] { 0xFF, 0xFF, 0xFF, 0x6A }));
+        Assert.That(LinuxCdAudioReader.MaxSectorsPerCommand * CddaDecoder.SectorBytes, Is.LessThanOrEqualTo(64 * 1024));
+        // Sense data: NOT READY with "medium not present" means no disc; other errors are read failures.
+        byte[] sense = new byte[18];
+        sense[2] = 0x02;
+        sense[12] = 0x3A;
+        Assert.That(LinuxCdAudioReader.NoDisc(sense), Is.True);
+        sense[2] = 0x03;
+        Assert.That(LinuxCdAudioReader.NoDisc(sense), Is.False);
+        Assert.That(LinuxCdAudioReader.NoDisc(sense.AsSpan(0, 8)), Is.False);
     }
 
     [Test]
