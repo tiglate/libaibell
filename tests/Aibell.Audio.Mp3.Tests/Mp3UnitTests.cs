@@ -164,6 +164,18 @@ public class Mp3UnitTests
         int skip = (lame.EncoderDelay + Mp3InfoTag.DecoderDelay) * 2;
         Assert.That(whole.AsSpan(skip, trimmed.Length).ToArray(), Is.EqualTo(trimmed));
 
+        // The delay word (a big-endian 16-bit value) changes nothing: 0x0240 plays like 0.
+        byte[] delayed = (byte[])vbri.Clone();
+        BinaryPrimitives.WriteUInt16BigEndian(delayed.AsSpan(start + 36 + 6), 0x0240);
+        using Mp3Decoder withDelay = Mp3Decoder.Open(new MemoryStream(delayed));
+        Assert.That(withDelay.TotalFrames, Is.EqualTo(decoder.TotalFrames));
+        Assert.That(Mp3FixtureTests.DecodeAll(withDelay), Is.EqualTo(whole));
+        // A seek to 0 starts at the first audio frame, as the decode from the start does: the VBRI frame is skipped once.
+        Assert.That(withDelay.Seek(0), Is.True);
+        float[] start0 = new float[4096 * 2];
+        Assert.That(withDelay.Read(start0, 4096), Is.EqualTo(4096));
+        Assert.That(start0, Is.EqualTo(whole.AsSpan(0, start0.Length).ToArray()));
+
         // On a forward-only stream the length comes from the VBRI frame count.
         using Mp3Decoder forward = Mp3Decoder.Open(new Aibell.Audio.Wav.Tests.ForwardOnlyStream(vbri));
         Assert.That(forward.TotalFrames, Is.EqualTo((long)lame.Frames * 1152));
