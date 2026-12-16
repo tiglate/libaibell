@@ -40,7 +40,17 @@ public sealed class RarEntry
 
     internal int UnpackVersion { get; set; }
 
-    internal bool IsEncrypted { get; set; }
+    /// <summary>True for a RAR 5 file compressed with algorithm version 1, whose code tables have 80 distance slots instead of 64.</summary>
+    internal bool HasLargeDistanceTable { get; set; }
+
+    /// <summary>True for a file whose data is encrypted: extracting it needs a password (see <see cref="RarArchive.Extract(RarEntry, string?)"/>).</summary>
+    public bool IsEncrypted { get; internal set; }
+
+    /// <summary>True for a file of a RAR 1.3/1.4 archive, whose checksum is <see cref="Checksum16"/> and whose cipher is the RAR 1.3 one.</summary>
+    internal bool IsRar13 { get; set; }
+
+    /// <summary>The 16-bit checksum of the unpacked data of a RAR 1.3/1.4 file (these archives store no CRC-32).</summary>
+    internal ushort? Checksum16 { get; set; }
 
     /// <summary>True while the file's data goes on in a volume that has not been read (a missing volume).</summary>
     internal bool IsSplit { get; set; }
@@ -55,10 +65,11 @@ public sealed class RarEntry
 }
 
 /// <summary>
-/// Reads RAR archives (the 1.5-4.x format and RAR 5.0) in memory: stored files and files compressed with the RAR 3.x/4.x and 5.0 algorithms,
-/// including solid archives and multi-volume sets (a file split over volumes is joined back; see <see cref="VolumeName"/>). An instance is not
-/// thread-safe (it keeps the decoder state of the solid chain). Encrypted entries and headers and the old RAR 1.x/2.x compression are refused with
-/// <see cref="NotSupportedException"/>: no approved source describes RAR encryption. Damaged data raises <see cref="InvalidDataException"/>.
+/// Reads RAR archives (the 1.3/1.4 format, the 1.5-4.x format and RAR 5.0) in memory: stored files and files compressed with the RAR 1.3-1.5,
+/// 3.x/4.x and 5.0 algorithms (and RAR 7.0's version 1), including solid archives and multi-volume sets (a file split over volumes is joined
+/// back; see <see cref="VolumeName"/>). An instance is not thread-safe (it keeps the decoder state of the solid chain). Files encrypted with the
+/// RAR 1.3/1.4 cipher are extracted with a password; other encrypted entries, encrypted headers and the RAR 2.x compression are refused with
+/// <see cref="NotSupportedException"/>. Damaged data raises <see cref="InvalidDataException"/>.
 /// </summary>
 /// <example>
 /// <code language="csharp">
@@ -78,11 +89,13 @@ public sealed class RarArchive
     /// <summary>The largest file unpacked (into memory).</summary>
     public const long MaxEntryBytes = 1L << 29;
 
+    private static readonly byte[] Signature13 = [0x52, 0x45, 0x7E, 0x5E];
     private static readonly byte[] Signature4 = [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00];
     private static readonly byte[] Signature5 = [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00];
     private const int MaxSfxScan = 1 << 20;
     private const int MaxWindow = 1 << 28;
     private const int MaxVolumes = 10000;
+    private const int Rar13FileHeader = 21;
 
     // The volume whose headers are being read; entries keep their own (RarEntry.Data).
     private byte[] data;
@@ -91,6 +104,7 @@ public sealed class RarArchive
     private int volume;
     private Rar3Decoder? decoder3;
     private Rar5Decoder? decoder5;
+    private Rar15Decoder? decoder15;
     private int decoderNext = -1;
     private int windowSize;
 
@@ -102,7 +116,8 @@ public sealed class RarArchive
     /// <summary>True when the stream starts a RAR archive (after an optional self-extractor stub).</summary>
     /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
     /// <returns>True when the bytes match; false says nothing about other formats.</returns>
-    public static bool Sniff(ReadOnlySpan<byte> head) => head.StartsWith(Signature4) || head.StartsWith(Signature5);
+    public static bool Sniff(ReadOnlySpan<byte> head) =>
+        head.StartsWith(Signature4) || head.StartsWith(Signature5) || head.Length >= 7 && head.StartsWith(Signature13) && (head[4] | head[5] << 8) >= 7;
 
     /// <summary>
     /// Reads an archive. The later volumes of a set are opened next to a local file (a <see cref="FileStream"/>) by <see cref="VolumeName"/>;
@@ -201,13 +216,18 @@ public sealed class RarArchive
 
     private void ReadHeaders(Func<int, byte[]?> nextVolume)
     {
-        bool firstRar5 = false;
+        Format first = Format.Rar4;
         for (volume = 0; ; volume++)
         {
-            int start = FindSignature(out bool rar5);
-            if (volume == 0) firstRar5 = rar5;
-            else if (rar5 != firstRar5) throw new InvalidDataException("A volume of the RAR set has another format.");
-            bool more = rar5 ? ReadRar5(start + Signature5.Length) : ReadRar4(start + Signature4.Length);
+            int start = FindSignature(out Format format);
+            if (volume == 0) first = format;
+            else if (format != first) throw new InvalidDataException("A volume of the RAR set has another format.");
+            bool more = format switch
+            {
+                Format.Rar5 => ReadRar5(start + Signature5.Length),
+                Format.Rar13 => ReadRar13(start),
+                _ => ReadRar4(start + Signature4.Length),
+            };
             if (!more || volume >= MaxVolumes || nextVolume(volume + 1) is not { } next) break;
             data = next;
         }
@@ -224,24 +244,99 @@ public sealed class RarArchive
         windowSize = size;
     }
 
-    private int FindSignature(out bool rar5)
+    private enum Format
+    {
+        Rar13,
+        Rar4,
+        Rar5,
+    }
+
+    private int FindSignature(out Format format)
     {
         int limit = Math.Min(data.Length, MaxSfxScan + Signature5.Length);
         for (int i = 0; i + Signature4.Length <= limit; i++)
         {
-            if (data[i] != 0x52 || !data.AsSpan(i).StartsWith(Signature4.AsSpan(0, 6))) continue;
+            if (data[i] != 0x52) continue;
+            if (data.AsSpan(i).StartsWith(Signature13) && IsRar13Start(i))
+            {
+                format = Format.Rar13;
+                return i;
+            }
+            if (!data.AsSpan(i).StartsWith(Signature4.AsSpan(0, 6))) continue;
             if (i + 8 <= data.Length && data.AsSpan(i).StartsWith(Signature5))
             {
-                rar5 = true;
+                format = Format.Rar5;
                 return i;
             }
             if (data[i + 6] == 0)
             {
-                rar5 = false;
+                format = Format.Rar4;
                 return i;
             }
         }
         throw new InvalidDataException("This is not a RAR archive.");
+    }
+
+    // The four signature bytes could occur by chance in a self-extractor stub: the archive header must fit, and so must the first file
+    // header, if there is one, with a known method.
+    private bool IsRar13Start(int start)
+    {
+        if (start + 7 > data.Length) return false;
+        int headerLength = U16(start + 4);
+        if (headerLength < 7 || start + headerLength > data.Length) return false;
+        int file = start + headerLength;
+        if (file == data.Length) return true;
+        if (file + Rar13FileHeader > data.Length) return false;
+        int headerSize = U16(file + 10), nameSize = data[file + 19], method = data[file + 20];
+        return headerSize >= Rar13FileHeader + nameSize && file + headerSize <= data.Length && method <= 5;
+    }
+
+    // Reads one volume of a RAR 1.3/1.4 archive: the archive header (signature, its own length, flags), then file headers each followed by
+    // the file's data, up to the end of the data; true when the archive goes on in another volume.
+    private bool ReadRar13(int start)
+    {
+        int headerLength = U16(start + 4);
+        int archiveFlags = data[start + 6];
+        bool volumeSet = (archiveFlags & 0x01) != 0, solid = (archiveFlags & 0x08) != 0;
+        int position = start + headerLength;
+        while (position + Rar13FileHeader <= data.Length)
+        {
+            long packSize = U32(position);
+            long unpSize = U32(position + 4);
+            ushort checksum = U16(position + 8);
+            int headerSize = U16(position + 10);
+            uint dosTime = U32(position + 12);
+            int attributes = data[position + 16];
+            int fileFlags = data[position + 17];
+            int version = data[position + 18];
+            int nameSize = data[position + 19];
+            int method = data[position + 20];
+            if (headerSize < Rar13FileHeader + nameSize || position + headerSize > data.Length) throw new InvalidDataException("A RAR header is damaged or truncated.");
+            bool directory = (attributes & 0x10) != 0;
+
+            var entry = new RarEntry
+            {
+                Index = entries.Count,
+                Name = Encoding.Latin1.GetString(data, position + Rar13FileHeader, nameSize).Replace('\\', '/'),
+                Size = unpSize,
+                PackedSize = packSize,
+                IsDirectory = directory,
+                Modified = DosTime(dosTime),
+                Checksum16 = checksum,
+                DataOffset = position + headerSize,
+                IsStored = method == 0,
+                ContinuesSolid = solid,
+                IsRar13 = true,
+                // Version byte 2 is the RAR 1.3 algorithm; other values mark one this reader does not know.
+                UnpackVersion = version == 2 ? 13 : 10,
+                IsEncrypted = (fileFlags & 0x04) != 0,
+                DictionarySize = directory ? 0 : 0x10000,
+            };
+            if (entry.DataOffset + packSize > data.Length) throw new InvalidDataException("A RAR file is truncated.");
+            AddPart(entry, (fileFlags & 0x01) != 0, (fileFlags & 0x02) != 0);
+            position = entry.DataOffset + (int)packSize;
+        }
+        return volumeSet && pending is not null;
     }
 
     private ushort U16(int offset) => (ushort)(data[offset] | data[offset + 1] << 8);
@@ -353,6 +448,7 @@ public sealed class RarArchive
             pending.Parts!.Add(part);
             if (splitAfter) return;
             pending.Crc32 = entry.Crc32;
+            pending.Checksum16 = entry.Checksum16;
             pending.IsEncrypted |= entry.IsEncrypted;
             byte[] joined = new byte[pending.Parts.Sum(p => (long)p.Length) is var length and <= int.MaxValue ? (int)length
                 : throw new NotSupportedException("The RAR file is too large to unpack in memory.")];
@@ -377,6 +473,7 @@ public sealed class RarArchive
             entry.Parts = [part];
             entry.IsSplit = true;
             entry.Crc32 = null;
+            entry.Checksum16 = null;
             pending = entry;
         }
         entries.Add(entry);
@@ -549,9 +646,14 @@ public sealed class RarArchive
         if (nameLength == 0 || p + nameLength > end) throw new InvalidDataException("A RAR file name is damaged.");
         string name = Encoding.UTF8.GetString(data, p, nameLength);
 
+        // Compression information: algorithm version (bits 0-5), solid (6), method (7-9), dictionary exponent (10-14). Version 1 adds a
+        // dictionary fraction (15-19) and, with bit 20, keeps the version 0 algorithm while using the version 1 dictionary size.
         int version = info & 0x3F;
         int method = info >> 7 & 7;
-        int dictionaryShift = info >> 10 & 15;
+        int dictionaryShift = info >> 10 & 31;
+        int dictionaryFraction = version == 1 ? info >> 15 & 31 : 0;
+        bool versionZeroAlgorithm = (info & 0x100000) != 0;
+        long dictionaryBase = 0x20000L << dictionaryShift;
         bool directory = (fileFlags & 1) != 0;
         var entry = new RarEntry
         {
@@ -567,7 +669,8 @@ public sealed class RarArchive
             ContinuesSolid = (info & 0x40) != 0,
             IsRar5 = true,
             UnpackVersion = version,
-            DictionarySize = directory ? 0 : 0x20000L << dictionaryShift
+            HasLargeDistanceTable = version == 1 && !versionZeroAlgorithm,
+            DictionarySize = directory ? 0 : dictionaryBase + dictionaryBase * dictionaryFraction / 32
         };
         if ((fileFlags & 0x08) != 0) throw new NotSupportedException("RAR files of unknown size are not supported.");
         if (dataSize < 0 || (long)dataStart + dataSize > data.Length) throw new InvalidDataException("A RAR file is truncated.");
@@ -597,36 +700,121 @@ public sealed class RarArchive
     /// <returns>The unpacked bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
     /// <exception cref="ArgumentException">The entry belongs to another archive.</exception>
-    /// <exception cref="NotSupportedException">The entry is encrypted, uses RAR 1.x/2.x compression, or is larger than <see cref="MaxEntryBytes"/>.</exception>
-    /// <exception cref="InvalidDataException">The data is damaged, its CRC does not match, or it goes on in a volume that is missing.</exception>
-    public byte[] Extract(RarEntry entry)
+    /// <exception cref="RarPasswordException">The entry is encrypted with the RAR 1.3/1.4 cipher (see <see cref="Extract(RarEntry, string?)"/>).</exception>
+    /// <exception cref="NotSupportedException">The entry is encrypted with another cipher, uses RAR 2.x compression, or is larger than <see cref="MaxEntryBytes"/>.</exception>
+    /// <exception cref="InvalidDataException">The data is damaged, its checksum does not match, or it goes on in a volume that is missing.</exception>
+    public byte[] Extract(RarEntry entry) => Extract(entry, null);
+
+    /// <summary>
+    /// Unpacks one entry, decrypting it with <paramref name="password"/> when it is encrypted. Only the RAR 1.3/1.4 cipher is supported; its
+    /// password is taken one byte per character (Latin-1), and it has no check value, so a wrong password shows only as data that fails its
+    /// checksum. The files of a solid chain decoded before this one use the same password.
+    /// </summary>
+    /// <param name="entry">An entry of this archive's <see cref="Entries"/>.</param>
+    /// <param name="password">The password; null when there is none. It is ignored for entries that are not encrypted.</param>
+    /// <returns>The unpacked bytes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
+    /// <exception cref="ArgumentException">The entry belongs to another archive.</exception>
+    /// <exception cref="RarPasswordException">The entry is encrypted and <paramref name="password"/> is null, or the password is wrong (or the data damaged).</exception>
+    /// <exception cref="NotSupportedException">The entry is encrypted with another cipher than RAR 1.3/1.4's, uses RAR 2.x compression, or is larger than <see cref="MaxEntryBytes"/>.</exception>
+    /// <exception cref="InvalidDataException">The data is damaged, its checksum does not match, or it goes on in a volume that is missing.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// RarArchive archive = RarArchive.Open(File.OpenRead("OLD.RAR"));
+    /// RarEntry entry = archive.Entries[0];
+    /// byte[] data = entry.IsEncrypted ? archive.Extract(entry, "password") : archive.Extract(entry);
+    /// </code>
+    /// </example>
+    public byte[] Extract(RarEntry entry, string? password)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (entry.Index >= entries.Count || !ReferenceEquals(entries[entry.Index], entry)) throw new ArgumentException("The entry belongs to another archive.", nameof(entry));
         if (entry.IsDirectory) return [];
-        if (entry.IsEncrypted) throw new NotSupportedException("Encrypted RAR entries are not supported.");
+        CheckPassword(entry, password);
         if (entry.IsSplit) throw new InvalidDataException($"The rest of '{entry.Name}' is in a volume of the RAR set that is missing.");
         if (entry.Size > MaxEntryBytes) throw new NotSupportedException("The RAR file is too large to unpack in memory.");
 
         byte[] result;
-        if (entry.IsStored)
+        try
         {
-            if (entry.PackedSize != entry.Size) throw new InvalidDataException("A stored RAR file has two different sizes.");
-            result = entry.Data.AsSpan(entry.DataOffset, (int)entry.Size).ToArray();
+            if (entry.IsStored)
+            {
+                if (entry.PackedSize != entry.Size) throw new InvalidDataException("A stored RAR file has two different sizes.");
+                (byte[] bytes, int offset) = Payload(entry, password);
+                result = bytes.AsSpan(offset, (int)entry.Size).ToArray();
+            }
+            else result = Unpack(entry, password);
         }
-        else result = Unpack(entry);
+        catch (InvalidDataException e) when (entry.IsEncrypted)
+        {
+            throw new RarPasswordException($"The password of '{entry.Name}' is wrong, or its data is damaged.", e);
+        }
 
-        if (entry.Crc32 is { } expected && RarCrc32.Compute(result) != expected) throw new InvalidDataException($"The data of '{entry.Name}' fails its checksum.");
+        bool matches = entry.Crc32 is not { } crc || RarCrc32.Compute(result) == crc;
+        matches &= entry.Checksum16 is not { } sum || Checksum16(result) == sum;
+        if (!matches)
+        {
+            if (entry.IsEncrypted) throw new RarPasswordException($"The password of '{entry.Name}' is wrong, or its data is damaged.");
+            throw new InvalidDataException($"The data of '{entry.Name}' fails its checksum.");
+        }
         return result;
     }
 
-    private byte[] Unpack(RarEntry entry)
+    private static void CheckPassword(RarEntry entry, string? password)
+    {
+        if (!entry.IsEncrypted) return;
+        if (!UsesRar13Cipher(entry)) throw new NotSupportedException("Encrypted RAR entries are supported only with the RAR 1.3/1.4 cipher.");
+        if (password is null) throw new RarPasswordException($"'{entry.Name}' is encrypted: extracting it needs a password.");
+    }
+
+    // The RAR 1.3/1.4 container, and files of the later container marked with the RAR 1.3 algorithm, use the first RAR cipher.
+    private static bool UsesRar13Cipher(RarEntry entry) => entry.IsRar13 || !entry.IsRar5 && entry.UnpackVersion == 13;
+
+    // The packed bytes of an entry, decrypted into a copy when it is encrypted.
+    private static (byte[] Bytes, int Offset) Payload(RarEntry entry, string? password)
+    {
+        if (!entry.IsEncrypted) return (entry.Data, entry.DataOffset);
+        CheckPassword(entry, password);
+        byte[] copy = entry.Data.AsSpan(entry.DataOffset, (int)entry.PackedSize).ToArray();
+        Rar13Decrypt(copy, password!);
+        return (copy, 0);
+    }
+
+    // The RAR 1.3 cipher: three byte registers set from the password, stepped once per byte and subtracted from it.
+    private static void Rar13Decrypt(Span<byte> data, string password)
+    {
+        byte a = 0, b = 0, c = 0;
+        foreach (byte p in Encoding.Latin1.GetBytes(password))
+        {
+            a += p;
+            b ^= p;
+            c = byte.RotateLeft((byte)(c + p), 1);
+        }
+        for (int i = 0; i < data.Length; i++)
+        {
+            b += c;
+            a += b;
+            data[i] -= a;
+        }
+    }
+
+    // The RAR 1.3/1.4 data checksum: add each byte, then rotate the 16-bit sum left by one.
+    private static ushort Checksum16(ReadOnlySpan<byte> data)
+    {
+        ushort sum = 0;
+        foreach (byte value in data) sum = ushort.RotateLeft((ushort)(sum + value), 1);
+        return sum;
+    }
+
+    private byte[] Unpack(RarEntry entry, string? password)
     {
         if (entry.IsRar5)
         {
             if (entry.UnpackVersion > 1) throw new NotSupportedException("This RAR 5 compression version is not supported.");
         }
-        else if (entry.UnpackVersion < 29 || entry.UnpackVersion > 39) throw new NotSupportedException("RAR archives made by RAR 2.x or older are not supported.");
+        else if (entry.UnpackVersion is 13 or 15) { }
+        else if (entry.UnpackVersion == 10) throw new NotSupportedException("This RAR 1.3 compression variant is not supported.");
+        else if (entry.UnpackVersion < 29 || entry.UnpackVersion > 39) throw new NotSupportedException("RAR 2.x compression is not supported.");
 
         // A solid file needs the dictionary left by the compressed files before it; start the chain over unless it was just decoded.
         int previous = PreviousCompressed(entry.Index);
@@ -635,22 +823,19 @@ public sealed class RarArchive
             if (entry.ContinuesSolid)
             {
                 int first = FirstOfChain(entry.Index);
-                decoder3 = null;
-                decoder5 = null;
+                ResetDecoders();
                 for (int i = first; i < entry.Index; i++)
                 {
                     RarEntry earlier = entries[i];
                     if (earlier.IsStored || earlier.IsDirectory) continue;
-                    DecodeOne(earlier);
+                    if (earlier.IsSplit) throw new InvalidDataException($"The rest of '{earlier.Name}' is in a volume of the RAR set that is missing.");
+                    CheckPassword(earlier, password);
+                    DecodeOne(earlier, password);
                 }
             }
-            else
-            {
-                decoder3 = null;
-                decoder5 = null;
-            }
+            else ResetDecoders();
         }
-        return DecodeOne(entry);
+        return DecodeOne(entry, password);
     }
 
     private int PreviousCompressed(int index)
@@ -675,19 +860,35 @@ public sealed class RarArchive
         return first;
     }
 
-    private byte[] DecodeOne(RarEntry entry)
+    private void ResetDecoders()
     {
-        bool solid = entry.ContinuesSolid && (entry.IsRar5 ? decoder5 is not null : decoder3 is not null);
+        decoder3 = null;
+        decoder5 = null;
+        decoder15 = null;
+    }
+
+    private byte[] DecodeOne(RarEntry entry, string? password)
+    {
+        (byte[] bytes, int offset) = Payload(entry, password);
+        int length = (int)entry.PackedSize;
         byte[] result;
         if (entry.IsRar5)
         {
+            bool solid = entry.ContinuesSolid && decoder5 is not null;
             decoder5 ??= new Rar5Decoder(windowSize);
-            result = decoder5.Unpack(entry.Data, entry.DataOffset, (int)entry.PackedSize, entry.Size, solid);
+            result = decoder5.Unpack(bytes, offset, length, entry.Size, solid, entry.HasLargeDistanceTable);
+        }
+        else if (entry.UnpackVersion is 13 or 15)
+        {
+            bool solid = entry.ContinuesSolid && decoder15 is not null;
+            decoder15 ??= new Rar15Decoder();
+            result = decoder15.Unpack(bytes, offset, length, entry.Size, solid);
         }
         else
         {
+            bool solid = entry.ContinuesSolid && decoder3 is not null;
             decoder3 ??= new Rar3Decoder(Math.Min(windowSize, 1 << 22));
-            result = decoder3.Unpack(entry.Data, entry.DataOffset, (int)entry.PackedSize, entry.Size, solid);
+            result = decoder3.Unpack(bytes, offset, length, entry.Size, solid);
         }
         decoderNext = NextCompressed(entry.Index);
         return result;

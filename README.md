@@ -56,7 +56,7 @@ but managed code.
 | [SPC](docs/wiki/SPC.md) | `Aibell.Audio.Spc` | 🟣 emulation | SNES SPC700 + S-DSP, ID666 tags, voice muting, `.rsn` sets, any output rate through `AudioResampler` |
 | [Matroska / WebM](docs/wiki/Matroska.md) | `Aibell.Audio.Matroska` | 🔵 container | nine codec families, track selection, chapters, tags and cover art, read **and write**; WebM encryption with your key |
 | [Ogg](docs/wiki/Ogg.md) | `Aibell.Audio.Ogg` | 🔵 container | page and packet readers, bisection seeking |
-| [RAR](docs/wiki/RAR.md) | `Aibell.Archive.Rar` | 🔵 archive | RAR 1.5–4.x and RAR 5, solid and multi-volume |
+| [RAR](docs/wiki/RAR.md) | `Aibell.Archive.Rar` | 🔵 archive | RAR 1.3–4.x and RAR 5, solid and multi-volume |
 
 🟢 PCM / lossless · 🟠 lossy · 🟣 synthesized · 🔵 container / archive
 
@@ -272,5 +272,5 @@ The library is MIT licensed (see [LICENSE](LICENSE)), except:
 
 - `Aibell.Audio.Alac` is derived from Apple's ALAC sources and is Apache-2.0 (`src/Aibell.Audio.Alac/LICENSE.Alac`, `NOTICE`).
 - `Aibell.Audio.Opus` follows the Opus reference decoder; its notice is in `src/Aibell.Audio.Opus/COPYING.Opus`.
-- `Aibell.Archive.Rar` is written from libarchive's BSD-licensed RAR readers and public-domain PPMd code; see
+- `Aibell.Archive.Rar` is partially written from libarchive's BSD-licensed RAR readers and public-domain PPMd code; see
   `src/Aibell.Archive.Rar/COPYING.Rar`.

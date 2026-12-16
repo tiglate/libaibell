@@ -10,6 +10,7 @@
   <ItemGroup>
     <None Include="../fixtures/rar/**" Link="fixtures/rar/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/rar-sokolow/**" Link="fixtures/rar-sokolow/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/rar13/**" Link="fixtures/rar13/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Aibell.Archive.Rar/Aibell.Archive.Rar.csproj" />

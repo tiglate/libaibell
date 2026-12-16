@@ -15,6 +15,11 @@ Fixtures in this directory are synthetic and safe to redistribute. Do not commit
   RAR 3.93 for DOS wrote the `rar3` archives and RAR 6.0.2 the `rar5` ones, each plain, solid, locked (`-k`), with a recovery record
   (`-rr`) and, for RAR 3 only, with authenticity verification (`-av`, which current RAR no longer writes). The self-extracting
   executables of that set are left out. Update the set by copying the files again from a newer commit.
+- `rar13/` holds RAR 1.4 archives written by `generate-rar13.py`, since no program that still runs writes the format: a compressed stream
+  of literals and static-mode matches built to drive the decoder's adaptive tables through their limits (`literals.rar`, and
+  `encrypted.rar` with the password `secret`), a solid pair, stored files with a directory and an archive comment, a stored encrypted
+  file, and a stored file split over `volume.rar` and `volume.r00`. Their sources are in `rar13/source`. UnRAR extracts all of them
+  (`unrar t -psecret tests/fixtures/rar13/*.rar`), which is what checks the generator.
 - `artwork/` contains original geometric PNG covers. Regenerate them with
   `python3 tests/fixtures/generate-artwork.py`. Artwork tests embed them only in
   disposable media copies; application artwork reading never writes audio tags.
