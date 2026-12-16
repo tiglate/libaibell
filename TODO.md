@@ -85,8 +85,6 @@ here. Items are grouped by library and tagged by kind:
 
 ## Opus — `Aibell.Audio.Opus`
 
-- [ ] 🐛 Decoding `opus/hybrid_stereo_swb.opus` (in Ogg, and remuxed into WebM) allocates 1504 bytes on every pass, though `Read` should
-      allocate nothing (`opus_long.webm` allocates nothing). Found while testing encrypted WebM; the cause is not known yet.
 - [ ] 🎵 Channel mapping families 2 and 3 (ambisonics) are refused.
 - [ ] 🎵 In-band forward error correction (recovering a lost packet from the LBRR data of the next one) is not decoded: a lost packet is
       concealed.

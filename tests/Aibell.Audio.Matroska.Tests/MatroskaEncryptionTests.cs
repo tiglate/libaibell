@@ -156,7 +156,7 @@ public class MatroskaEncryptionTests
         Assert.That(again, Is.EqualTo(all));
     }
 
-    // Not the Opus fixture: its source (hybrid SWB Opus) allocates while decoding even in Ogg (TODO.md).
+    [TestCase("webm-opus.webm")]
     [TestCase("webm-vorbis.webm")]
     [TestCase("mka-flac.mka")]
     [TestCase("mka-aac.mka")]

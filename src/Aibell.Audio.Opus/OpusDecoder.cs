@@ -41,6 +41,9 @@ internal sealed class OpusDecoder
     private readonly RangeDecoder dec = new();
     private readonly FrameBuffers[] buffers;
     private readonly int[] sizes = new int[48];
+
+    // The two-byte CELT frame decoded to end a hybrid-to-SILK transition (RFC 6716 section 4.5.2); kept so that the switch allocates nothing.
+    private static readonly byte[] SilentCeltFrame = [0xFF, 0xFF];
     private int mode;
     private int bandwidth;
     private int frameSize = SampleRate / 400;
@@ -460,7 +463,7 @@ internal sealed class OpusDecoder
             if (prevMode == ModeHybrid && !(redundancy && celtToSilk && prevRedundancy))
             {
                 celt.Start = 0;
-                celt.Decode([0xFF, 0xFF], 0, 2, null, pcm, pcmOffset, F2_5);
+                celt.Decode(SilentCeltFrame, 0, 2, null, pcm, pcmOffset, F2_5);
             }
         }
 

@@ -9,9 +9,13 @@ internal static class CeltPitch
 {
     public const int LpcOrder = 24;
 
-    public static void Autocorr(ReadOnlySpan<float> x, Span<float> ac, ReadOnlySpan<float> window, int overlap, int lag, int n)
+    /// <summary>The scratch <see cref="Search"/> needs: a quarter of len and of len + maxPitch, and half of maxPitch.</summary>
+    public static int SearchScratchLength(int len, int maxPitch) => (len >> 2) + ((len + maxPitch) >> 2) + (maxPitch >> 1);
+
+    // scratch holds at least n floats, so that concealment allocates nothing.
+    public static void Autocorr(ReadOnlySpan<float> x, Span<float> ac, ReadOnlySpan<float> window, int overlap, int lag, int n, Span<float> scratch)
     {
-        float[] xx = new float[n];
+        Span<float> xx = scratch[..n];
         for (int i = 0; i < n; i++) xx[i] = x[i];
         for (int i = 0; i < overlap; i++)
         {
@@ -112,8 +116,8 @@ internal static class CeltPitch
         }
     }
 
-    /// <summary>Low-passes and halves the rate of the decoded history (both channels summed) for the pitch search.</summary>
-    public static void Downsample(float[][] x, int[] offsets, Span<float> xLp, int len, int channels)
+    /// <summary>Low-passes and halves the rate of the decoded history (both channels summed) for the pitch search; scratch holds len / 2 floats.</summary>
+    public static void Downsample(float[][] x, int[] offsets, Span<float> xLp, int len, int channels, Span<float> scratch)
     {
         for (int i = 1; i < len >> 1; i++) xLp[i] = .5f * (.5f * (x[0][offsets[0] + 2 * i - 1] + x[0][offsets[0] + 2 * i + 1]) + x[0][offsets[0] + 2 * i]);
         xLp[0] = .5f * (.5f * x[0][offsets[0] + 1] + x[0][offsets[0]]);
@@ -123,7 +127,7 @@ internal static class CeltPitch
             xLp[0] += .5f * (.5f * x[1][offsets[1] + 1] + x[1][offsets[1]]);
         }
         Span<float> ac = stackalloc float[5];
-        Autocorr(xLp, ac, default, 0, 4, len >> 1);
+        Autocorr(xLp, ac, default, 0, 4, len >> 1, scratch);
         ac[0] *= 1.0001f;
         for (int i = 1; i <= 4; i++) ac[i] -= ac[i] * (.008f * i) * (.008f * i);
         Span<float> lpc = stackalloc float[4];
@@ -141,12 +145,13 @@ internal static class CeltPitch
         Fir(xLp, lpc, xLp, len >> 1, 1, mem);
     }
 
-    public static int Search(ReadOnlySpan<float> xLp, ReadOnlySpan<float> y, int len, int maxPitch)
+    // scratch holds at least SearchScratchLength(len, maxPitch) floats, so that concealment allocates nothing.
+    public static int Search(ReadOnlySpan<float> xLp, ReadOnlySpan<float> y, int len, int maxPitch, Span<float> scratch)
     {
         int lag = len + maxPitch;
-        float[] xLp4 = new float[len >> 2];
-        float[] yLp4 = new float[lag >> 2];
-        float[] xcorr = new float[maxPitch >> 1];
+        Span<float> xLp4 = scratch[..(len >> 2)];
+        Span<float> yLp4 = scratch.Slice(len >> 2, lag >> 2);
+        Span<float> xcorr = scratch.Slice((len >> 2) + (lag >> 2), maxPitch >> 1);
         Span<int> best = stackalloc int[2];
         for (int j = 0; j < len >> 2; j++) xLp4[j] = xLp[2 * j];
         for (int j = 0; j < lag >> 2; j++) yLp4[j] = y[2 * j];
