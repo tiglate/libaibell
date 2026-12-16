@@ -54,7 +54,8 @@ public interface IResumablePacketCodec : IPacketCodec
 /// is the media frames [<c>presentStart</c>, <c>presentStart + presentLength</c>). Seeking decodes the codec's pre-roll before the target, so it
 /// lands on the same samples as playing from the start (exactly for codecs whose state converges within it), or, for an
 /// <see cref="IResumablePacketCodec"/>, decodes on from the earlier packet where the codec restores a saved state. A damaged packet becomes silence
-/// of its length. Decoding allocates nothing once the decoder is made.
+/// of its length. An encrypted track decrypts each packet with its <see cref="Decryptor"/> before the codec sees it. Decoding allocates nothing
+/// once the decoder is made.
 /// </summary>
 /// <example>
 /// Playing a codec of your own from a packet table you have built:
@@ -128,6 +129,12 @@ public sealed class PacketTrackDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>The tags of the file the track came from, as the container reader set them; <see cref="AudioTags.Empty"/> by default.</summary>
     public AudioTags Tags { get; init; } = AudioTags.Empty;
 
+    /// <summary>
+    /// Decrypts each packet (after the stripped prefix) before it is decoded, for an encrypted track; null for a clear one. A packet it cannot
+    /// decrypt is damaged. Disposed with the decoder when it is <see cref="IDisposable"/>.
+    /// </summary>
+    public IPacketDecryptor? Decryptor { get; init; }
+
     /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
     {
@@ -169,12 +176,13 @@ public sealed class PacketTrackDecoder : IAudioDecoder, IAudioTagSource
         return true;
     }
 
-    /// <summary>Disposes the codec (when it is <see cref="IDisposable"/>) and the stream.</summary>
+    /// <summary>Disposes the codec and the <see cref="Decryptor"/> (when they are <see cref="IDisposable"/>) and the stream.</summary>
     public void Dispose()
     {
         if (disposed) return;
         disposed = true;
         (codec as IDisposable)?.Dispose();
+        (Decryptor as IDisposable)?.Dispose();
         stream.Dispose();
     }
 
@@ -205,7 +213,7 @@ public sealed class PacketTrackDecoder : IAudioDecoder, IAudioTagSource
                 resumable?.BeforePacket(index);
                 if (stream.Position != offsets[index]) stream.Seek(offsets[index], SeekOrigin.Begin);
                 stream.ReadExactly(packet.AsSpan(prefix.Length, size));
-                frames = codec.Decode(packet.AsSpan(0, prefix.Length + size), pcm);
+                frames = Decryptor is null || Decryptor.TryDecrypt(index, packet.AsSpan(prefix.Length, size)) ? codec.Decode(packet.AsSpan(0, prefix.Length + size), pcm) : -1;
             }
             catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException or IndexOutOfRangeException or ArgumentException)
             {

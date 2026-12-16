@@ -7,6 +7,8 @@ namespace Aibell.Audio.Aac;
 /// block is and how big, how much of the decoded timeline the edit list keeps, and the AudioSpecificConfig from the <c>esds</c> box.
 /// QuickTime-style <c>wave</c> wrappers and sound description versions 0 to 2 are understood. Fragmented files (ISO/IEC 14496-12 8.8: an
 /// <c>mvex</c> box, samples in <c>moof</c>/<c>traf</c>/<c>trun</c> boxes after the movie box) are read by scanning the top-level fragments.
+/// An encrypted sample entry (<c>enca</c> whose original format is <c>mp4a</c>, ISO/IEC 23001-7) counts as AAC; its encryption data is kept
+/// for <see cref="CreateDecryptor"/>.
 /// </summary>
 internal sealed class Mp4AacTrack
 {
@@ -45,6 +47,15 @@ internal sealed class Mp4AacTrack
     public Mp4Timing Timing { get; }
 
     public int PacketCount => Sizes.Length;
+
+    /// <summary>The encryption data of an encrypted track; null for a clear one.</summary>
+    private Mp4TrackEncryption? Encryption { get; init; }
+
+    /// <summary>The 1-based sample description index of each packet (for decryption); empty for tracks that do not come from an MP4 file.</summary>
+    private int[] PacketDescriptions { get; init; } = [];
+
+    /// <summary>A decryptor for the packets of an encrypted track, or null. Throws <see cref="AudioKeyException"/> when a key is missing.</summary>
+    public Mp4SampleDecryptor? CreateDecryptor(AudioDecryptionKeys? keys) => Encryption?.CreateDecryptor(PacketDescriptions, keys);
 
     /// <summary>The file's iTunes-style tags; empty for tracks that do not come from an MP4 file (ADTS, Matroska).</summary>
     public AudioTags Tags { get; private set; } = AudioTags.Empty;
@@ -171,8 +182,9 @@ internal sealed class Mp4AacTrack
         List<Box> table = Children(movie, stbl.Start, stbl.End);
         if (Find(table, "stsd") is not { } stsd) return null;
 
-        List<byte[]?> descriptions = ReadSampleDescriptions(movie, stsd);
+        (List<byte[]?> descriptions, List<Mp4Protection?> protections) = ReadSampleDescriptions(movie, stsd);
         if (descriptions.Count == 0 || descriptions[0] is null) return null;
+        Mp4TrackEncryption? encryption = Mp4TrackEncryption.For(protections);
         if (Find(mdiaChildren, "mdhd") is not { } mdhd) throw new InvalidDataException("The AAC track has no media header.");
         uint mediaTimescale = ReadTimescale(movie, mdhd);
         if (mediaTimescale == 0) throw new InvalidDataException("The AAC track has no time scale.");
@@ -188,13 +200,14 @@ internal sealed class Mp4AacTrack
         if (count < sizes.Length) sizes = sizes[..count];
         long chunkCount = chunks.End - chunks.Start >= 8 ? BinaryPrimitives.ReadUInt32BigEndian(movie.AsSpan(chunks.Start + 4)) : 0;
         int[] packetDescriptions = Mp4SampleDescriptions.FromChunks(movie.AsSpan(stscBox.Start, stscBox.End - stscBox.Start), chunkCount, count);
+        encryption?.ReadSampleTable(stream, movie.AsSpan(stbl.Start, stbl.End - stbl.Start), packetDescriptions, fileLength);
         // Unfragmented: the time-to-sample table gives the timing, every run counted (also samples cut off by a short file).
         (long totalTicks, long uniformDelta) = ReadTicks(movie, sttsBox);
 
         if (Find(top, "mvex") is { } mvex && Find(trakChildren, "tkhd") is { } tkhd)
         {
             List<long> durations = ReadDurations(movie, sttsBox, count);
-            Mp4FragmentSamples fragments = new();
+            Mp4FragmentSamples fragments = new() { Encryption = encryption };
             fragments.Offsets.AddRange(offsets);
             fragments.Sizes.AddRange(sizes);
             fragments.Durations.AddRange(durations);
@@ -213,7 +226,9 @@ internal sealed class Mp4AacTrack
         return new Mp4AacTrack(configs[0], offsets, sizes, new Mp4Timing(mediaTimescale, movieTimescale, totalTicks, uniformDelta, edit, gapless, edits, unsupported))
         {
             Configs = configs,
-            PacketConfigs = packetConfigs
+            PacketConfigs = packetConfigs,
+            Encryption = encryption,
+            PacketDescriptions = packetDescriptions
         };
     }
 
@@ -373,28 +388,31 @@ internal sealed class Mp4AacTrack
         return BinaryPrimitives.ReadUInt32BigEndian(movie.AsSpan(tkhd.Start + at));
     }
 
-    // The ASC bytes of every sample entry (null for an entry that is not AAC); the first entry decides whether the track is AAC at all.
-    // Encrypted audio ('enca') and MP3 in MP4 are refused.
-    private static List<byte[]?> ReadSampleDescriptions(byte[] movie, Box stsd)
+    // The ASC bytes of every sample entry (null for an entry that is not AAC) and its protection (null for a clear entry); the first entry
+    // decides whether the track is AAC at all. An encrypted entry counts as its original format. MP3 in MP4 is refused.
+    private static (List<byte[]?> Configs, List<Mp4Protection?> Protections) ReadSampleDescriptions(byte[] movie, Box stsd)
     {
         if (stsd.End - stsd.Start < 16) throw new InvalidDataException("The sample description is damaged.");
         List<byte[]?> result = [];
+        List<Mp4Protection?> protections = [];
         foreach (Box entry in Children(movie, stsd.Start + 8, stsd.End))
         {
-            if (entry.Type == Type("enca") && result.Count == 0) throw new NotSupportedException("The MP4 audio is encrypted.");
-            if (entry.Type != Type("mp4a"))
+            ReadOnlySpan<byte> content = movie.AsSpan(entry.Start, entry.End - entry.Start);
+            if (Mp4Protection.FormatOf(entry.Type, content) != Type("mp4a"))
             {
-                if (result.Count == 0) return result;
+                if (result.Count == 0) return (result, protections);
                 result.Add(null);
+                protections.Add(null);
                 continue;
             }
+            protections.Add(Mp4Protection.Read(entry.Type, content));
             if (entry.End - entry.Start < 28) throw new InvalidDataException("The AAC sample entry is damaged.");
             int version = BinaryPrimitives.ReadUInt16BigEndian(movie.AsSpan(entry.Start + 8));
             int childStart = entry.Start + 28 + version switch { 1 => 16, 2 => 36, _ => 0 };
             Box esds = FindEsds(movie, childStart, entry.End) ?? throw new InvalidDataException("The AAC sample entry has no 'esds' box.");
             result.Add(ParseEsds(movie.AsSpan(esds.Start, esds.End - esds.Start)));
         }
-        return result;
+        return (result, protections);
     }
 
     private static Box? FindEsds(byte[] movie, int start, int end)

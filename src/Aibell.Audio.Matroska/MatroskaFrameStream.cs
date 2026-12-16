@@ -29,8 +29,8 @@ internal sealed class MatroskaFrameStream : Stream, IReopenable
     }
 
     /// <summary>
-    /// Another view of the same frames for a background reader: over a new handle to a local file, or over a copy of a file in memory (up to
-    /// 32 MB); null otherwise.
+    /// Another view of the same frames for a background reader: over a new handle to a local file, another view of a view (a decrypting one),
+    /// or over a copy of a file in memory (up to 32 MB); null otherwise.
     /// </summary>
     public Stream? Reopen()
     {
@@ -38,6 +38,7 @@ internal sealed class MatroskaFrameStream : Stream, IReopenable
         {
             FileStream { Name: { } name } when File.Exists(name) =>
                 new FileStream(name, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.SequentialScan),
+            IReopenable reopenable => reopenable.Reopen(),
             MemoryStream memory when memory.Length <= 32 << 20 => new MemoryStream(memory.ToArray(), writable: false),
             _ => null
         };

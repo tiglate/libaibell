@@ -66,6 +66,15 @@ internal sealed class Mp4AlacTrack
     /// <summary>The file's iTunes-style tags; <see cref="AudioTags.Empty"/> when it has none.</summary>
     public AudioTags Tags { get; private set; } = AudioTags.Empty;
 
+    /// <summary>The encryption data of an encrypted MP4 track; null for a clear one.</summary>
+    private Mp4TrackEncryption? Encryption { get; set; }
+
+    /// <summary>The 1-based sample description index of each packet (for decryption).</summary>
+    private int[] PacketDescriptions { get; set; } = [];
+
+    /// <summary>A decryptor for the packets of an encrypted track, or null. Throws <see cref="AudioKeyException"/> when a key is missing.</summary>
+    public Mp4SampleDecryptor? CreateDecryptor(AudioDecryptionKeys? keys) => Encryption?.CreateDecryptor(PacketDescriptions, keys);
+
     public static Mp4AlacTrack Read(Stream stream)
     {
         byte[] movie = ReadMovieBox(stream);
@@ -166,8 +175,9 @@ internal sealed class Mp4AlacTrack
         List<Box> table = Children(movie, stbl.Start, stbl.End);
         if (Find(table, "stsd") is not { } stsd) return null;
 
-        List<byte[]?> entries = ReadSampleDescriptions(movie, stsd);
+        (List<byte[]?> entries, List<Mp4Protection?> protections) = ReadSampleDescriptions(movie, stsd);
         if (entries.Count == 0 || entries[0] is null) return null;
+        Mp4TrackEncryption? encryption = Mp4TrackEncryption.For(protections);
 
         if (Find(table, "stsz") is not { } stszBox || Find(table, "stsc") is not { } stscBox || Find(table, "stts") is not { } sttsBox) throw new InvalidDataException("The ALAC track has no sample table.");
         Box? chunkBox = Find(table, "stco") ?? Find(table, "co64");
@@ -180,11 +190,12 @@ internal sealed class Mp4AlacTrack
         if (count < sizes.Length) sizes = sizes[..count];
         long chunkCount = chunks.End - chunks.Start >= 8 ? BinaryPrimitives.ReadUInt32BigEndian(movie.AsSpan(chunks.Start + 4)) : 0;
         int[] descriptions = Mp4SampleDescriptions.FromChunks(movie.AsSpan(stscBox.Start, stscBox.End - stscBox.Start), chunkCount, count);
+        encryption?.ReadSampleTable(stream, movie.AsSpan(stbl.Start, stbl.End - stbl.Start), descriptions, fileLength);
         AlacConfig config = AlacConfig.Parse(entries[Math.Min(descriptions.FirstOrDefault(1), entries.Count) - 1] ?? entries[0]!);
         long[] startFrames = ReadStartFrames(movie, sttsBox, count, config.FrameLength);
         if (Find(top, "mvex") is { } mvex && Find(trakChildren, "tkhd") is { } tkhd)
         {
-            Mp4FragmentSamples fragments = new();
+            Mp4FragmentSamples fragments = new() { Encryption = encryption };
             Mp4Fragments.Read(stream, movie.AsSpan(mvex.Start, mvex.End - mvex.Start), ReadTrackId(movie, tkhd), fileLength, int.MaxValue, fragments);
             if (fragments.Sizes.Count > 0)
             {
@@ -208,7 +219,7 @@ internal sealed class Mp4AlacTrack
         uint mediaTimescale = Find(mdiaChildren, "mdhd") is { } mdhd ? ReadTimescale(movie, mdhd) : 0;
         AlacSegment[]? presentation = Present(ReadEdits(movie, trakChildren), movieTimescale, mediaTimescale, config.SampleRate, startFrames[^1]);
         (byte[][] cookies, int[]? packetCookies) = UsedCookies(entries, descriptions);
-        return new Mp4AlacTrack(cookies, packetCookies, offsets, sizes, startFrames, presentation);
+        return new Mp4AlacTrack(cookies, packetCookies, offsets, sizes, startFrames, presentation) { Encryption = encryption, PacketDescriptions = descriptions };
     }
 
     // mvhd and mdhd: version and flags, then times (4 or 8 bytes each) and the time scale.
@@ -282,24 +293,29 @@ internal sealed class Mp4AlacTrack
 
     // The 'alac' atom (header included, which the cookie parser expects) of each sample entry, null for an entry that is not ALAC; an empty list
     // when the first entry is not ALAC.
-    private static List<byte[]?> ReadSampleDescriptions(byte[] movie, Box stsd)
+    // An encrypted entry ('enca', ISO/IEC 23001-7) counts as its original format; the protection of each entry comes with it.
+    private static (List<byte[]?> Cookies, List<Mp4Protection?> Protections) ReadSampleDescriptions(byte[] movie, Box stsd)
     {
         if (stsd.End - stsd.Start < 16) throw new InvalidDataException("The sample description is damaged.");
         List<byte[]?> cookies = [];
+        List<Mp4Protection?> protections = [];
         foreach (Box entry in Children(movie, stsd.Start + 8, stsd.End))
         {
-            if (entry.Type != Type("alac"))
+            ReadOnlySpan<byte> content = movie.AsSpan(entry.Start, entry.End - entry.Start);
+            if (Mp4Protection.FormatOf(entry.Type, content) != Type("alac"))
             {
-                if (cookies.Count == 0) return cookies;
+                if (cookies.Count == 0) return (cookies, protections);
                 cookies.Add(null);
+                protections.Add(null);
                 continue;
             }
+            protections.Add(Mp4Protection.Read(entry.Type, content));
             if (entry.End - entry.Start < 28) throw new InvalidDataException("The ALAC sample entry is damaged.");
             int version = BinaryPrimitives.ReadUInt16BigEndian(movie.AsSpan(entry.Start + 8));
             int childStart = entry.Start + 28 + version switch { 1 => 16, 2 => 36, _ => 0 };
             cookies.Add(FindCookie(movie, childStart, entry.End) ?? throw new InvalidDataException("The ALAC sample entry has no magic cookie."));
         }
-        return cookies;
+        return (cookies, protections);
     }
 
     private static long FrameLengthOf(List<byte[]?> entries, int description, AlacConfig fallback) =>

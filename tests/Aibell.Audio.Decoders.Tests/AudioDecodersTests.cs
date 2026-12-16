@@ -9,6 +9,7 @@ using Aibell.Audio.Mp3;
 using Aibell.Audio.Opus;
 using Aibell.Audio.Spc;
 using Aibell.Audio.Spc.Tests;
+using Aibell.Audio.Tests;
 using Aibell.Audio.Tta;
 using Aibell.Audio.Vorbis;
 using Aibell.Audio.Wav;
@@ -95,6 +96,43 @@ public class AudioDecodersTests
     public void Open_PassesOnTheTtaPasswordException()
     {
         Assert.Throws<AudioPasswordException>(() => AudioDecoders.Open(Fixture("tta/encrypted-stereo16.tta")));
+    }
+
+    [TestCase("aac-cbcs.m4a", "aac.m4a", typeof(Mp4AacDecoder))]
+    [TestCase("alac-cenc-ffmpeg.m4a", "alac.m4a", typeof(AlacDecoder))]
+    [TestCase("opus-cenc-ffmpeg.mp4", "opus.mp4", typeof(PacketTrackDecoder))]
+    public void Open_DecryptsEncryptedMp4WithTheKeys(string encryptedName, string clearName, Type type)
+    {
+        using IAudioDecoder clear = AudioDecoders.Open(Fixture("mp4-encrypted/" + clearName));
+        using IAudioDecoder encrypted = AudioDecoders.Open(Fixture("mp4-encrypted/" + encryptedName), EncryptedMp4Fixtures.Keys());
+        Assert.That(encrypted, Is.TypeOf(type));
+        Assert.That(EncryptedMp4Fixtures.ReadAll(encrypted), Is.EqualTo(EncryptedMp4Fixtures.ReadAll(clear)));
+    }
+
+    [Test]
+    public void Open_DecryptsEncryptedMatroskaWithTheKeys()
+    {
+        using IAudioDecoder clear = AudioDecoders.Open(Fixture("matroska-codecs/flac_stereo.mka"));
+        using IAudioDecoder encrypted = AudioDecoders.Open(Fixture("matroska-encrypted/mka-flac.mka"), EncryptedMp4Fixtures.Keys());
+        Assert.That(EncryptedMp4Fixtures.ReadAll(encrypted), Is.EqualTo(EncryptedMp4Fixtures.ReadAll(clear)));
+        AudioKeyException? error = Assert.Throws<AudioKeyException>(() => AudioDecoders.Open(Fixture("matroska-encrypted/mka-flac.mka")));
+        Assert.That(error!.KeyId, Is.EqualTo(EncryptedMp4Fixtures.KeyId));
+        using FileStream stream = File.OpenRead(Fixture("matroska-encrypted/mka-flac.mka"));
+        Assert.Throws<AudioKeyException>(() => AudioDecoders.Open(stream, new AudioDecryptionKeys()));
+        Assert.That(stream.Position, Is.Zero, "a failed open leaves the stream where it was");
+    }
+
+    [TestCase("aac-cbcs.m4a")]
+    [TestCase("alac-cenc-ffmpeg.m4a")]
+    [TestCase("opus-cenc-ffmpeg.mp4")]
+    public void Open_PassesOnTheMissingKeyException(string name)
+    {
+        // Not a NotSupportedException: the MP4 candidates must not swallow it and report a file without audio.
+        AudioKeyException? error = Assert.Throws<AudioKeyException>(() => AudioDecoders.Open(Fixture("mp4-encrypted/" + name)));
+        Assert.That(error!.KeyId, Is.EqualTo(EncryptedMp4Fixtures.KeyId));
+        using FileStream stream = File.OpenRead(Fixture("mp4-encrypted/" + name));
+        Assert.Throws<AudioKeyException>(() => AudioDecoders.Open(stream, new AudioDecryptionKeys()));
+        Assert.That(stream.Position, Is.Zero, "a failed open leaves the stream where it was");
     }
 
     [Test]

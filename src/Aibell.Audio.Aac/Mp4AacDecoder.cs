@@ -8,7 +8,8 @@ namespace Aibell.Audio.Aac;
 /// and the padding at the end are not played, and <see cref="TotalFrames"/> is the length that remains. Seeking decodes the block before the target to rebuild the filterbank overlap, so it is
 /// exact. A damaged block becomes silence of the same length; sixteen in a row end the stream with an <see cref="InvalidDataException"/>.
 /// The other profiles, and HE-AAC when <see cref="SbrHandling.Reject"/> is asked for, are refused when the file is opened
-/// (<see cref="NotSupportedException"/>). Decoding allocates nothing once the file is open.
+/// (<see cref="NotSupportedException"/>). An encrypted track (ISO/IEC 23001-7, <c>cenc</c> or <c>cbcs</c>) plays with the caller's keys
+/// (<see cref="Open(Stream, AudioDecryptionKeys)"/>). Decoding allocates nothing once the file is open.
 /// </summary>
 public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
 {
@@ -16,6 +17,7 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
 
     private readonly Stream stream;
     private readonly Mp4AacTrack track;
+    private readonly Mp4SampleDecryptor? decryptor;
     private readonly AacDecoder decoder = new();
     private readonly AacOutputFormat format;
     private readonly SbrHandling handling;
@@ -39,10 +41,11 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
     private long segmentStart;
     private bool aligned;
 
-    private Mp4AacDecoder(Stream stream, Mp4AacTrack track, SbrHandling handling, AacOutputFormat format)
+    private Mp4AacDecoder(Stream stream, Mp4AacTrack track, SbrHandling handling, AacOutputFormat format, Mp4SampleDecryptor? decryptor)
     {
         this.stream = stream;
         this.track = track;
+        this.decryptor = decryptor;
         this.format = format;
         this.handling = handling;
         decoder.SbrHandling = handling;
@@ -120,14 +123,35 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
     public static Mp4AacDecoder Open(Stream stream) => Open(stream, SbrHandling.Decode);
 
     /// <summary>
+    /// <see cref="Open(Stream)"/> for a file whose AAC track may be encrypted (ISO/IEC 23001-7 Common Encryption, schemes <c>cenc</c> and
+    /// <c>cbcs</c>): its samples are decrypted with <paramref name="keys"/>. A clear file opens as with <see cref="Open(Stream)"/>.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <param name="keys">The keys the caller holds for the file, or null.</param>
+    /// <returns>A decoder positioned at the first frame of the presentation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, the file has no AAC track of a profile this decoder plays, or its encryption
+    /// scheme is not supported.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    /// <exception cref="AudioKeyException">The track is encrypted and <paramref name="keys"/> lacks its key.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// AudioDecryptionKeys keys = new AudioDecryptionKeys().Add("0123456789abcdef0123456789abcdef", "00112233445566778899aabbccddeeff");
+    /// using Mp4AacDecoder decoder = Mp4AacDecoder.Open(File.OpenRead("protected.m4a"), keys);
+    /// </code>
+    /// </example>
+    public static Mp4AacDecoder Open(Stream stream, AudioDecryptionKeys? keys) => Open(stream, SbrHandling.Decode, keys);
+
+    /// <summary>
     /// <see cref="Open(Stream)"/> with a chosen SBR handling. With <see cref="SbrHandling.Decode"/> an implicit configuration is settled by a
     /// transactional packet-zero probe (P9): the first packet whose core decodes decides, on a throwaway decoder, and later SBR payloads are
     /// ignored for this track (Errata D4).
     /// </summary>
-    internal static Mp4AacDecoder Open(Stream stream, SbrHandling handling)
+    internal static Mp4AacDecoder Open(Stream stream, SbrHandling handling, AudioDecryptionKeys? keys = null)
     {
+        ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanSeek) throw new NotSupportedException("MP4 decoding needs a seekable stream.");
-        return Open(stream, Mp4AacTrack.Read(stream), handling);
+        return Open(stream, Mp4AacTrack.Read(stream), handling, keys);
     }
 
     /// <summary>
@@ -164,28 +188,42 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
         return Open(stream, Mp4AacTrack.Create(config, offsets, sizes, timing), SbrHandling.Decode);
     }
 
-    internal static Mp4AacDecoder Open(Stream stream, Mp4AacTrack track, SbrHandling handling)
+    internal static Mp4AacDecoder Open(Stream stream, Mp4AacTrack track, SbrHandling handling, AudioDecryptionKeys? keys = null)
     {
-        AacOutputFormat format = OutputFormat(stream, track, 0, handling);
+        Mp4SampleDecryptor? decryptor = track.CreateDecryptor(keys);
+        try
+        {
+            return Open(stream, track, handling, decryptor);
+        }
+        catch
+        {
+            decryptor?.Dispose();
+            throw;
+        }
+    }
+
+    private static Mp4AacDecoder Open(Stream stream, Mp4AacTrack track, SbrHandling handling, Mp4SampleDecryptor? decryptor)
+    {
+        AacOutputFormat format = OutputFormat(stream, track, 0, handling, decryptor);
         // P14: a track that switches sample entries plays when every configuration gives the same output (rate, channels, SBR mode and the
         // channel layout), so the switch is invisible past the decoder; anything else is refused rather than decoded at the wrong rate.
         for (int i = 1; i < track.Configs.Length; i++)
         {
-            if (OutputFormat(stream, track, i, handling) != format || track.Configs[i].ChannelConfiguration != track.Config.ChannelConfiguration
+            if (OutputFormat(stream, track, i, handling, decryptor) != format || track.Configs[i].ChannelConfiguration != track.Config.ChannelConfiguration
                 || !OrderOf(track.Configs[i]).AsSpan().SequenceEqual(OrderOf(track.Config)) || MaskOf(track.Configs[i]) != MaskOf(track.Config))
                 throw new NotSupportedException("The MP4 track switches between different audio configurations.");
         }
-        Mp4AacDecoder decoder = new(stream, track, handling, format);
+        Mp4AacDecoder decoder = new(stream, track, handling, format, decryptor);
         decoder.Start();
         return decoder;
     }
 
-    private static AacOutputFormat OutputFormat(Stream stream, Mp4AacTrack track, int configIndex, SbrHandling handling)
+    private static AacOutputFormat OutputFormat(Stream stream, Mp4AacTrack track, int configIndex, SbrHandling handling, Mp4SampleDecryptor? decryptor)
     {
         AudioSpecificConfig config = track.Configs[configIndex];
         if (config.Sbr == true && handling != SbrHandling.Decode) throw new NotSupportedException("HE-AAC (SBR) is not supported.");
         if (handling != SbrHandling.Decode) return AacOutputFormat.Core(config.SampleRate, config.Channels);
-        bool sbrSeen = config.Sbr is null && ProbeImplicitSbr(stream, track, configIndex);
+        bool sbrSeen = config.Sbr is null && ProbeImplicitSbr(stream, track, configIndex, decryptor);
         return AacOutputFormat.Resolve(config.SampleRate, config, sbrSeen, config.Channels, config.SingleSce);
     }
 
@@ -197,7 +235,7 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
     private static ProgramLayout? LayoutOf(AudioSpecificConfig config) => config.Program ?? ProgramLayout.Standard(config.ChannelConfiguration);
 
     // The packet-zero probe (P9) on the first packets that use configuration `configIndex`.
-    private static bool ProbeImplicitSbr(Stream stream, Mp4AacTrack track, int configIndex)
+    private static bool ProbeImplicitSbr(Stream stream, Mp4AacTrack track, int configIndex, Mp4SampleDecryptor? decryptor)
     {
         AacDecoder probe = new() { SbrHandling = SbrHandling.CoreOnly };
         AudioSpecificConfig config = track.Configs[configIndex];
@@ -211,6 +249,8 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
             {
                 stream.Seek(track.Offsets[index], SeekOrigin.Begin);
                 stream.ReadExactly(buffer.AsSpan(0, track.Sizes[index]));
+                // A packet that cannot be decrypted does not decide either.
+                if (decryptor is not null && !decryptor.TryDecrypt(index, buffer.AsSpan(0, track.Sizes[index]))) continue;
                 probe.Decode(config.CoreObjectType, config.SamplingIndex, config.ChannelConfiguration, buffer.AsSpan(0, track.Sizes[index]));
                 return probe.LastBlockHadEligibleFill;
             }
@@ -314,7 +354,11 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
     }
 
     /// <summary>Releases the decoder and disposes the stream it reads.</summary>
-    public void Dispose() => stream.Dispose();
+    public void Dispose()
+    {
+        decryptor?.Dispose();
+        stream.Dispose();
+    }
 
     // Decodes the first block now so implicit HE-AAC (SBR signalled inside the data) is refused at open time; then rewinds to the start of the audio.
     private void Start()
@@ -337,6 +381,7 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
         {
             if (stream.Position != track.Offsets[index]) stream.Seek(track.Offsets[index], SeekOrigin.Begin);
             stream.ReadExactly(packet.AsSpan(0, size));
+            if (decryptor is not null && !decryptor.TryDecrypt(index, packet.AsSpan(0, size))) throw new AacException("The packet's encryption data is damaged.");
             AudioSpecificConfig config = track.ConfigOf(index);
             if (!ReferenceEquals(config, activeConfig))
             {

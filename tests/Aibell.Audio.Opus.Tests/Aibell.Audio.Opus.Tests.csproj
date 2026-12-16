@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Aibell.Audio.Opus/Aibell.Audio.Opus.csproj" />
+    <Compile Include="../Aibell.Audio.Core.Tests/EncryptedMp4Fixtures.cs" Link="EncryptedMp4Fixtures.cs" />
     <Compile Include="../Aibell.Audio.Wav.Tests/WavBuilder.cs" Link="WavBuilder.cs" />
     <Compile Include="../Aibell.Audio.Ogg.Tests/OggTestWriter.cs" Link="OggTestWriter.cs" />
   </ItemGroup>
@@ -31,5 +32,6 @@
     <None Include="../fixtures/aac-mp4/stereo_44k.m4a" Link="fixtures/aac.m4a" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/generated/fixture.opus" Link="fixtures/generated/fixture.opus" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/generated/variants/tags-opus.mp4" Link="fixtures/variants/tags-opus.mp4" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/mp4-encrypted/opus*" Link="fixtures/mp4-encrypted/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

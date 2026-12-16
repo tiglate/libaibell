@@ -19,6 +19,12 @@ public sealed class Mp4FragmentSamples
 
     /// <summary>The 1-based sample description index of each sample.</summary>
     public List<int> Descriptions { get; } = [];
+
+    /// <summary>
+    /// The track's encryption data, when its sample entries are encrypted: <see cref="Mp4Fragments.Read"/> then appends each fragment sample's
+    /// auxiliary information to it. Null (the default) for a clear track.
+    /// </summary>
+    public Mp4TrackEncryption? Encryption { get; init; }
 }
 
 /// <summary>
@@ -72,13 +78,13 @@ public static class Mp4Fragments
                 if (size - headerSize > MaxFragmentBytes) throw new InvalidDataException("An MP4 movie fragment box is too large.");
                 byte[] moof = new byte[size - headerSize];
                 stream.ReadExactly(moof);
-                ReadMovieFragment(moof, start, trackId, defaultDuration, defaultSize, defaultDescription, fileLength, maxSampleBytes, samples);
+                ReadMovieFragment(stream, moof, start, trackId, defaultDuration, defaultSize, defaultDescription, fileLength, maxSampleBytes, samples);
             }
             stream.Seek(start + size, SeekOrigin.Begin);
         }
     }
 
-    private static void ReadMovieFragment(byte[] moof, long moofStart, uint trackId, uint trexDuration, uint trexSize, uint trexDescription, long fileLength,
+    private static void ReadMovieFragment(Stream stream, byte[] moof, long moofStart, uint trackId, uint trexDuration, uint trexSize, uint trexDescription, long fileLength,
         int maxSampleBytes, Mp4FragmentSamples samples)
     {
         // Without an explicit base, the first track fragment's data is based at the moof box and each later one follows the previous one's data.
@@ -113,8 +119,11 @@ public static class Mp4Fragments
             }
             if ((flags & 0x10) != 0 && fields.Length >= at + 4) size = BinaryPrimitives.ReadUInt32BigEndian(fields[at..]);
             long position = baseOffset;
+            int before = samples.Offsets.Count;
+            bool cut = false;
             foreach ((uint type, int start, int end) in parts)
             {
+                if (cut) break;
                 if (type != Trun || end - start < 8) continue;
                 ReadOnlySpan<byte> run = traf[start..end];
                 int runFlags = run[1] << 16 | run[2] << 8 | run[3];
@@ -149,7 +158,11 @@ public static class Mp4Fragments
                     {
                         if (sampleSize > maxSampleBytes) throw new InvalidDataException("An MP4 sample is implausibly large.");
                         // A sample that reaches past the end of the file (a cut-off download) ends the track there.
-                        if (position < 0 || position + sampleSize > fileLength) return;
+                        if (position < 0 || position + sampleSize > fileLength)
+                        {
+                            cut = true;
+                            break;
+                        }
                         samples.Offsets.Add(position);
                         samples.Sizes.Add((int)sampleSize);
                         samples.Durations.Add(sampleDuration);
@@ -158,6 +171,9 @@ public static class Mp4Fragments
                     position += sampleSize;
                 }
             }
+            if (id == trackId && samples.Encryption is { } encryption)
+                encryption.ReadTrackFragment(stream, traf, baseOffset, (int)Math.Min(description, int.MaxValue), samples.Offsets.Count - before, fileLength);
+            if (cut) return;
             dataEnd = position;
         }
     }

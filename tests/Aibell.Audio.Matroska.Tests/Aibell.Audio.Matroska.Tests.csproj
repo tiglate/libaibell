@@ -8,6 +8,10 @@
     <Using Include="NUnit.Framework" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Aibell.Audio.Core.Tests/EncryptedMp4Fixtures.cs" Link="EncryptedMp4Fixtures.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Aibell.Audio.Alac/Aibell.Audio.Alac.csproj" />
     <ProjectReference Include="../../src/Aibell.Audio.Matroska/Aibell.Audio.Matroska.csproj" />
     <ProjectReference Include="../../src/Aibell.Audio.Wav/Aibell.Audio.Wav.csproj" />
@@ -30,6 +34,7 @@
     <None Include="../fixtures/opus-surround/surround_6ch.opus" Link="fixtures/opus-surround/surround_6ch.opus" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/vorbis/stereo_44k_q3.ogg" Link="fixtures/vorbis/stereo_44k_q3.ogg" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/vorbis/surround_48k_q4.ogg" Link="fixtures/vorbis/surround_48k_q4.ogg" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/matroska-encrypted/*" Link="fixtures/matroska-encrypted/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/matroska-codecs/*" Link="fixtures/matroska-codecs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/aac-pce/*.m*a" Link="fixtures/aac-pce/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/tta/stereo_44k_s16.*" Link="fixtures/tta/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

@@ -138,6 +138,7 @@ decoder.Seek(decoder.SampleRate * 30L); // 0:30
 | `InvalidDataException` | Not this format, or damaged beyond concealment. |
 | `NotSupportedException` | A valid file using a feature this decoder does not implement, or a non-seekable stream where seeking is needed. |
 | `AudioPasswordException` | A protected TTA file without, or with the wrong, password. |
+| `AudioKeyException` | An encrypted MP4 file (Common Encryption) or WebM file (WebM encryption) opened without the key for its key ID (`KeyId`). |
 
 Damaged frames inside a file never throw: they play as silence of the same length.
 

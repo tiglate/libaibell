@@ -80,6 +80,8 @@ composer, genre, comments, copyright, track number and year.
 
 ## Limitations
 
+- An encrypted MP4 file (Common Encryption, `cenc` or `cbcs`) plays with your key: `AlacDecoder.Open(stream, keys)`; see
+  [AAC](AAC.md#encrypted-m4a-files).
 - Matroska `A_ALAC` is read by `MatroskaDecoder`. CAF files of other codecs are refused, and a CAF edit count or channel layout (`chan`)
   is not used: ALAC's own channel order applies.
 - A dwell (media rate 0) plays as silence for its duration. An edit list with any other rate than 0 or 1, which ISO/IEC 14496-12 does not

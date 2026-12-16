@@ -8,6 +8,9 @@
     <Using Include="NUnit.Framework" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Aibell.Audio.Core.Tests/EncryptedMp4Fixtures.cs" Link="EncryptedMp4Fixtures.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/Aibell.Audio.Aac/Aibell.Audio.Aac.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -33,5 +36,6 @@
     <None Include="../fixtures/aac-he-synthetic/*" Link="fixtures/aac-he-synthetic/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/aac-he/*" Link="fixtures/aac-he/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/latm/*" Link="fixtures/latm/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/mp4-encrypted/aac*" Link="fixtures/mp4-encrypted/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

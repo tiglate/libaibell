@@ -23,7 +23,9 @@ namespace Aibell.Audio;
 /// </summary>
 /// <remarks>
 /// The individual decoders stay the way to reach format-specific options: a TTA password, a MIDI sample rate or SoundFont, an SPC play length,
-/// the SBR handling of AAC. A protected TTA file opened here throws <see cref="AudioPasswordException"/>.
+/// the SBR handling of AAC. A protected TTA file opened here throws <see cref="AudioPasswordException"/>. An encrypted MP4 file (ISO/IEC 23001-7
+/// Common Encryption) or WebM/Matroska file (WebM encryption) plays when the overloads that take <see cref="AudioDecryptionKeys"/> are given its key, and throws
+/// <see cref="AudioKeyException"/> otherwise.
 /// </remarks>
 /// <example>
 /// <code language="csharp">
@@ -47,13 +49,25 @@ public static class AudioDecoders
     /// <exception cref="InvalidDataException">The file is damaged, or is not in a format the library decodes.</exception>
     /// <exception cref="NotSupportedException">The file uses a variant its decoder does not implement.</exception>
     /// <exception cref="AudioPasswordException">The file is a protected TTA file.</exception>
-    public static IAudioDecoder Open(string path)
+    /// <exception cref="AudioKeyException">The file is an encrypted MP4 or WebM/Matroska file.</exception>
+    public static IAudioDecoder Open(string path) => Open(path, null);
+
+    /// <summary>Opens the file at <paramref name="path"/> with the decoder for its format, decrypting an encrypted MP4 or WebM file with <paramref name="keys"/>.</summary>
+    /// <param name="path">The file to open.</param>
+    /// <param name="keys">The keys the caller holds for encrypted files, or null.</param>
+    /// <returns>A decoder positioned at the first frame; disposing it closes the file.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged, or is not in a format the library decodes.</exception>
+    /// <exception cref="NotSupportedException">The file uses a variant its decoder does not implement.</exception>
+    /// <exception cref="AudioPasswordException">The file is a protected TTA file.</exception>
+    /// <exception cref="AudioKeyException">The file is an encrypted MP4 or WebM/Matroska file and <paramref name="keys"/> lacks its key.</exception>
+    public static IAudioDecoder Open(string path, AudioDecryptionKeys? keys)
     {
         ArgumentNullException.ThrowIfNull(path);
         FileStream file = File.OpenRead(path);
         try
         {
-            return Open(file);
+            return Open(file, keys);
         }
         catch
         {
@@ -73,7 +87,29 @@ public static class AudioDecoders
     /// with no AAC, ALAC, Opus or GSM track, for example).</exception>
     /// <exception cref="InvalidDataException">The file is damaged, or is not in a format the library decodes.</exception>
     /// <exception cref="AudioPasswordException">The file is a protected TTA file.</exception>
-    public static IAudioDecoder Open(Stream stream)
+    /// <exception cref="AudioKeyException">The file is an encrypted MP4 or WebM/Matroska file.</exception>
+    public static IAudioDecoder Open(Stream stream) => Open(stream, (AudioDecryptionKeys?)null);
+
+    /// <summary>
+    /// Identifies the format of <paramref name="stream"/> from its first bytes and opens it with the matching decoder, decrypting an encrypted MP4
+    /// or WebM file with <paramref name="keys"/>.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself (MIDI and
+    /// SPC read the whole file, so the stream is disposed at once); when opening fails the caller still owns it.</param>
+    /// <param name="keys">The keys the caller holds for encrypted files, or null.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file uses a variant its decoder does not implement.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged, or is not in a format the library decodes.</exception>
+    /// <exception cref="AudioPasswordException">The file is a protected TTA file.</exception>
+    /// <exception cref="AudioKeyException">The file is an encrypted MP4 or WebM/Matroska file and <paramref name="keys"/> lacks its key.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// AudioDecryptionKeys keys = new AudioDecryptionKeys().Add("0123456789abcdef0123456789abcdef", "00112233445566778899aabbccddeeff");
+    /// using IAudioDecoder decoder = AudioDecoders.Open(File.OpenRead("protected.m4a"), keys);
+    /// </code>
+    /// </example>
+    public static IAudioDecoder Open(Stream stream, AudioDecryptionKeys? keys)
     {
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanSeek) throw new NotSupportedException("Identifying the format needs a seekable stream.");
@@ -91,13 +127,13 @@ public static class AudioDecoders
                 AudioContainer.OggVorbis => VorbisDecoder.Open(stream),
                 AudioContainer.OggOpus => OggOpusDecoder.Open(stream),
                 AudioContainer.OggOther => throw new NotSupportedException("The Ogg stream holds a codec this library does not decode."),
-                AudioContainer.Mp4 => OpenMp4(stream, origin),
+                AudioContainer.Mp4 => OpenMp4(stream, origin, keys),
                 AudioContainer.Asf => WmaDecoder.Open(stream),
                 AudioContainer.Caf => AlacDecoder.Open(stream),
                 AudioContainer.Tta => TtaDecoder.Open(stream),
                 AudioContainer.Dsf => DsfDecoder.Open(stream),
                 AudioContainer.Dff => DffDecoder.Open(stream),
-                AudioContainer.Matroska => MatroskaDecoder.Open(stream),
+                AudioContainer.Matroska => MatroskaDecoder.Open(stream, keys),
                 AudioContainer.Midi => DisposeAfter(stream, MidiDecoder.Open(stream)),
                 AudioContainer.Spc => DisposeAfter(stream, SpcDecoder.Open(stream)),
                 _ => OpenUnsigned(stream, origin),
@@ -151,16 +187,17 @@ public static class AudioDecoders
         return decoder;
     }
 
-    // An MP4 file may hold AAC, ALAC, Opus or GSM: each decoder refuses the others with NotSupportedException.
-    private static IAudioDecoder OpenMp4(Stream stream, long origin)
+    // An MP4 file may hold AAC, ALAC, Opus or GSM: each decoder refuses the others with NotSupportedException. A missing key
+    // (AudioKeyException) is not refused: it goes through to the caller.
+    private static IAudioDecoder OpenMp4(Stream stream, long origin, AudioDecryptionKeys? keys)
     {
-        Func<Stream, IAudioDecoder>[] candidates = [Mp4AacDecoder.Open, AlacDecoder.Open, Mp4OpusDecoder.Open, GsmDecoders.OpenMp4];
-        foreach (Func<Stream, IAudioDecoder> open in candidates)
+        Func<Stream, AudioDecryptionKeys?, IAudioDecoder>[] candidates = [Mp4AacDecoder.Open, AlacDecoder.Open, Mp4OpusDecoder.Open, GsmDecoders.OpenMp4];
+        foreach (Func<Stream, AudioDecryptionKeys?, IAudioDecoder> open in candidates)
         {
             try
             {
                 stream.Position = origin;
-                return open(stream);
+                return open(stream, keys);
             }
             catch (NotSupportedException)
             {

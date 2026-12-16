@@ -85,7 +85,9 @@ flowchart TB
    forward-only streams (pipes, HTTP bodies) and simply refuse to seek there.
 2. **Packet-table decoders** play a track whose packets are all known up front. [`PacketTrackDecoder`](xref:Aibell.Audio.PacketTrackDecoder)
    does the bookkeeping (packet lookup, pre-roll, presentation trimming, concealment) and an
-   [`IPacketCodec`](xref:Aibell.Audio.IPacketCodec) decodes each packet. MP4 Opus, raw GSM and most Matroska codecs use it.
+   [`IPacketCodec`](xref:Aibell.Audio.IPacketCodec) decodes each packet. MP4 Opus, raw GSM and most Matroska codecs use it. An encrypted
+   MP4 track gets an [`IPacketDecryptor`](xref:Aibell.Audio.IPacketDecryptor) that decrypts each packet in place before the codec sees it;
+   an encrypted Matroska track is read through a decrypting view of its frames, since WebM encryption changes their length.
 3. **Synthesizers** (MIDI, SPC) have no compressed audio at all: they render a timeline. Their length comes from the score or the tag.
 
 ## Seeking

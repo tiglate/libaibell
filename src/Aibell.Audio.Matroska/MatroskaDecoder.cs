@@ -19,6 +19,11 @@ namespace Aibell.Audio.Matroska;
 /// file with that format. CodecDelay trims the start and the
 /// DiscardPadding of the last block the end, as the granule position does in Ogg. Output is in the WAVE channel order. Seeking is exact (Opus
 /// decodes 160 ms of pre-roll). The file is scanned once when it is opened.
+/// <para>
+/// An encrypted track (WebM encryption: ContentEncAlgo 5, AES-128 in counter mode) plays with the key the caller passes for its
+/// ContentEncKeyID, through the overloads that take <see cref="AudioDecryptionKeys"/>; the library never obtains keys. Each frame's signal byte
+/// says whether it is encrypted and whether it is partitioned into clear and encrypted sections.
+/// </para>
 /// </summary>
 public static class MatroskaDecoder
 {
@@ -41,7 +46,25 @@ public static class MatroskaDecoder
     /// Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} ch, {decoder.TotalFrames} frames");
     /// </code>
     /// </example>
-    public static IAudioDecoder Open(Stream stream) => Open(MatroskaTrack.Read(stream), stream);
+    public static IAudioDecoder Open(Stream stream) => Open(MatroskaTrack.Read(stream), stream, null);
+
+    /// <summary>
+    /// Opens a Matroska or WebM file whose audio track may be encrypted, decrypting it with the caller's keys (a clear track ignores them).
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <param name="keys">The keys the caller holds, looked up by the track's ContentEncKeyID; null when it holds none.</param>
+    /// <returns>A decoder for the first audio track with a supported codec, positioned at its first frame.</returns>
+    /// <exception cref="AudioKeyException">The track is encrypted and <paramref name="keys"/> has no key for it.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file has no audio track with a supported codec, or its encryption is
+    /// not WebM encryption.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// AudioDecryptionKeys keys = new AudioDecryptionKeys().Add("0123456789abcdef0123456789abcdef", "00112233445566778899aabbccddeeff");
+    /// using IAudioDecoder decoder = MatroskaDecoder.Open(File.OpenRead("protected.webm"), keys);
+    /// </code>
+    /// </example>
+    public static IAudioDecoder Open(Stream stream, AudioDecryptionKeys? keys) => Open(MatroskaTrack.Read(stream), stream, keys);
 
     /// <summary>
     /// Opens one audio track of a Matroska or WebM file, chosen by its track number: a different language, a commentary, or a lossless track
@@ -61,10 +84,24 @@ public static class MatroskaDecoder
     /// using IAudioDecoder decoder = french is null ? MatroskaDecoder.Open(file) : MatroskaDecoder.Open(file, french.Number);
     /// </code>
     /// </example>
-    public static IAudioDecoder Open(Stream stream, long trackNumber)
+    public static IAudioDecoder Open(Stream stream, long trackNumber) => Open(stream, trackNumber, null);
+
+    /// <summary>
+    /// Opens one audio track of a Matroska or WebM file, chosen by its track number, decrypting it with the caller's keys when it is encrypted.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <param name="trackNumber">The <see cref="MatroskaAudioTrack.Number"/> of the track to play.</param>
+    /// <param name="keys">The keys the caller holds, looked up by the track's ContentEncKeyID; null when it holds none.</param>
+    /// <returns>A decoder for that track, positioned at its first frame.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="trackNumber"/> is not positive.</exception>
+    /// <exception cref="ArgumentException">The file has no audio track with that number.</exception>
+    /// <exception cref="AudioKeyException">The track is encrypted and <paramref name="keys"/> has no key for it.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the track's codec, content encoding or encryption is not supported.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    public static IAudioDecoder Open(Stream stream, long trackNumber, AudioDecryptionKeys? keys)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(trackNumber);
-        return Open(MatroskaTrack.Read(stream, trackNumber), stream);
+        return Open(MatroskaTrack.Read(stream, trackNumber), stream, keys);
     }
 
     /// <summary>
@@ -77,6 +114,33 @@ public static class MatroskaDecoder
     /// <exception cref="NotSupportedException">The stream cannot seek, or it is not a Matroska file.</exception>
     /// <exception cref="InvalidDataException">The file is damaged.</exception>
     public static IReadOnlyList<MatroskaAudioTrack> GetAudioTracks(Stream stream) => MatroskaTrack.ReadAudioTracks(stream);
+
+    // An encrypted track is read through a decrypting view of its frames: the frames' offsets, sizes and first bytes become those of the view.
+    private static IAudioDecoder Open(MatroskaTrack track, Stream stream, AudioDecryptionKeys? keys)
+    {
+        if (track.KeyId is not { } keyId) return Open(track, stream);
+        if (keys is null || !keys.TryGetKey(keyId, out byte[]? key)) throw new AudioKeyException(keyId);
+        MatroskaEncryptedStream view = MatroskaEncryptedStream.Create(stream, key, [.. track.Offsets], [.. track.Sizes]);
+        try
+        {
+            (long[] at, int[] lengths) = view.Frames;
+            Span<byte> head = stackalloc byte[2];
+            for (int i = 0; i < at.Length; i++)
+            {
+                track.Offsets[i] = at[i];
+                track.Sizes[i] = lengths[i];
+                head.Clear();
+                view.Peek(i, head);
+                track.Starts[i] = (ushort)(head[0] << 8 | head[1]);
+            }
+            return Open(track, view);
+        }
+        catch
+        {
+            view.Abandon();
+            throw;
+        }
+    }
 
     private static IAudioDecoder Open(MatroskaTrack track, Stream stream)
     {
@@ -147,8 +211,17 @@ public static class MatroskaDecoder
         byte[] head = new byte[7];
         for (int i = 0; i < offsets.Length; i++)
         {
-            stream.Position = offsets[i];
-            int read = stream.ReadAtLeast(head, Math.Min(head.Length, sizes[i]), throwOnEndOfStream: false);
+            int read;
+            if (stream is MatroskaEncryptedStream view)
+            {
+                // Decrypts the header alone, not the whole frame.
+                read = view.Peek(i, head);
+            }
+            else
+            {
+                stream.Position = offsets[i];
+                read = stream.ReadAtLeast(head, Math.Min(head.Length, sizes[i]), throwOnEndOfStream: false);
+            }
             starts[i + 1] = starts[i] + AlacFrameDecoder.PacketFrames(head.AsSpan(0, read), alac.Config.FrameLength);
         }
         long delay = Frames(track.CodecDelayNanoseconds, alac.SampleRate), padding = Frames(track.EndPaddingNanoseconds, alac.SampleRate);

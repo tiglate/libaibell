@@ -12,15 +12,22 @@ public readonly record struct Mp4EditListEntry(long SegmentDuration, long MediaT
 /// <summary>
 /// The sample table of the first audio track of an MP4 file whose sample entry a caller accepts (ISO/IEC 14496-12): the sample entry, the time
 /// scales, where each sample is, how big and how long, and the edit list. Written from the specification. In a fragmented file (ISO/IEC 14496-12
-/// 8.8) the samples of the movie fragments follow those of the sample table (<see cref="Mp4Fragments"/>).
+/// 8.8) the samples of the movie fragments follow those of the sample table (<see cref="Mp4Fragments"/>). An encrypted sample entry (<c>enca</c>,
+/// ISO/IEC 23001-7) counts as its original format; <see cref="CreateDecryptor"/> then decrypts its samples with the caller's keys.
 /// </summary>
 public sealed class Mp4AudioTrack
 {
     private const int MaxMovieBytes = 256 << 20;
     private const int MaxSampleBytes = 1 << 20;
 
-    private Mp4AudioTrack(uint entryType, byte[] entry, uint mediaTimescale, uint movieTimescale, long[] offsets, int[] sizes, long[] durations, Mp4EditListEntry[] edits)
+    private readonly Mp4TrackEncryption? encryption;
+    private readonly int[] descriptions;
+
+    private Mp4AudioTrack(uint entryType, byte[] entry, uint mediaTimescale, uint movieTimescale, long[] offsets, int[] sizes, long[] durations, Mp4EditListEntry[] edits,
+        Mp4TrackEncryption? encryption, int[] descriptions)
     {
+        this.encryption = encryption;
+        this.descriptions = descriptions;
         EntryType = entryType;
         Entry = entry;
         MediaTimescale = mediaTimescale;
@@ -31,7 +38,7 @@ public sealed class Mp4AudioTrack
         Edits = edits;
     }
 
-    /// <summary>The four-character type of the sample entry, big-endian.</summary>
+    /// <summary>The four-character type of the sample entry, big-endian; for an encrypted entry, the type of its original format.</summary>
     public uint EntryType { get; }
 
     /// <summary>The sample entry's content after its box header: the audio sample entry fields, then its child boxes.</summary>
@@ -57,6 +64,18 @@ public sealed class Mp4AudioTrack
 
     /// <summary>The file's iTunes-style tags (<see cref="Mp4Metadata"/>); <see cref="AudioTags.Empty"/> when it has none.</summary>
     public AudioTags Tags { get; private set; } = AudioTags.Empty;
+
+    /// <summary>True when samples of the track use an encrypted sample entry.</summary>
+    public bool IsEncrypted => encryption is not null && descriptions.Any(d => d >= 1 && d <= encryption.Protections.Count && encryption.Protections[d - 1] is { IsProtected: true });
+
+    /// <summary>
+    /// A decryptor for the track's samples (sample i is packet i of <see cref="Offsets"/>), or null when the track is not encrypted. Throws
+    /// <see cref="AudioKeyException"/> when <paramref name="keys"/> lacks a key the samples need.
+    /// </summary>
+    /// <param name="keys">The keys the caller holds, or null.</param>
+    /// <returns>The decryptor (dispose it with the decoder), or null.</returns>
+    /// <exception cref="AudioKeyException">The track is encrypted and a key it needs is missing.</exception>
+    public Mp4SampleDecryptor? CreateDecryptor(AudioDecryptionKeys? keys) => encryption?.CreateDecryptor(descriptions, keys);
 
     /// <summary>A four-character code as a big-endian number.</summary>
     /// <param name="name">Four ASCII characters, such as <c>"mp4a"</c>.</param>
@@ -190,7 +209,9 @@ public sealed class Mp4AudioTrack
         var table = Children(movie, stbl.Start, stbl.End);
         if (Find(table, "stsd") is not { } stsd || stsd.End - stsd.Start < 8) return null;
         var entries = Children(movie, stsd.Start + 8, stsd.End);
-        if (entries.Count == 0 || !accept(entries[0].Type)) return null;
+        uint[] types = [.. entries.Select(e => Mp4Protection.FormatOf(e.Type, movie.AsSpan(e.Start, e.End - e.Start)))];
+        if (entries.Count == 0 || !accept(types[0])) return null;
+        Mp4TrackEncryption? encryption = Mp4TrackEncryption.For([.. entries.Select(e => Mp4Protection.Read(e.Type, movie.AsSpan(e.Start, e.End - e.Start)))]);
         if (Find(mdiaChildren, "mdhd") is not { } mdhd) throw new InvalidDataException("The audio track has no media header.");
         uint mediaTimescale = ReadTimescale(movie, mdhd);
         if (mediaTimescale == 0) throw new InvalidDataException("The audio track has no time scale.");
@@ -203,9 +224,10 @@ public sealed class Mp4AudioTrack
         if (offsets.Length < sizes.Length) sizes = sizes[..offsets.Length];
         long[] durations = ReadDurations(movie, stts, offsets.Length);
         int[] descriptions = Mp4SampleDescriptions.FromChunks(movie.AsSpan(stsc.Start, stsc.End - stsc.Start), ChunkCount(movie, chunks), offsets.Length);
+        encryption?.ReadSampleTable(stream, movie.AsSpan(stbl.Start, stbl.End - stbl.Start), descriptions, fileLength);
         if (Find(top, "mvex") is { } mvex && Find(trakChildren, "tkhd") is { } tkhd)
         {
-            Mp4FragmentSamples fragments = new();
+            Mp4FragmentSamples fragments = new() { Encryption = encryption };
             Mp4Fragments.Read(stream, movie.AsSpan(mvex.Start, mvex.End - mvex.Start), ReadTrackId(movie, tkhd), fileLength, MaxSampleBytes, fragments);
             offsets = [.. offsets, .. fragments.Offsets];
             sizes = [.. sizes, .. fragments.Sizes];
@@ -214,17 +236,38 @@ public sealed class Mp4AudioTrack
         }
         if (offsets.Length == 0) throw new NotSupportedException("The audio track holds no samples.");
         // The samples decode with one configuration: every entry they use must be the first one's bytes (entries nothing uses do not matter).
-        var entry = entries[Math.Min(descriptions[0], entries.Count) - 1];
+        int first = Math.Min(descriptions[0], entries.Count) - 1;
+        var entry = entries[first];
         foreach (int used in Mp4SampleDescriptions.Used(descriptions))
         {
             if (used > entries.Count) throw new InvalidDataException("An MP4 sample names a sample entry the track does not have.");
             var other = entries[used - 1];
-            if (other.Type != entry.Type || !movie.AsSpan(other.Start, other.End - other.Start).SequenceEqual(movie.AsSpan(entry.Start, entry.End - entry.Start)))
+            // An encrypted entry and its clear twin (a clear lead) differ only by their type and protection boxes: they decode alike.
+            if (used - 1 == first) continue;
+            if (types[used - 1] != types[first] || !Comparable(movie, other).SequenceEqual(Comparable(movie, entry)))
                 throw new NotSupportedException("The MP4 track switches between different audio configurations.");
         }
-        if (!accept(entry.Type)) return null;
+        if (!accept(types[first])) return null;
         Mp4EditListEntry[] edits = ReadEdits(movie, trakChildren);
-        return new Mp4AudioTrack(entry.Type, movie[entry.Start..entry.End], mediaTimescale, movieTimescale, offsets, sizes, durations, edits);
+        return new Mp4AudioTrack(types[first], movie[entry.Start..entry.End], mediaTimescale, movieTimescale, offsets, sizes, durations, edits, encryption, descriptions);
+    }
+
+    // A sample entry's content without its protection scheme information box, for comparing an encrypted entry with a clear one.
+    private static byte[] Comparable(byte[] movie, (uint Type, int Start, int End) entry)
+    {
+        ReadOnlySpan<byte> content = movie.AsSpan(entry.Start, entry.End - entry.Start);
+        if (content.Length < 28) return content.ToArray();
+        int version = BinaryPrimitives.ReadUInt16BigEndian(content[8..]);
+        int first = Math.Min(content.Length, 28 + version switch { 1 => 16, 2 => 36, _ => 0 });
+        List<byte> kept = [.. content[..first]];
+        // Child boxes lie back to back: each starts where the previous one ended.
+        int boxStart = first;
+        foreach ((uint type, int _, int end) in Mp4Protection.Children(content[first..]))
+        {
+            if (type != Tag("sinf")) kept.AddRange(content[boxStart..(first + end)]);
+            boxStart = first + end;
+        }
+        return [.. kept];
     }
 
     private static long ChunkCount(byte[] movie, (uint Type, int Start, int End) chunks) =>

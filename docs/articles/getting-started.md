@@ -151,6 +151,7 @@ if (decoder is IAudioTagSource { Tags: { IsEmpty: false } tags }) Console.WriteL
 | `InvalidDataException` | The file is not the format, or it is damaged beyond concealment. | Report a broken file. |
 | `NotSupportedException` | A valid file using something the decoder does not implement, or a stream that cannot seek where seeking is required. | Try another decoder, or tell the user the variant is unsupported. |
 | [`AudioPasswordException`](xref:Aibell.Audio.AudioPasswordException) | A protected TTA file opened without, or with the wrong, password. | Ask for the password and open again. |
+| [`AudioKeyException`](xref:Aibell.Audio.AudioKeyException) | An encrypted MP4 or WebM file opened without the key for its key ID. | Get the key for `KeyId` and open again with [`AudioDecryptionKeys`](xref:Aibell.Audio.AudioDecryptionKeys). |
 
 > [!TIP]
 > Damaged frames *inside* a file do not throw: they decode as silence of the same length, so playback keeps its timing.
