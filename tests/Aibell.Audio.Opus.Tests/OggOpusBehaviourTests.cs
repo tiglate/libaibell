@@ -312,6 +312,27 @@ public class OggOpusBehaviourTests
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
     }
 
+    [TestCase("celt_stereo_20ms.opus")]
+    [TestCase("celt_stereo_2_5ms.opus")]
+    [TestCase("celt_mono_wb.opus")]
+    [TestCase("silk_mono_nb.opus")]
+    [TestCase("silk_mono_wb_60ms.opus")]
+    [TestCase("silk_stereo_mb.opus")]
+    [TestCase("hybrid_stereo_swb.opus")]
+    [TestCase("hybrid_mono_fb.opus")]
+    [Retry(3)]
+    public void ReadingAfterASeek_AllocatesNothing(string name)
+    {
+        // A seek resets the decoders, so the first packet after it sets up SILK's rate again; that used to copy two tables.
+        using OggOpusDecoder decoder = OpenFixture(name);
+        float[] block = new float[512 * decoder.Channels];
+        while (decoder.Read(block, 512) > 0) { }
+        Assert.That(decoder.Seek(0), Is.True);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        while (decoder.Read(block, 512) > 0) { }
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+
     [Test]
     public void LostPages_AreConcealed_AndTheLengthIsKept()
     {

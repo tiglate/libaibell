@@ -37,6 +37,16 @@ internal sealed class SilkResampler
         while (Smulww(invRatioQ16, fsHzOut) < (fsHzIn << up2x)) invRatioQ16++;
     }
 
+    /// <summary>Returns to the state of a new resampler, without allocating.</summary>
+    public void Reset()
+    {
+        Array.Clear(sIir);
+        Array.Clear(sFir);
+        Array.Clear(delayBuf);
+        Array.Clear(buf);
+        fsInKHz = fsOutKHz = batchSize = inputDelay = invRatioQ16 = 0;
+    }
+
     public void CopyStateFrom(SilkResampler other)
     {
         Array.Copy(other.sIir, sIir, sIir.Length);

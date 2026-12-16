@@ -107,13 +107,15 @@ internal sealed partial class SilkChannel
     public readonly int[] VadFlags = new int[3];
     public int LbrrFlag;
     public readonly int[] LbrrFlags = new int[3];
-    public SilkResampler Resampler = new();
+    public readonly SilkResampler Resampler = new();
     public SilkNlsfCodebook Codebook = SilkNlsfCodebook.NbMb;
     public readonly SilkIndices Indices = new();
     public int LossCnt;
     public int PrevSignalType;
-    private byte[] pitchLagLowBitsIcdf = SilkTables.Uniform4.ToArray();
-    private byte[] pitchContourIcdf = SilkTables.PitchContourIcdf.ToArray();
+    // The tables are chosen by rate and frame length; only the choice is kept, so that a rate change (after every reset) allocates nothing.
+    private int pitchLagLowBitsKHz = 8;
+    private bool pitchContourNarrow;
+    private bool pitchContourShort;
     private readonly SilkControl control = new();
     private readonly int[] pulses = new int[MaxFrameLength];
     private readonly short[] sLtp = new short[MaxFrameLength];
@@ -150,13 +152,28 @@ internal sealed partial class SilkChannel
         Array.Clear(VadFlags);
         LbrrFlag = 0;
         Array.Clear(LbrrFlags);
-        Resampler = new SilkResampler();
+        Resampler.Reset();
         Codebook = SilkNlsfCodebook.NbMb;
         LossCnt = 0;
         PrevSignalType = 0;
         ResetCng();
         ResetPlc();
     }
+
+    private ReadOnlySpan<byte> PitchLagLowBitsIcdf => pitchLagLowBitsKHz switch
+    {
+        16 => SilkTables.Uniform8,
+        12 => SilkTables.Uniform6,
+        _ => SilkTables.Uniform4,
+    };
+
+    private ReadOnlySpan<byte> PitchContourIcdf => (pitchContourNarrow, pitchContourShort) switch
+    {
+        (true, false) => SilkTables.PitchContourNbIcdf,
+        (true, true) => SilkTables.PitchContour10NbIcdf,
+        (false, false) => SilkTables.PitchContourIcdf,
+        (false, true) => SilkTables.PitchContour10Icdf,
+    };
 
     /// <summary>Sets the internal sampling rate (8, 12 or 16 kHz); the API rate is always 48 kHz.</summary>
     public void SetFs(int fsKHz, int fsApiHz)
@@ -170,8 +187,8 @@ internal sealed partial class SilkChannel
         }
         if (FsKHz != fsKHz || frameLength != FrameLength)
         {
-            if (fsKHz == 8) pitchContourIcdf = (NbSubfr == 4 ? SilkTables.PitchContourNbIcdf : SilkTables.PitchContour10NbIcdf).ToArray();
-            else pitchContourIcdf = (NbSubfr == 4 ? SilkTables.PitchContourIcdf : SilkTables.PitchContour10Icdf).ToArray();
+            pitchContourNarrow = fsKHz == 8;
+            pitchContourShort = NbSubfr != 4;
             if (FsKHz != fsKHz)
             {
                 LtpMemLength = 20 * fsKHz;
@@ -185,7 +202,7 @@ internal sealed partial class SilkChannel
                     LpcOrder = 16;
                     Codebook = SilkNlsfCodebook.Wb;
                 }
-                pitchLagLowBitsIcdf = (fsKHz == 16 ? SilkTables.Uniform8 : fsKHz == 12 ? SilkTables.Uniform6 : SilkTables.Uniform4).ToArray();
+                pitchLagLowBitsKHz = fsKHz;
                 FirstFrameAfterReset = true;
                 LagPrev = 100;
                 LastGainIndex = 10;
@@ -257,10 +274,10 @@ internal sealed partial class SilkChannel
             if (decodeAbsolute)
             {
                 Indices.LagIndex = (short)(dec.DecodeIcdf(SilkTables.PitchLagIcdf, 8) * (FsKHz >> 1));
-                Indices.LagIndex += (short)dec.DecodeIcdf(pitchLagLowBitsIcdf, 8);
+                Indices.LagIndex += (short)dec.DecodeIcdf(PitchLagLowBitsIcdf, 8);
             }
             EcPrevLagIndex = Indices.LagIndex;
-            Indices.ContourIndex = (sbyte)dec.DecodeIcdf(pitchContourIcdf, 8);
+            Indices.ContourIndex = (sbyte)dec.DecodeIcdf(PitchContourIcdf, 8);
             Indices.PerIndex = (sbyte)dec.DecodeIcdf(SilkTables.LtpPerIndexIcdf, 8);
             for (int k = 0; k < NbSubfr; k++)
             {

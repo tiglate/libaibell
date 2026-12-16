@@ -12,6 +12,7 @@ internal sealed class CeltDecoder
 {
     private const int DecodeBufferSize = 2048;
     private const int MaxPeriod = 1024;
+    private const int PitchOffset = 720;
     private const int CombMinPeriod = 15;
     private const int Bands = CeltMode.BandCount;
     private const int Overlap = CeltMode.Overlap;
@@ -47,6 +48,7 @@ internal sealed class CeltDecoder
     private readonly float[] plcSignal = new float[MaxPeriod + 2 * Overlap];
     private readonly float[] plcAutocorr = new float[CeltPitch.LpcOrder + 1];
     private readonly float[] plcMemory = new float[CeltPitch.LpcOrder];
+    private readonly float[] plcScratch = new float[Math.Max(Math.Max(MaxPeriod, DecodeBufferSize >> 1), CeltPitch.SearchScratchLength(DecodeBufferSize - PitchOffset, PitchOffset - 100))];
     private uint rng;
     private int lastPitchIndex;
     private int lossCount;
@@ -445,10 +447,9 @@ internal sealed class CeltDecoder
                 float[] pitchBuf = plcPitch;
                 Array.Clear(pitchBuf);
                 Array.Clear(plcLags);
-                int poffset = 720;
-                CeltPitch.Downsample(decodeMem, plcLags, pitchBuf, DecodeBufferSize, c2);
-                pitchIndex = CeltPitch.Search(pitchBuf.AsSpan(poffset >> 1), pitchBuf, DecodeBufferSize - poffset, poffset - 100);
-                pitchIndex = poffset - pitchIndex;
+                CeltPitch.Downsample(decodeMem, plcLags, pitchBuf, DecodeBufferSize, c2, plcScratch);
+                pitchIndex = CeltPitch.Search(pitchBuf.AsSpan(PitchOffset >> 1), pitchBuf, DecodeBufferSize - PitchOffset, PitchOffset - 100, plcScratch);
+                pitchIndex = PitchOffset - pitchIndex;
                 lastPitchIndex = pitchIndex;
             }
             else
@@ -471,7 +472,7 @@ internal sealed class CeltDecoder
                 Span<float> channelLpc = lpc.AsSpan(c * CeltPitch.LpcOrder, CeltPitch.LpcOrder);
                 if (lossCount == 0)
                 {
-                    CeltPitch.Autocorr(exc, ac, CeltMode.Window, Overlap, CeltPitch.LpcOrder, MaxPeriod);
+                    CeltPitch.Autocorr(exc, ac, CeltMode.Window, Overlap, CeltPitch.LpcOrder, MaxPeriod, plcScratch);
                     ac[0] *= 1.0001f;
                     for (int i = 1; i <= CeltPitch.LpcOrder; i++) ac[i] -= ac[i] * (.008f * i) * (.008f * i);
                     CeltPitch.Lpc(channelLpc, ac, CeltPitch.LpcOrder);

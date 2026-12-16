@@ -121,4 +121,40 @@ public class OpusPacketDecoderTests
         decoder.Conceal(pcm, 960);
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
     }
+
+    [TestCase("celt_stereo_20ms.opus")]
+    [TestCase("celt_mono_wb.opus")]
+    [Retry(3)]
+    public void ConcealingCelt_AllocatesNothing(string name)
+    {
+        // The first packet lost after a decoded one searches for the pitch of the history.
+        List<byte[]> packets = Packets(name);
+        OpusPacketDecoder decoder = new(2);
+        float[] pcm = new float[OpusPacketDecoder.MaxFramesPerPacket * 2];
+        decoder.Decode(packets[0], pcm);
+        decoder.Conceal(pcm, 960);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 1; i < packets.Count; i++)
+        {
+            decoder.Decode(packets[i], pcm);
+            if (i % 3 == 0) decoder.Conceal(pcm, 960);
+        }
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
+
+    [Test]
+    [Retry(3)]
+    public void SwitchingModesAndChannels_AllocatesNothing()
+    {
+        // Runs of CELT, SILK and hybrid packets, mono and stereo, in one stream: every switch resets part of the decoder.
+        string[] names = ["celt_stereo_20ms.opus", "silk_mono_nb.opus", "hybrid_stereo_swb.opus", "silk_stereo_mb.opus", "hybrid_mono_fb.opus", "celt_mono_wb.opus", "silk_mono_wb_60ms.opus"];
+        List<byte[]> packets = [.. names.SelectMany(name => Packets(name).Skip(5).Take(20))];
+        OpusPacketDecoder decoder = new(2);
+        float[] pcm = new float[OpusPacketDecoder.MaxFramesPerPacket * 2];
+        foreach (byte[] packet in packets) decoder.Decode(packet, pcm);
+        decoder.Reset();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        foreach (byte[] packet in packets) decoder.Decode(packet, pcm);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+    }
 }
