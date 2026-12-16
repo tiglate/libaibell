@@ -107,7 +107,39 @@ Frames that the offset moves before the start of the disc or into the lead-out c
 and counted in `CdRipReport.EdgeFrames`. On a disc with a data session after the audio, frames moved past the last audio track are
 reported as suspect instead. Check the sign of a read offset with a disc whose correct audio is known: a drive whose audio starts 6
 frames early needs +6. `Crc32` is the CRC-32 of the bytes written, so two rips can be compared. Copies that agree show
-that the drive gave the same audio each time, not that it is the disc's: no AccurateRip comparison is made.
+that the drive gave the same audio each time, not that it is the disc's: that takes a comparison with other copies, such as AccurateRip.
+
+## AccurateRip
+
+AccurateRip compares a rip with checksums of other people's copies of the same disc. The library computes everything needed and checks a
+database file offline; it does not fetch the file (its operator allows third-party access only by agreement) or submit results.
+
+```csharp
+CdRipReport report = CdSecureRip.Rip(drive, toc, track, pcm, new CdRipOptions { ReadOffset = 6 });
+AccurateRipDiscId disc = AccurateRipDiscId.FromTableOfContents(toc);        // disc.LookupPath names the database file
+AccurateRipDatabase database = AccurateRipDatabase.Parse(fileBytes, disc);
+AccurateRipTrackResult result = AccurateRipVerifier.VerifyTrack(database, audioTrackPosition, report.AccurateRip!.Value);
+```
+
+| Type | Does |
+| --- | --- |
+| `AccurateRipChecksum` | the version 1 and 2 checksums and the offset checksum of a track, fed in pieces of any size, allocation-free; `CdSecureRip` reports them in `CdRipReport.AccurateRip` |
+| `AccurateRipDiscId` | the disc's key (track count, two sums of the track starts, CDDB-style identifier), the file name and its path in the database |
+| `AccurateRipDatabase` | the records of a database file for one disc; a file that ends inside a record is rejected whole |
+| `AccurateRipVerifier.VerifyTrack` | verified, no match, or no reference; the confidence, the checksum version and the record that matched |
+| `AccurateRipVerifier.FindOffsets` | the offsets at which a track matches (another pressing, or a wrong read offset), proposed by the offset checksums and confirmed by the whole-track checksum |
+
+- **Checksums:** each stereo frame is one 32-bit word (left in the low half) weighted by its position in the track. The first 2,939 frames
+  of the disc's first audio track and the last 2,940 of its last are left out, because drives read the edges differently; a match says
+  nothing about them. Version 2 adds the high half of each product. Both are 32-bit sums: they catch read errors, not tampering.
+- **Matching:** an entry counts only with a non-zero checksum and a positive confidence. Version 2 is tried first, and the first record in
+  file order that matches gives the confidence; matches are never added up. Each track is matched on its own, so tracks of one disc can
+  match different records or offsets.
+- **Data tracks** are left out of the key's track count and sums but stay in its CDDB-style identifier. Tracks are numbered among the
+  audio tracks, so on a disc that starts with a data track the first audio track is 1.
+- **Offsets:** `FindOffsets` needs the audio around the track (ideally the whole disc in order), so that an offset takes its frames from the
+  neighbouring tracks. It never treats missing audio as silence: an offset that needs it is counted in `UnavailableCandidates`. Read
+  offsets of more than 2,939 frames bring silence written by `CdSecureRip` (`EdgeFrames`) into the checksums of the first or last track.
 
 ## Custom drives
 
@@ -125,8 +157,12 @@ Implement `ICdAudioReader.ReadSectors` to play from an image file, a network dri
 - Pre-emphasis is reported (`CdTrack.HasPreEmphasis`) but not undone.
 - None of the drive queries (table of contents, CD-Text, ISRCs, catalog number) has run against a real drive yet: only the parsing, the
   struct layouts and the constants are tested.
-- No C2 error pointers and no AccurateRip check (no published specification). Whether the cache-defeat reads empty a drive's cache
-  depends on the drive, and they have not run against a real one.
+- No C2 error pointers. Whether the cache-defeat reads empty a drive's cache depends on the drive, and they have not run against a real
+  one.
+- AccurateRip is offline: the database file must be fetched by the caller, and results are not submitted. The key of an Enhanced CD ends
+  at the last audio track; whether the database uses that end or the disc's lead-out is not confirmed. On a disc that starts with a data
+  track, the first and last audio tracks are taken as the checksums' first and last. AccurateRip result tags are neither read nor
+  written.
 - macOS is not supported (`PlatformNotSupportedException`).
 
 ## See also

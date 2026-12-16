@@ -60,9 +60,13 @@ here. Items are grouped by library and tagged by kind:
       against a real drive yet: only their parsing, struct layouts and constants are tested.
 - [ ] 🏷️ Raw sub-channel data (the P–W channels, such as CD+G graphics) is not read. CD-Text blocks in MS-JIS (double-byte) are skipped,
       and the CD-Text CRC is not checked: no source this library is written from gives its algorithm.
-- [ ] 🧰 Secure rip (`CdSecureRip`) has no AccurateRip check: no published specification of its checksums or database was found (its
-      site publishes none, and its terms restrict commercial use). C2 error pointers are not used, and the cache-defeat reads have not run
-      against a real drive.
+- [ ] 🧰 Secure rip (`CdSecureRip`) does not use C2 error pointers, and the cache-defeat reads have not run against a real drive.
+- [ ] 🌐 AccurateRip is checked offline only: the library computes the checksums and disc key and verifies a database file the caller
+      supplies, but does not fetch it (the database's operator allows third-party access only by agreement) and does not submit results.
+- [ ] 🧰 The AccurateRip key of an Enhanced CD (audio, then a data session) ends at the last audio track; whether the database uses that
+      end or the disc's lead-out for these discs is not confirmed. Which tracks count as the first and last for the checksums on a disc
+      that starts with a data track is not confirmed either: the first and last audio tracks are used.
+- [ ] 🏷️ AccurateRip result tags are neither read nor written: their exact format is not established.
 
 ## MP3 — `Aibell.Audio.Mp3`
 
@@ -196,7 +200,7 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 37 | ✅ ~~Tagging live files and files with data after the Segment~~ | Matroska | M | ★ | |
 | 38 | Streaming extraction and higher size limits | RAR | M–L | ★ | `.rsn` sets are tiny, so the current limits rarely matter |
 | 39 | macOS support | CDDA | L | ★★ | IOKit from C# is a lot of OS plumbing |
-| 40 | ✅ ~~Secure rip: re-reads and offset correction~~ (`CdSecureRip`; AccurateRip still open) | CDDA | L | ★★ | AccurateRip is blocked: no published specification |
+| 40 | ✅ ~~Secure rip: re-reads, offset correction and AccurateRip~~ (`CdSecureRip`, `AccurateRipVerifier`) | CDDA | L | ★★ | AccurateRip offline: the caller fetches the database file |
 | 41 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Needs new synthesized instrument data |
 | 42 | SoundFont ROM samples, SF3 samples beyond mono Vorbis, DLS banks | MIDI | L | ★ | DLS is most of the work |
 | 43 | RAR 1.x/2.x compression | RAR | L | ★ | |

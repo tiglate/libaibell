@@ -55,6 +55,12 @@ public sealed record CdRipReport(long Frames, IReadOnlyList<int> SuspectSectors,
 {
     /// <summary>True when every sector was read the required number of times with the same result.</summary>
     public bool IsSecure => SuspectSectors.Count == 0;
+
+    /// <summary>
+    /// The track's AccurateRip checksums, of the bytes written, to check with <see cref="AccurateRipVerifier.VerifyTrack"/>. Computed by the
+    /// overload that takes the table of contents, which knows whether the track is the disc's first or last audio track; null otherwise.
+    /// </summary>
+    public AccurateRipTrackChecksums? AccurateRip { get; init; }
 }
 
 /// <summary>
@@ -62,8 +68,8 @@ public sealed record CdRipReport(long Frames, IReadOnlyList<int> SuspectSectors,
 /// the drive's cache, and a sector is accepted only when its copies agree (<see cref="CdRipOptions.MinimumMatches"/>); a sector that differs or
 /// fails is read again, up to <see cref="CdRipOptions.MaximumReads"/> times, and reported when its copies never agree. The read offset
 /// correction moves the copy by a fixed number of frames, so that copies made with different drives match. Agreeing copies show that the drive
-/// returned the same audio each time; only a comparison with other copies of the disc can show that the audio is the disc's (a database such
-/// as AccurateRip is not consulted).
+/// returned the same audio each time; only a comparison with other copies of the disc can show that the audio is the disc's: the report holds
+/// the track's AccurateRip checksums for that (see <see cref="AccurateRipVerifier"/>).
 /// </summary>
 /// <remarks>
 /// Whether the cache-defeat reads actually empty a drive's cache depends on the drive: they are reads of other parts of the disc, larger than
@@ -93,7 +99,7 @@ public static class CdSecureRip
     /// <param name="track">An audio track of <paramref name="toc"/>.</param>
     /// <param name="output">Where the audio is written, from its current position.</param>
     /// <param name="options">How to read; null for the defaults.</param>
-    /// <returns>What was read, and which sectors are suspect.</returns>
+    /// <returns>What was read, which sectors are suspect, and the track's AccurateRip checksums.</returns>
     /// <exception cref="ArgumentNullException">An argument other than <paramref name="options"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="track"/> is a data track, or <paramref name="options"/> holds a value out of range.</exception>
     /// <exception cref="IOException">The drive or disc is gone, or <paramref name="output"/> cannot be written.</exception>
@@ -102,7 +108,17 @@ public static class CdSecureRip
         ArgumentNullException.ThrowIfNull(toc);
         ArgumentNullException.ThrowIfNull(track);
         if (!track.IsAudio) throw new ArgumentException($"Track {track.Number} is a data track.", nameof(track));
-        return Rip(reader, track.StartLba, track.EndLba, toc.LeadOutLba, output, options);
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(output);
+        ArgumentOutOfRangeException.ThrowIfNegative(track.StartLba, nameof(track));
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(track.EndLba, track.StartLba, nameof(track));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(track.EndLba, toc.LeadOutLba, nameof(track));
+        options ??= new CdRipOptions();
+        Validate(options);
+        int first = toc.AudioTracks.First().Number, last = toc.AudioTracks.Last().Number;
+        AccurateRipChecksum checksum = new(track.Frames, track.Number == first, track.Number == last);
+        CdRipReport report = new Ripper(reader, toc.LeadOutLba, options).Run(track.StartLba, track.EndLba, output, checksum);
+        return report with { AccurateRip = checksum.Result };
     }
 
     /// <summary>Copies the sectors [<paramref name="startLba"/>, <paramref name="endLba"/>) of a disc whose lead-out starts at <paramref name="leadOutLba"/>.</summary>
@@ -126,7 +142,7 @@ public static class CdSecureRip
         ArgumentOutOfRangeException.ThrowIfGreaterThan(endLba, leadOutLba);
         options ??= new CdRipOptions();
         Validate(options);
-        return new Ripper(reader, leadOutLba, options).Run(startLba, endLba, output);
+        return new Ripper(reader, leadOutLba, options).Run(startLba, endLba, output, null);
     }
 
     private static void Validate(CdRipOptions options)
@@ -147,7 +163,7 @@ public static class CdSecureRip
         private readonly List<int> unreadable = [];
         private int rereads;
 
-        public CdRipReport Run(int startLba, int endLba, Stream output)
+        public CdRipReport Run(int startLba, int endLba, Stream output, AccurateRipChecksum? checksum)
         {
             // The track's frames on the drive's frame scale, and the sectors that hold them.
             long firstFrame = (long)startLba * CddaDecoder.FramesPerSector + options.ReadOffset;
@@ -169,6 +185,7 @@ public static class CdSecureRip
                 ReadOnlySpan<byte> part = data.AsSpan((int)(from - (long)at * CddaDecoder.FramesPerSector) * 4, (int)(to - from) * 4);
                 output.Write(part);
                 crc = Crc32(crc, part);
+                checksum?.Append(part);
             }
             return new CdRipReport(endFrame - firstFrame, suspect, unreadable, edge, rereads, ~crc);
         }
