@@ -9,6 +9,11 @@ Fixtures in this directory are synthetic and safe to redistribute. Do not commit
   `r5_volumes*.partN.rar` are RAR 5 volume sets (RAR 7 writes no RAR 3/4 volumes; those tests cut single archives in two themselves, and
   `songs4_volumes.rsn` with `songs4_volumes.r00` is `songs4.rsn` cut the same way by `generate-rar.sh`, which UnRAR extracts), and
   `r4_encrypted`, `r5_encrypted` and `r5_encrypted_headers` check that encryption is refused.
+- `rar13/` holds RAR 1.4 archives written by `generate-rar13.py`, since no program that still runs writes the format: a compressed stream
+  of literals and static-mode matches built to drive the decoder's adaptive tables through their limits (`literals.rar`, and
+  `encrypted.rar` with the password `secret`), a solid pair, stored files with a directory and an archive comment, a stored encrypted
+  file, and a stored file split over `volume.rar` and `volume.r00`. Their sources are in `rar13/source`. UnRAR extracts all of them
+  (`unrar t -psecret tests/fixtures/rar13/*.rar`), which is what checks the generator.
 - `artwork/` contains original geometric PNG covers. Regenerate them with
   `python3 tests/fixtures/generate-artwork.py`. Artwork tests embed them only in
   disposable media copies; application artwork reading never writes audio tags.

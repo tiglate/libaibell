@@ -56,11 +56,13 @@ here. Items are grouped by library and tagged by kind:
 ## Audio CD — `Aibell.Audio.Cdda`
 
 - [ ] 🖥️ macOS is not supported (`CdAudioReader.Open` throws `PlatformNotSupportedException`).
-- [ ] 🧰 None of the drive queries (the table of contents, CD-Text, ISRCs and the media catalog number, on Linux and on Windows) has run
-      against a real drive yet: only their parsing, struct layouts and constants are tested.
+- [ ] 🧰 The Windows reader has not run against a real drive: only its parsing, struct layouts and constants are tested. The Linux reader
+      has (a USB slim DVD writer and a pressed CD): the table of contents, ISRCs, the AccurateRip key and lookup, and a secure rip that
+      AccurateRip verified. The media catalog number and CD-Text were only seen absent, since that disc has neither.
 - [ ] 🏷️ Raw sub-channel data (the P–W channels, such as CD+G graphics) is not read. CD-Text blocks in MS-JIS (double-byte) are skipped,
       and the CD-Text CRC is not checked: no source this library is written from gives its algorithm.
-- [ ] 🧰 Secure rip (`CdSecureRip`) does not use C2 error pointers, and the cache-defeat reads have not run against a real drive.
+- [ ] 🧰 Secure rip (`CdSecureRip`) does not use C2 error pointers, so every sector is read at least twice: on the drive tested, a
+      3:45 track took about 11 minutes.
 - [ ] 🌐 AccurateRip is checked offline only: the library computes the checksums and disc key and verifies a database file the caller
       supplies, but does not fetch it (the database's operator allows third-party access only by agreement) and does not submit results.
 - [ ] 🧰 The AccurateRip key of an Enhanced CD (audio, then a data session) ends at the last audio track; whether the database uses that
@@ -143,8 +145,12 @@ here. Items are grouped by library and tagged by kind:
 
 ## RAR — `Aibell.Archive.Rar`
 
-- [ ] 🎵 Encrypted entries and headers are refused.
-- [ ] 🎵 RAR 1.x/2.x compression is refused.
+- [ ] 🎵 Encrypted entries and headers are refused, except files encrypted with the RAR 1.3/1.4 cipher (`Extract(entry, password)`).
+- [ ] 🎵 RAR 2.x compression (including its audio mode) is refused, and so are the RAR 1.5 and 2.x ciphers.
+- [ ] 🧰 RAR 1.5-1.x archives (the RAR 4 container with the RAR 1.5 algorithm) are decoded by the same decoder as RAR 1.3/1.4, but no such
+      archive has been tested.
+- [ ] 🧰 A few paths of the RAR 1.3-1.5 decoder have met no test data: the long-distance table chosen at the highest distance mean, the
+      short-match codes lengthened by the toggle, and the reserved rank 256.
 - [ ] 🎵 RAR 3.x custom filter programs (RarVM bytecode other than the standard filters) are refused.
 - [ ] 🎵 The RAR 3.x Itanium filter, one of the standard filters, is not recognized, so it is refused as a custom filter program.
 - [ ] 🧰 Entries of unknown size and entries over 512 MiB (`MaxEntryBytes`) are refused; archives are limited to 1 GiB (`MaxArchiveBytes`)
@@ -202,13 +208,13 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 35 | ✅ ~~LATM/LOAS~~ (`LoasAacDecoder`; live streams and MPEG-TS inspection still open) | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
 | 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
 | 37 | ✅ ~~Tagging live files and files with data after the Segment~~ | Matroska | M | ★ | |
-| 48 | Encrypted entries and headers (AES in RAR 3.x–5.0, the older RAR 1.x/2.x ciphers) | RAR | M | ★ | The caller would supply the password, as `AudioDecryptionKeys` does for MP4 and WebM; RAR writes encrypted test archives |
+| 48 | Encrypted entries and headers (AES in RAR 3.x–5.0, the RAR 1.5 and 2.x ciphers) (RAR 1.3/1.4 cipher done) | RAR | M | ★ | The password goes to `Extract(entry, password)`, as for RAR 1.3/1.4; RAR writes encrypted test archives |
 | 38 | Streaming extraction and higher size limits | RAR | M–L | ★ | `.rsn` sets are tiny, so the current limits rarely matter |
 | 39 | macOS support | CDDA | L | ★★ | IOKit from C# is a lot of OS plumbing |
 | 40 | ✅ ~~Secure rip: re-reads, offset correction and AccurateRip~~ (`CdSecureRip`, `AccurateRipVerifier`) | CDDA | L | ★★ | AccurateRip offline: the caller fetches the database file |
 | 41 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Needs new synthesized instrument data |
 | 42 | SoundFont ROM samples, SF3 samples beyond mono Vorbis, DLS banks | MIDI | L | ★ | DLS is most of the work |
-| 43 | RAR 1.x/2.x compression | RAR | L | ★ | Current RAR cannot write it, so test archives need an older RAR |
+| 43 | RAR 1.x/2.x compression (RAR 1.3/1.4 container and the RAR 1.3–1.5 algorithm done; RAR 2.x still open) | RAR | L | ★ | Current RAR cannot write RAR 2.x compression, so its test archives need an older RAR |
 | 44 | AAC 960-sample frames, ER, SSR and scalable profiles | AAC | XL (960 alone: M) | ★★ | The 960 frame length (DAB+) is the useful part |
 | 45 | RarVM custom filter programs | RAR | XL | ★ | A bytecode VM for a near-empty set of files |
 
