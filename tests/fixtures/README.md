@@ -9,6 +9,12 @@ Fixtures in this directory are synthetic and safe to redistribute. Do not commit
   `r5_volumes*.partN.rar` are RAR 5 volume sets (RAR 7 writes no RAR 3/4 volumes; those tests cut single archives in two themselves, and
   `songs4_volumes.rsn` with `songs4_volumes.r00` is `songs4.rsn` cut the same way by `generate-rar.sh`, which UnRAR extracts), and
   `r4_encrypted`, `r5_encrypted` and `r5_encrypted_headers` check that encryption is refused.
+- `rar-sokolow/` is not generated here: it holds the `.rar` and `.cbr` files of Stephan Sokolow's
+  [RAR Test Files](https://github.com/ssokolow/rar-test-files) (`build/` at commit `16b785c2b1b504e99fc307676e5369a26d3ce060`), with
+  their inputs in `rar-sokolow/source`. They are dedicated to the public domain under CC0 (`rar-sokolow/LICENSE.md`, `LICENSE.cc0`).
+  RAR 3.93 for DOS wrote the `rar3` archives and RAR 6.0.2 the `rar5` ones, each plain, solid, locked (`-k`), with a recovery record
+  (`-rr`) and, for RAR 3 only, with authenticity verification (`-av`, which current RAR no longer writes). The self-extracting
+  executables of that set are left out. Update the set by copying the files again from a newer commit.
 - `artwork/` contains original geometric PNG covers. Regenerate them with
   `python3 tests/fixtures/generate-artwork.py`. Artwork tests embed them only in
   disposable media copies; application artwork reading never writes audio tags.
