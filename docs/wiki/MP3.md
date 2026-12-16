@@ -74,8 +74,10 @@ When the first frame is a Xing/Info frame with a LAME extension, the decoder dro
 delay) at the start and the padding at the end, and `TotalFrames` is the original length. Albums mastered gaplessly then play gaplessly.
 
 A Fraunhofer VBRI frame is skipped like a Xing frame and its frame count (version 1) gives the length of a forward-only stream. Its seek
-table is not used, since the frame index already seeks exactly. Its delay field is not applied either: no published description says what
-it counts, and FFmpeg, mpg123 and MediaInfo ignore it too. A VBRI file plays with its encoder delay and padding.
+table is not used, since the frame index already seeks exactly. Its delay field (a big-endian 16-bit number) is not applied either: no
+available source says what it counts or from where, and FFmpeg, mpg123 and MediaInfo ignore it too. A VBRI file plays with its encoder
+delay and padding. Fraunhofer encoders can also store the original length in the ancillary data of the next frame (Original File Length,
+OFL); it is not read.
 
 ## Robustness
 
@@ -85,7 +87,8 @@ silence, so timing is preserved.
 ## Limitations
 
 - ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 tags and the ReplayGain fields of the LAME header are not read.
-- The delay of a VBRI (Fraunhofer) header is not applied, so such files are not trimmed gaplessly.
+- The delay of a VBRI (Fraunhofer) header is not applied, and Original File Length (OFL) data is not read, so Fraunhofer files are not
+  trimmed gaplessly.
 - The MPEG-2 BC multichannel extension is not decoded; such files play as their backwards-compatible stereo.
 
 ## See also

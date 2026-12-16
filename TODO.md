@@ -70,9 +70,12 @@ here. Items are grouped by library and tagged by kind:
 
 ## MP3 — `Aibell.Audio.Mp3`
 
-- [ ] 🎵 The delay field of a VBRI (Fraunhofer) header is not applied, so VBRI files are not trimmed gaplessly: no published description
-      says what unit it is in or how a decoder applies it, and FFmpeg, mpg123, Rockbox and MediaInfo skip it too. (Its seek table is not
-      needed: the frame index seeks exactly.)
+- [ ] 🎵 The delay field of a VBRI (Fraunhofer) header is not applied, so VBRI files are not trimmed gaplessly. The field is a big-endian
+      16-bit number, but no available source says what it counts or where it counts from, and FFmpeg, mpg123, Rockbox and MediaInfo skip
+      it too. A VBRI header has no padding field or original length either. (Its seek table is not needed: the frame index seeks exactly.)
+- [ ] 🎵 Fraunhofer's Original File Length (OFL) data, carried in the ancillary data of the frame after a VBRI frame, is not read. It is
+      the likelier route to gapless Fraunhofer files: it records the encoder delay and the original length. Its description (AES
+      Convention Paper 5830, "Original File Length (OFL) for mp3, mp3PRO and Other Audio Codecs") is not available to this project.
 - [ ] 🏷️ ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 tags and a second ID3v2 tag appended at the end of the file are not read.
 
 ## AAC — `Aibell.Audio.Aac`
@@ -172,7 +175,7 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 11 | ✅ ~~Header-stripped (content compression) tracks~~ (zlib still open) | Matroska | S | ★★★ | zlib would inflate every frame, so `Read` would allocate |
 | 12 | ✅ ~~ASF content description and extended description tags~~ | WMA | S | ★★★ | Includes the Metadata Library Object, where large pictures go |
 | 13 | ✅ ~~GS and XG SysEx~~ (GS master volume, key shift, pan and tune still open: no published table) | MIDI | S | ★★ | Reset messages plus the common parameters |
-| 14 | VBRI encoder delay (the seek table is not needed: the frame index seeks exactly) | MP3 | S | ★★ | Blocked: no source says what the delay counts; FFmpeg, mpg123, Rockbox and MediaInfo skip it |
+| 14 | VBRI encoder delay (the seek table is not needed: the frame index seeks exactly) | MP3 | S | ★★ | Blocked: no source says what the delay counts or from where; OFL data (AES paper 5830) is the likelier route |
 | 15 | ✅ ~~Variable-size ASF data packets~~ | WMA | S | ★★ | |
 | 16 | ✅ ~~Chapters~~ (`MatroskaChapters`) | Matroska | S | ★★ | |
 | 17 | ✅ ~~`LIST/INFO`, `bext`, `cue ` and `smpl` chunks~~ | WAV | S | ★★ | `id3 ` chunk ☞ #22 |
