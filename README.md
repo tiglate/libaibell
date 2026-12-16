@@ -272,5 +272,5 @@ The library is MIT licensed (see [LICENSE](LICENSE)), except:
 
 - `Aibell.Audio.Alac` is derived from Apple's ALAC sources and is Apache-2.0 (`src/Aibell.Audio.Alac/LICENSE.Alac`, `NOTICE`).
 - `Aibell.Audio.Opus` follows the Opus reference decoder; its notice is in `src/Aibell.Audio.Opus/COPYING.Opus`.
-- `Aibell.Archive.Rar` is written from libarchive's BSD-licensed RAR readers and public-domain PPMd code; see
+- `Aibell.Archive.Rar` is partially written from libarchive's BSD-licensed RAR readers and public-domain PPMd code; see
   `src/Aibell.Archive.Rar/COPYING.Rar`.

@@ -3,7 +3,7 @@ namespace Aibell.Archive.Rar;
 /// <summary>
 /// The RAR 3.x/4.x decompressor (unpack version 29): LZ77 with canonical Huffman codes, the PPMd variant H text mode, and the
 /// standard filters (E8/E8E9 call fixing, delta, RGB, audio). The sliding window, the code tables, the repeat distances and the PPMd
-/// model persist between the files of a solid archive. Derived from the format as read in libarchive's BSD-licensed RAR reader.
+/// model persist between the files of a solid archive. Partially derived from the format as read in libarchive's BSD-licensed RAR reader.
 /// </summary>
 internal sealed class Rar3Decoder
 {

@@ -91,7 +91,7 @@ Each format is its own assembly with a matching `tests/<Project>.Tests`. Some pr
 - `*.g.cs` files (for example `Mp3Tables.g.cs`, `CeltTables.g.cs`, `SilkTables.g.cs`, `WmaTables.g.cs`) are produced by the Python scripts
   in `scripts/` from the text of the specifications. Regenerate them; never hand-edit.
 - Decoders are written from specifications and reference documents (RFCs, ISO standards, published bitstream specs). Doc comments cite
-  them. Features with no approved source, such as RAR encryption, are refused with `NotSupportedException`.
+  them. Features with no approved source, such as WMA Pro, are refused with `NotSupportedException`.
 
 ## Tests
 
