@@ -24,9 +24,9 @@ public sealed record CdRipOptions
     public int MaximumReads { get; init; } = 16;
 
     /// <summary>
-    /// The sectors read far from the track before every re-read, so that a drive's cache cannot answer it with the copy it already gave
-    /// (default 2,048, about 4.8 MB, more than the caches of common drives). 0 reads nothing else, for a drive without a read cache or one known
-    /// to bypass it.
+    /// The sectors read far from the track before the second pass and before every round of re-reads, so that a drive's cache cannot answer
+    /// them with the copies it already gave (default 2,048, about 4.8 MB, more than the caches of common drives). 0 reads nothing else, for a
+    /// drive without a read cache or one known to bypass it.
     /// </summary>
     public int CacheDefeatSectors { get; init; } = 2048;
 
@@ -66,7 +66,8 @@ public sealed record CdRipReport(long Frames, IReadOnlyList<int> SuspectSectors,
 /// <summary>
 /// Copies a track of an audio CD as exactly as a drive allows: every sector is read at least twice, with enough other reads in between to empty
 /// the drive's cache, and a sector is accepted only when its copies agree (<see cref="CdRipOptions.MinimumMatches"/>); a sector that differs or
-/// fails is read again, up to <see cref="CdRipOptions.MaximumReads"/> times, and reported when its copies never agree. The read offset
+/// fails is read again, up to <see cref="CdRipOptions.MaximumReads"/> times, and reported when its copies never agree. Re-reads go in rounds: the
+/// cache is emptied once per round, then every sector of the window still in doubt is read again. The read offset
 /// correction moves the copy by a fixed number of frames, so that copies made with different drives match. Agreeing copies show that the drive
 /// returned the same audio each time; only a comparison with other copies of the disc can show that the audio is the disc's: the report holds
 /// the track's AccurateRip checksums for that (see <see cref="AccurateRipVerifier"/>).
@@ -210,42 +211,67 @@ public static class CdSecureRip
             Resolve(readFirst, readEnd, window, good, second, secondGood);
         }
 
-        // Settles every sector of the window: accepted when its reads agree often enough, else read again until they do or the reads run out.
+        // Settles every sector of the window: accepted when its reads agree often enough. The others are read again in rounds: each round
+        // empties the drive's cache once and then re-reads every sector still unsettled, in runs, until they agree or their reads run out.
         private void Resolve(int readFirst, int readEnd, Span<byte> window, bool[] good, byte[]? second, bool[]? secondGood)
         {
-            for (int i = 0; i < readEnd - readFirst; i++)
+            int count = readEnd - readFirst;
+            List<(byte[] Data, int Count)>[] copies = new List<(byte[] Data, int Count)>[count];
+            int[] reads = new int[count];
+            List<int> open = [];
+            for (int i = 0; i < count; i++)
             {
                 Span<byte> sector = window.Slice(i * Bytes, Bytes);
-                List<(byte[] Data, int Count)> copies = [];
-                int reads = 0;
-                if (good[i]) Tally(copies, sector);
-                reads++;
+                List<(byte[] Data, int Count)> tally = [];
+                if (good[i]) Tally(tally, sector);
+                reads[i] = 1;
                 if (second is not null)
                 {
-                    if (secondGood![i]) Tally(copies, second.AsSpan(i * Bytes, Bytes));
-                    reads++;
+                    if (secondGood![i]) Tally(tally, second.AsSpan(i * Bytes, Bytes));
+                    reads[i]++;
                 }
-                if (Best(copies) >= options.MinimumMatches)
-                {
-                    Choose(copies, sector);
-                    continue;
-                }
-                int lba = readFirst + i;
-                byte[] copy = new byte[Bytes];
-                while (reads < options.MaximumReads && Best(copies) < options.MinimumMatches)
-                {
-                    DefeatCache(lba, lba + 1);
-                    reads++;
-                    rereads++;
-                    if (reader.ReadSectors(lba, 1, copy)) Tally(copies, copy);
-                }
-                if (Best(copies) < options.MinimumMatches)
-                {
-                    suspect.Add(lba);
-                    if (copies.Count == 0) unreadable.Add(lba);
-                }
-                Choose(copies, sector);
+                copies[i] = tally;
+                if (Best(tally) < options.MinimumMatches && reads[i] < options.MaximumReads) open.Add(i);
+                else Settle(readFirst, i, tally, window);
             }
+            byte[] run = new byte[ReadChunk * Bytes];
+            while (open.Count > 0)
+            {
+                DefeatCache(readFirst + open[0], readFirst + open[^1] + 1);
+                for (int k = 0; k < open.Count;)
+                {
+                    // A run of consecutive unsettled sectors, read in one command.
+                    int first = open[k], n = 1;
+                    while (k + n < open.Count && open[k + n] == first + n && n < ReadChunk) n++;
+                    bool[] ok = Pass(readFirst + first, n, run);
+                    for (int j = 0; j < n; j++)
+                    {
+                        int i = first + j;
+                        reads[i]++;
+                        rereads++;
+                        if (ok[j]) Tally(copies[i], run.AsSpan(j * Bytes, Bytes));
+                    }
+                    k += n;
+                }
+                List<int> still = [];
+                foreach (int i in open)
+                {
+                    if (Best(copies[i]) < options.MinimumMatches && reads[i] < options.MaximumReads) still.Add(i);
+                    else Settle(readFirst, i, copies[i], window);
+                }
+                open = still;
+            }
+        }
+
+        // Writes the sector's best copy into the window, and reports it when its copies never agreed often enough.
+        private void Settle(int readFirst, int i, List<(byte[] Data, int Count)> copies, Span<byte> window)
+        {
+            if (Best(copies) < options.MinimumMatches)
+            {
+                suspect.Add(readFirst + i);
+                if (copies.Count == 0) unreadable.Add(readFirst + i);
+            }
+            Choose(copies, window.Slice(i * Bytes, Bytes));
         }
 
         private static void Tally(List<(byte[] Data, int Count)> copies, ReadOnlySpan<byte> sector)

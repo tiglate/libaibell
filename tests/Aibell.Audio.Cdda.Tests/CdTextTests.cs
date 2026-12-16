@@ -195,6 +195,24 @@ public class CdTextTests
     }
 
     [Test]
+    public void SubChannelCodes_AreTrustedOnlyWhenTwoAnswersInARowAgree()
+    {
+        static Func<string?> Answers(params string?[] answers)
+        {
+            int at = 0;
+            return () => answers[Math.Min(at++, answers.Length - 1)];
+        }
+        // A stale answer (the previous track's code) first: the next two agree.
+        Assert.That(CdText.ReadAgreed(Answers("DEUM72117538", "DEUM72117539", "DEUM72117539")), Is.EqualTo("DEUM72117539"));
+        Assert.That(CdText.ReadAgreed(Answers("DEUM72117539", "DEUM72117539")), Is.EqualTo("DEUM72117539"));
+        Assert.That(CdText.ReadAgreed(Answers(null, null)), Is.Null);
+        // Never two in a row: no answer is trusted.
+        int reads = 0;
+        Assert.That(CdText.ReadAgreed(() => (reads++ % 2 == 0) ? "A" : "B"), Is.Null);
+        Assert.That(reads, Is.EqualTo(CdText.MaxSubChannelReads));
+    }
+
+    [Test]
     public void LinuxCommands_HaveTheirMmcBytes()
     {
         Assert.That(LinuxCdAudioReader.IsrcCommand(7), Is.EqualTo(new byte[] { 0x42, 0, 0x40, 3, 0, 0, 7, 0, 24, 0 }));

@@ -31,10 +31,11 @@ public interface ICdAudioReader : IDisposable
 
     /// <summary>
     /// Reads a track's ISRC (International Standard Recording Code, 12 letters and digits such as <c>USRC17607839</c>) from the Q sub-channel.
-    /// The readers <see cref="CdAudioReader.Open"/> returns implement it; a reader of your own need not.
+    /// The readers <see cref="CdAudioReader.Open"/> returns implement it; a reader of your own need not. Drives find the code by scanning the
+    /// sub-channel, and some now and then answer with the previous track's ISRC, so those readers ask until two answers in a row agree.
     /// </summary>
     /// <param name="track">The track number, 1 to 99.</param>
-    /// <returns>The ISRC, or null when the track has none.</returns>
+    /// <returns>The ISRC, or null when the track has none (or the drive's answers never agreed).</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="track"/> is outside 1 to 99.</exception>
     /// <exception cref="NotSupportedException">This reader cannot read sub-channel data.</exception>
     /// <exception cref="IOException">The drive could not be asked, or there is no disc in the drive.</exception>

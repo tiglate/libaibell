@@ -155,6 +155,26 @@ public sealed class CdText
 
     private static int Block(ReadOnlySpan<byte> pack) => (pack[3] >> 4) & 0x07;
 
+    /// <summary>The most reads <see cref="ReadAgreed"/> makes.</summary>
+    internal const int MaxSubChannelReads = 5;
+
+    /// <summary>
+    /// Asks the drive for a sub-channel code until two answers in a row agree, at most <see cref="MaxSubChannelReads"/> times; null when they
+    /// never do. Drives find the code by scanning the Q sub-channel, and some answer now and then with the code they saw last (the previous
+    /// track's ISRC), so one answer alone cannot be trusted.
+    /// </summary>
+    internal static string? ReadAgreed(Func<string?> read)
+    {
+        string? last = read();
+        for (int i = 1; i < MaxSubChannelReads; i++)
+        {
+            string? next = read();
+            if (next == last) return next;
+            last = next;
+        }
+        return null;
+    }
+
     /// <summary>
     /// The media catalog number (format 2) or an ISRC (format 3) from the response of READ SUB-CHANNEL (SCSI MMC; Windows'
     /// <c>SUB_Q_MEDIA_CATALOG_NUMBER</c> and <c>SUB_Q_TRACK_ISRC</c> have the same layout): a four-byte header, the format code, then at byte 8

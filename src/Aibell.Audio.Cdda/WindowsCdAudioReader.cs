@@ -96,7 +96,7 @@ internal sealed unsafe partial class WindowsCdAudioReader : ICdAudioReader
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(track, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(track, 99);
-        return ReadQChannel(TrackIsrc, (byte)track);
+        return CdText.ReadAgreed(() => ReadQChannel(TrackIsrc, (byte)track));
     }
 
     // CDROM_SUB_Q_DATA_FORMAT in; SUB_Q_MEDIA_CATALOG_NUMBER or SUB_Q_TRACK_ISRC out, laid out as the READ SUB-CHANNEL response.

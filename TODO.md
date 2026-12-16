@@ -63,12 +63,17 @@ here. Items are grouped by library and tagged by kind:
       and the CD-Text CRC is not checked: no source this library is written from gives its algorithm.
 - [ ] 🧰 Secure rip (`CdSecureRip`) does not use C2 error pointers, so every sector is read at least twice: on the drive tested, a
       3:45 track took about 11 minutes.
-- [ ] 🌐 AccurateRip is checked offline only: the library computes the checksums and disc key and verifies a database file the caller
-      supplies, but does not fetch it (the database's operator allows third-party access only by agreement) and does not submit results.
+- [ ] 🌐 AccurateRip results are not submitted: the library fetches (`AccurateRipLookup`) and verifies against the database, but never
+      sends rips back to it.
 - [ ] 🧰 The AccurateRip key of an Enhanced CD (audio, then a data session) ends at the last audio track; whether the database uses that
       end or the disc's lead-out for these discs is not confirmed. Which tracks count as the first and last for the checksums on a disc
       that starts with a data track is not confirmed either: the first and last audio tracks are used.
-- [ ] 🏷️ AccurateRip result tags are neither read nor written: their exact format is not established.
+- [ ] 🏷️ AccurateRip result tags are neither read nor written. Files from a common ripper show two text tags, `AccurateRipDiscID` (the
+      disc key followed by `-` and the track number, such as `005-00041205-0012f356-3f049205-5`) and `AccurateRipResult` (a status
+      followed by the file's v2 checksum in uppercase hex in square brackets). They are stored as Vorbis comments, as ID3v2.3 `TXXX` frames
+      (UTF-16 with BOM, the key as description) and as MP4 `----` items (mean `com.apple.iTunes`, the key as name, UTF-8 data). Only the
+      "not in database" status has been seen: the wording of a verified or mismatched result, and the APE form, are not known, so writing
+      them would be a guess. Verification never needs them: it reads the audio.
 
 ## MP3 — `Aibell.Audio.Mp3`
 
@@ -211,7 +216,7 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 48 | Encrypted entries and headers (AES in RAR 3.x–5.0, the RAR 1.5 and 2.x ciphers) (RAR 1.3/1.4 cipher done) | RAR | M | ★ | The password goes to `Extract(entry, password)`, as for RAR 1.3/1.4; RAR writes encrypted test archives |
 | 38 | Streaming extraction and higher size limits | RAR | M–L | ★ | `.rsn` sets are tiny, so the current limits rarely matter |
 | 39 | macOS support | CDDA | L | ★★ | IOKit from C# is a lot of OS plumbing |
-| 40 | ✅ ~~Secure rip: re-reads, offset correction and AccurateRip~~ (`CdSecureRip`, `AccurateRipVerifier`) | CDDA | L | ★★ | AccurateRip offline: the caller fetches the database file |
+| 40 | ✅ ~~Secure rip: re-reads, offset correction and AccurateRip~~ (`CdSecureRip`, `AccurateRipVerifier`, `AccurateRipLookup`) | CDDA | L | ★★ | Results are not submitted |
 | 41 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Needs new synthesized instrument data |
 | 42 | SoundFont ROM samples, SF3 samples beyond mono Vorbis, DLS banks | MIDI | L | ★ | DLS is most of the work |
 | 43 | RAR 1.x/2.x compression (RAR 1.3/1.4 container and the RAR 1.3–1.5 algorithm done; RAR 2.x still open) | RAR | L | ★ | Current RAR cannot write RAR 2.x compression, so its test archives need an older RAR |

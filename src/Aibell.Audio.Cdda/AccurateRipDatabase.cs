@@ -36,7 +36,7 @@ public sealed record AccurateRipRecord(IReadOnlyList<AccurateRipEntry> Tracks);
 /// <example>
 /// <code language="csharp">
 /// AccurateRipDiscId disc = AccurateRipDiscId.FromTableOfContents(toc);
-/// byte[] file = await FetchFromAnAuthorizedSource(disc.LookupPath);
+/// byte[] file = File.ReadAllBytes(savedCopyOfTheDiscsFile);   // or AccurateRipLookup.LookupAsync, which fetches and parses it
 /// AccurateRipDatabase database = AccurateRipDatabase.Parse(file, disc);
 /// AccurateRipTrackResult result = AccurateRipVerifier.VerifyTrack(database, 1, report.AccurateRip!.Value);
 /// </code>
