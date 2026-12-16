@@ -157,7 +157,8 @@ here. Items are grouped by library and tagged by kind:
 - [ ] 🧰 A few paths of the RAR 1.3-1.5 decoder have met no test data: the long-distance table chosen at the highest distance mean, the
       short-match codes lengthened by the toggle, and the reserved rank 256.
 - [ ] 🎵 RAR 3.x custom filter programs (RarVM bytecode other than the standard filters) are refused.
-- [ ] 🎵 The RAR 3.x Itanium filter, one of the standard filters, is not recognized, so it is refused as a custom filter program.
+- [ ] 🧰 The RAR 3.x Itanium filter is tested only on synthetic bundles: no archive that uses it has been extracted, since RAR 7
+      no longer writes RAR 3.x archives.
 - [ ] 🧰 Entries of unknown size and entries over 512 MiB (`MaxEntryBytes`) are refused; archives are limited to 1 GiB (`MaxArchiveBytes`)
       and extracted in memory, with no streaming extraction.
 
@@ -194,7 +195,7 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 17 | ✅ ~~`LIST/INFO`, `bext`, `cue ` and `smpl` chunks~~ | WAV | S | ★★ | `id3 ` chunk ☞ #22 |
 | 18 | ✅ ~~`NAME`/`AUTH`/`ANNO`/`MARK`/`INST` chunks~~ | AIFF | S | ★★ | `ID3 ` chunk ☞ #22 |
 | 19 | Stereo GSM and other block sizes | WAV / AIFF | S | ★ | Blocked: no available source defines the stereo layout or other block sizes |
-| 47 | Itanium filter | RAR | XS–S | ★ | A standard RAR 3.x filter, recognized by its program like the other five |
+| 47 | ✅ ~~Itanium filter~~ | RAR | XS–S | ★ | Recognized by its program like the other five standard filters; no archive using it tested yet |
 | 20 | Yamaha ADPCM, and G.721/G.723 ADPCM | WAV | S each | ★ | Blocked: G.726 covers the codec only; no available source gives the WAVE packing (Microsoft's RIFF additions could not be read) or Yamaha's algorithm |
 | 21 | ✅ ~~**Common metadata model**~~ | Cross-cutting | M | ★★★★★ | Mostly design work; every tag item depends on it |
 | 22 | ✅ ~~ID3v1, ID3v2 (2.2/2.3/2.4) and APEv2 parser~~ | MP3 | M | ★★★★★ | Reused by TTA, DSF, AIFF and WAV |
