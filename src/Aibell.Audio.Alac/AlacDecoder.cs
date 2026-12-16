@@ -19,6 +19,7 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
 
     private readonly Stream stream;
     private readonly Mp4AlacTrack track;
+    private readonly Mp4SampleDecryptor? decryptor;
     private readonly AlacFrameDecoder decoder;
     // One frame decoder per magic cookie of a track that switches sample entries; packets stand alone, so switching needs nothing else.
     private readonly AlacFrameDecoder[] decoders;
@@ -33,10 +34,11 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
     private int segment;
     private long segmentOffset;
 
-    private AlacDecoder(Stream stream, Mp4AlacTrack track)
+    private AlacDecoder(Stream stream, Mp4AlacTrack track, Mp4SampleDecryptor? decryptor)
     {
         this.stream = stream;
         this.track = track;
+        this.decryptor = decryptor;
         decoders = [.. track.Cookies.Select(cookie => new AlacFrameDecoder(cookie))];
         decoder = decoders[0];
         packet = new byte[track.Sizes.Max()];
@@ -67,7 +69,7 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
 
     /// <summary>
     /// True when the first bytes look like an MP4 file (an 'ftyp' box) or a CAF file ('caff'); whether it holds ALAC is only known after
-    /// <see cref="Open"/>.
+    /// <see cref="Open(Stream)"/>.
     /// </summary>
     /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
     /// <returns>True when the bytes match; false says nothing about other formats.</returns>
@@ -92,15 +94,45 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
     /// }
     /// </code>
     /// </example>
-    public static AlacDecoder Open(Stream stream)
+    public static AlacDecoder Open(Stream stream) => Open(stream, null);
+
+    /// <summary>
+    /// <see cref="Open(Stream)"/> for a file whose ALAC track may be encrypted (an MP4 file with ISO/IEC 23001-7 Common Encryption, schemes
+    /// <c>cenc</c> and <c>cbcs</c>): its samples are decrypted with <paramref name="keys"/>. A clear file opens as with <see cref="Open(Stream)"/>.
+    /// </summary>
+    /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <param name="keys">The keys the caller holds for the file, or null.</param>
+    /// <returns>A decoder positioned at the first frame.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The stream is not an MP4 or CAF file, or its headers are damaged.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file uses a feature the decoder does not implement (including an
+    /// MP4 or CAF file without ALAC, and an encryption scheme other than <c>cenc</c> and <c>cbcs</c>).</exception>
+    /// <exception cref="AudioKeyException">The track is encrypted and <paramref name="keys"/> lacks its key.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// AudioDecryptionKeys keys = new AudioDecryptionKeys().Add("0123456789abcdef0123456789abcdef", "00112233445566778899aabbccddeeff");
+    /// using AlacDecoder decoder = AlacDecoder.Open(File.OpenRead("protected.m4a"), keys);
+    /// </code>
+    /// </example>
+    public static AlacDecoder Open(Stream stream, AudioDecryptionKeys? keys)
     {
+        ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanSeek) throw new NotSupportedException("ALAC decoding needs a seekable stream.");
         long origin = stream.Position;
         Span<byte> head = stackalloc byte[8];
         bool caf = stream.Length - origin >= 8 && stream.ReadAtLeast(head, 8, throwOnEndOfStream: false) == 8 && CafAlacTrack.Sniff(head);
         stream.Position = origin;
         Mp4AlacTrack track = caf ? CafAlacTrack.Read(stream) : Mp4AlacTrack.Read(stream);
-        return new AlacDecoder(stream, track);
+        Mp4SampleDecryptor? decryptor = track.CreateDecryptor(keys);
+        try
+        {
+            return new AlacDecoder(stream, track, decryptor);
+        }
+        catch
+        {
+            decryptor?.Dispose();
+            throw;
+        }
     }
 
     /// <inheritdoc />
@@ -186,7 +218,11 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
     }
 
     /// <summary>Releases the decoder and disposes the stream it reads.</summary>
-    public void Dispose() => stream.Dispose();
+    public void Dispose()
+    {
+        decryptor?.Dispose();
+        stream.Dispose();
+    }
 
     private bool LoadNextPacket()
     {
@@ -200,6 +236,7 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
             {
                 if (stream.Position != track.Offsets[index]) stream.Seek(track.Offsets[index], SeekOrigin.Begin);
                 stream.ReadExactly(packet.AsSpan(0, size));
+                if (decryptor is not null && !decryptor.TryDecrypt(index, packet.AsSpan(0, size))) throw new InvalidDataException("The packet's encryption data is damaged.");
                 blockLength = Math.Min(decoder.Decode(packet.AsSpan(0, size), block), expected);
                 failures = 0;
             }

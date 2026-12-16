@@ -8,6 +8,9 @@
     <Using Include="NUnit.Framework" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Aibell.Audio.Core.Tests/EncryptedMp4Fixtures.cs" Link="EncryptedMp4Fixtures.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/Aibell.Audio.Alac/Aibell.Audio.Alac.csproj" />
   </ItemGroup>
   <ItemGroup>
@@ -26,5 +29,6 @@
     <None Include="../fixtures/generated/variants/tags-cover-*.m4a" Link="fixtures/variants/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/alac/*" Link="fixtures/alac/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/alac-apple/*" Link="fixtures/alac-apple/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/mp4-encrypted/alac*" Link="fixtures/mp4-encrypted/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

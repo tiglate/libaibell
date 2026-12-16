@@ -4,7 +4,9 @@ namespace Aibell.Audio.Matroska;
 /// One audio track of a Matroska or WebM file (the first playable one unless a track number is given) and every frame of it, gathered by one pass over the file (RFC 8794 for EBML, RFC 9559 for
 /// Matroska): its codec ID and private data, the bytes header stripping removed from each frame, and for each frame its file offset, size and
 /// first two bytes (with the stripped bytes in front), which tell a codec how much audio the frame holds. Blocks in SimpleBlock and BlockGroup
-/// elements, Xiph, EBML and fixed-size lacing, and Segment and Cluster elements of unknown size are understood. Encrypted tracks are refused.
+/// elements, Xiph, EBML and fixed-size lacing, and Segment and Cluster elements of unknown size are understood. An encrypted track (WebM
+/// encryption: AES-128 in counter mode, ContentEncAlgo 5) is read with its key ID (<see cref="KeyId"/>); its frames are stored encrypted, and
+/// <see cref="MatroskaEncryptedStream"/> decrypts them. Other encryption, and encryption together with compression, are refused.
 /// </summary>
 internal sealed class MatroskaTrack
 {
@@ -13,7 +15,8 @@ internal sealed class MatroskaTrack
     private const long Cues = 0x1C53BB6B, Attachments = 0x1941A469, Chapters = 0x1043A770, Tags = 0x1254C367;
     private const long TrackEntry = 0xAE, TrackNumber = 0xD7, TrackType = 0x83, CodecIdElement = 0x86, CodecPrivate = 0x63A2, CodecDelay = 0x56AA;
     private const long ContentEncodings = 0x6D80, ContentEncoding = 0x6240, ContentEncodingScope = 0x5032, ContentCompression = 0x5034;
-    private const long ContentCompAlgo = 0x4254, ContentCompSettings = 0x4255, ContentEncryption = 0x5035;
+    private const long ContentCompAlgo = 0x4254, ContentCompSettings = 0x4255, ContentEncryption = 0x5035, ContentEncodingType = 0x5033;
+    private const long ContentEncAlgo = 0x47E1, ContentEncKeyId = 0x47E2, ContentEncAesSettings = 0x47E7, AesSettingsCipherMode = 0x47E8;
     private const long Audio = 0xE1, SamplingFrequency = 0xB5, OutputSamplingFrequency = 0x78B5, ChannelsElement = 0x9F, BitDepthElement = 0x6264;
     private const long SimpleBlock = 0xA3, BlockGroup = 0xA0, Block = 0xA1, DiscardPadding = 0x75A2;
     private const long TimestampScale = 0x2AD7B1, DurationElement = 0x4489;
@@ -21,8 +24,9 @@ internal sealed class MatroskaTrack
     private const int MaxHeaderBytes = 16 << 20;
     private const int MaxLacedFrames = 256;
 
-    private MatroskaTrack(string codecId, byte[] codecPrivate, long codecDelay, byte[] prefix)
+    private MatroskaTrack(string codecId, byte[] codecPrivate, long codecDelay, byte[] prefix, byte[]? keyId)
     {
+        KeyId = keyId;
         CodecId = codecId;
         Private = codecPrivate;
         CodecDelayNanoseconds = codecDelay;
@@ -55,6 +59,9 @@ internal sealed class MatroskaTrack
     public byte[] Private { get; }
 
     public long CodecDelayNanoseconds { get; }
+
+    /// <summary>The key ID of an encrypted track (empty when the file names none); null for a clear track.</summary>
+    public byte[]? KeyId { get; }
 
     /// <summary>The bytes header stripping removed from the start of every frame (empty without it).</summary>
     public byte[] Prefix { get; }
@@ -183,14 +190,18 @@ internal sealed class MatroskaTrack
     }
 
     // One TrackEntry element (RFC 9559), with the defaults the RFC gives elements that are absent.
-    private sealed record Entry(long Number, long Type, string Codec, byte[] CodecPrivate, long Delay, byte[] Prefix, bool UnsupportedEncoding, double Rate,
-        double OutputRate, int Channels, int Depth, string? Name, string Language, bool IsDefault, bool IsEnabled)
+    private sealed record Entry(long Number, long Type, string Codec, byte[] CodecPrivate, long Delay, byte[] Prefix, byte[]? KeyId, bool UnsupportedEncoding,
+        double Rate, double OutputRate, int Channels, int Depth, string? Name, string Language, bool IsDefault, bool IsEnabled)
     {
         public bool IsAudio => Type == 2 && Number > 0;
 
         public bool IsSupported => IsAudio && IsSupportedCodec(Codec) && !UnsupportedEncoding;
 
-        public MatroskaAudioTrack ToInfo() => new(Number, Codec, IsSupported, Name, Language, IsDefault, IsEnabled, Channels, Rate, Depth);
+        public MatroskaAudioTrack ToInfo() => new(Number, Codec, IsSupported, Name, Language, IsDefault, IsEnabled, Channels, Rate, Depth)
+        {
+            IsEncrypted = KeyId is not null,
+            KeyId = KeyId is null ? "" : Convert.ToHexStringLower(KeyId)
+        };
     }
 
     private static List<Entry> ReadEntries(byte[] tracks)
@@ -204,6 +215,7 @@ internal sealed class MatroskaTrack
             string codec = "";
             byte[] codecPrivate = [];
             byte[] prefix = [];
+            byte[]? keyId = null;
             bool unsupportedEncoding = false, isDefault = true, isEnabled = true;
             double rate = 8000, outputRate = 0;
             int channels = 1, depth = 0;
@@ -216,7 +228,7 @@ internal sealed class MatroskaTrack
                 else if (id == CodecIdElement) codec = System.Text.Encoding.ASCII.GetString(data).TrimEnd('\0');
                 else if (id == CodecPrivate) codecPrivate = data.ToArray();
                 else if (id == CodecDelay) delay = (long)Math.Min(EbmlReader.UInt(data), long.MaxValue);
-                else if (id == ContentEncodings) unsupportedEncoding = !ReadEncodings(data, out prefix);
+                else if (id == ContentEncodings) unsupportedEncoding = !ReadEncodings(data, out prefix, out keyId);
                 else if (id == NameElement) name = Utf8(data);
                 else if (id == LanguageElement) language = Utf8(data);
                 else if (id == LanguageBcp47Element) bcp47 = Utf8(data);
@@ -235,7 +247,7 @@ internal sealed class MatroskaTrack
                 }
             }
             // RFC 9559: LanguageBCP47, when present, replaces Language; Language defaults to "eng".
-            entries.Add(new Entry(number, type, codec, codecPrivate, delay, prefix, unsupportedEncoding, rate, outputRate > 0 ? outputRate : rate, channels,
+            entries.Add(new Entry(number, type, codec, codecPrivate, delay, prefix, keyId, unsupportedEncoding, rate, outputRate > 0 ? outputRate : rate, channels,
                 depth, name, bcp47 ?? language ?? "eng", isDefault, isEnabled));
         }
         return entries;
@@ -263,8 +275,8 @@ internal sealed class MatroskaTrack
             if (chosen is null || !chosen.IsAudio) throw new ArgumentException($"The Matroska file has no audio track number {trackNumber}.", nameof(trackNumber));
             if (!IsSupportedCodec(chosen.Codec)) throw new NotSupportedException($"Matroska track {trackNumber} uses the unsupported codec {chosen.Codec}.");
         }
-        if (chosen.UnsupportedEncoding) throw new NotSupportedException("The Matroska audio track is encrypted or compressed.");
-        return (new MatroskaTrack(chosen.Codec, chosen.CodecPrivate, chosen.Delay, chosen.Prefix)
+        if (chosen.UnsupportedEncoding) throw new NotSupportedException("The Matroska audio track's encryption or compression is not supported.");
+        return (new MatroskaTrack(chosen.Codec, chosen.CodecPrivate, chosen.Delay, chosen.Prefix, chosen.KeyId)
         {
             SampleRate = chosen.Rate,
             OutputSampleRate = chosen.OutputRate,
@@ -308,21 +320,30 @@ internal sealed class MatroskaTrack
         _ => 0
     };
 
-    // Header stripping (ContentCompAlgo 3) of the frames is understood: its bytes go in front of every frame. Anything else (encryption, zlib and
-    // other compression, encodings of the private data) is not.
-    private static bool ReadEncodings(ReadOnlySpan<byte> encodings, out byte[] prefix)
+    // Header stripping (ContentCompAlgo 3) of the frames is understood: its bytes go in front of every frame. So is WebM encryption of the
+    // frames (ContentEncodingType 1, ContentEncAlgo 5 AES with AESSettingsCipherMode 1 CTR; the WebM encryption specification): the key ID is
+    // kept, and an empty one when the file names none. Anything else (other ciphers, zlib and other compression, encodings of the private data,
+    // encryption combined with any compression) is not.
+    private static bool ReadEncodings(ReadOnlySpan<byte> encodings, out byte[] prefix, out byte[]? keyId)
     {
         prefix = [];
+        keyId = null;
         foreach (var (encodingId, start, end) in EbmlReader.Children(encodings))
         {
             if (encodingId != ContentEncoding) continue;
             ReadOnlySpan<byte> encoding = encodings[start..end];
-            ulong scope = 1;
-            bool stripping = false;
+            ulong scope = 1, type = 0;
+            bool stripping = false, encrypted = false;
             foreach (var (id, s, e) in EbmlReader.Children(encoding))
             {
                 if (id == ContentEncodingScope) scope = EbmlReader.UInt(encoding[s..e]);
-                else if (id == ContentEncryption) return false;
+                else if (id == ContentEncodingType) type = EbmlReader.UInt(encoding[s..e]);
+                else if (id == ContentEncryption)
+                {
+                    if (keyId is not null || !ReadEncryption(encoding[s..e], out byte[] id16)) return false;
+                    keyId = id16;
+                    encrypted = true;
+                }
                 else if (id == ContentCompression)
                 {
                     ReadOnlySpan<byte> compression = encoding[s..e];
@@ -338,9 +359,31 @@ internal sealed class MatroskaTrack
                     prefix = [.. prefix, .. settings];
                 }
             }
-            if (scope != 1 || !stripping) return false;
+            if (scope != 1 || stripping == encrypted || encrypted != (type == 1)) return false;
         }
-        return true;
+        // The frames are decrypted as they are stored: header stripping on top of encryption would need the order of the two.
+        return keyId is null || prefix.Length == 0;
+    }
+
+    // ContentEncryption: AES (ContentEncAlgo 5) in counter mode (AESSettingsCipherMode 1, the WebM encryption cipher, also when the settings
+    // are absent), with its ContentEncKeyID.
+    private static bool ReadEncryption(ReadOnlySpan<byte> encryption, out byte[] keyId)
+    {
+        keyId = [];
+        ulong algorithm = 0, mode = 1;
+        foreach (var (id, s, e) in EbmlReader.Children(encryption))
+        {
+            if (id == ContentEncAlgo) algorithm = EbmlReader.UInt(encryption[s..e]);
+            else if (id == ContentEncKeyId) keyId = encryption[s..e].ToArray();
+            else if (id == ContentEncAesSettings)
+            {
+                foreach (var (aid, a, b) in EbmlReader.Children(encryption[s..e]))
+                {
+                    if (aid == AesSettingsCipherMode) mode = EbmlReader.UInt(encryption[s..e][a..b]);
+                }
+            }
+        }
+        return algorithm == 5 && mode == 1;
     }
 
     // Reads a cluster's blocks. For a cluster of unknown size the first element that cannot be its child ends it; its ID is returned (−1 otherwise).

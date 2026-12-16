@@ -94,6 +94,28 @@ it, P28 restores HF from the next frequency-coded rows (two AUs later there) whi
 the Aibell policy the band returns about 0.3 s earlier. The longest wait for HF after a cut was 8 AUs at a 16 kHz core (0.51 s), 7 at
 22.05 kHz (0.33 s) and 9 at 24 kHz (0.38 s).
 
+## Encrypted MP4 fixtures
+
+`mp4-encrypted/` holds MP4 files whose audio is encrypted with ISO/IEC 23001-7 Common Encryption, next to the clear files they were made from
+(`aac.m4a`, `aac-frag.m4a`, `alac.m4a`, `opus.mp4`, `opus-frag.mp4`; GSM uses `gsm/tone_8k.mov`). `generate-mp4-encrypted.sh` makes them
+with two independent encryptors: FFmpeg's MP4 muxer (`-encryption_scheme cenc-aes-ctr` over the clear packets, the `*-ffmpeg` files, whose IVs
+are random, so they change at each run) and `mp4-encrypt.py`, written from ISO/IEC 23001-7, for what FFmpeg cannot write: `cbcs` with and
+without a pattern, subsamples, 16-byte IVs, auxiliary information found only through `saiz`/`saio`, and fragmented files. The script checks
+that FFmpeg's decryption (`-decryption_key`) of every file but the ALAC ones gives the clear file's audio. Every encrypted file holds the
+clear file's packets once decrypted, so the tests require its decode to equal the clear file's sample for sample. The key is
+`00112233445566778899aabbccddeeff`, the key ID `0123456789abcdef0123456789abcdef`; the signals are synthetic.
+
+## Encrypted Matroska fixtures
+
+`matroska-encrypted/` holds WebM and Matroska files whose audio track is encrypted as the WebM encryption specification describes
+(`ContentEncAlgo` 5, AES-128-CTR), made by `generate-matroska-encrypted.sh` from clear files of `matroska-codecs/` and `xiph-containers/`
+(Opus, Vorbis, AAC, FLAC, MP3, ALAC, PCM and GSM through `A_MS/ACM`). `mka-encrypt.py`, written from the specification and encrypting with
+Python's `cryptography` package, writes them: frames encrypted whole, clear frames among encrypted ones, partitioned frames with odd and even
+numbers of offsets, laced blocks, and an 8-byte key ID. FFmpeg cannot decrypt WebM, so no second tool checks them; the frame format was compared with
+Chromium's WebM parser by reading only. Every file holds the clear
+file's frames once decrypted, so the tests require its decode to equal the clear file's sample for sample. The key and key ID are the ones of
+the encrypted MP4 fixtures (`webm-opus-kid8.webm`: key ID `0011223344556677`).
+
 ## GSM 6.10 fixtures
 
 `gsm/` holds short GSM 6.10 WAVE files (Microsoft's 65-byte packing, format 0x0031) encoded by FFmpeg's `libgsm_ms` from synthetic signals by

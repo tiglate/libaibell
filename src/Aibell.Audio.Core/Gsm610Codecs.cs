@@ -218,7 +218,19 @@ public static class GsmDecoders
     /// <returns>An 8 kHz mono decoder with exact seeking.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     /// <exception cref="InvalidDataException">The file is damaged.</exception>
-    public static IAudioDecoder OpenMp4(Stream stream)
+    public static IAudioDecoder OpenMp4(Stream stream) => OpenMp4(stream, null);
+
+    /// <summary>
+    /// <see cref="OpenMp4(Stream)"/> for a track that may be encrypted (ISO/IEC 23001-7, <c>cenc</c> or <c>cbcs</c>), decrypted with
+    /// <paramref name="keys"/>. The seek points of an encrypted track are not scanned ahead: a seek decodes the pre-roll instead.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <param name="keys">The keys for an encrypted track, or null.</param>
+    /// <returns>An 8 kHz mono decoder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    /// <exception cref="AudioKeyException">The track is encrypted and <paramref name="keys"/> lacks its key.</exception>
+    public static IAudioDecoder OpenMp4(Stream stream, AudioDecryptionKeys? keys)
     {
         Mp4AudioTrack track = Mp4AudioTrack.Read(stream, type => type == AgsmEntry);
         ReadOnlySpan<byte> entry = track.Entry;
@@ -238,8 +250,10 @@ public static class GsmDecoders
             if (media[0].SegmentDuration > 0) length = Math.Min(length - start, media[0].SegmentDuration * 8000 / track.MovieTimescale);
             else length -= start;
         }
+        Mp4SampleDecryptor? decryptor = track.CreateDecryptor(keys);
         Gsm610PacketCodec codec = new(track.Sizes.Max(), track.Sizes[0]);
-        codec.ScanPacketsLater(stream, track.Offsets, track.Sizes);
-        return new PacketTrackDecoder(stream, codec, track.Offsets, track.Sizes, starts, start, length);
+        // The background scan reads the packets as stored: it cannot see through encryption.
+        if (decryptor is null) codec.ScanPacketsLater(stream, track.Offsets, track.Sizes);
+        return new PacketTrackDecoder(stream, codec, track.Offsets, track.Sizes, starts, start, length) { Decryptor = decryptor };
     }
 }

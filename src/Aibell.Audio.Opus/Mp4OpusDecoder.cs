@@ -7,7 +7,8 @@ namespace Aibell.Audio.Opus;
 /// identification header's, big-endian, so mono, stereo and the multistream families 1 and 255 play as in Ogg. The presentation comes from the
 /// edit list when it has a single media edit (its media_time covers the pre-skip, its duration ends the audio); without one, the pre-skip of
 /// 'dOps' is dropped and the media plays to its end. Output is 48 kHz, in the WAVE channel order. Fragmented files play
-/// their fragments' samples after the sample table's; a fragment sample without a duration is measured from its packet's TOC.
+/// their fragments' samples after the sample table's; a fragment sample without a duration is measured from its packet's TOC. An encrypted
+/// track (ISO/IEC 23001-7, <c>cenc</c> or <c>cbcs</c>) plays with the caller's keys (<see cref="Open(Stream, AudioDecryptionKeys)"/>).
 /// </summary>
 public static class Mp4OpusDecoder
 {
@@ -25,10 +26,43 @@ public static class Mp4OpusDecoder
     /// Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} ch, {decoder.TotalFrames} frames");
     /// </code>
     /// </example>
-    public static IAudioDecoder Open(Stream stream)
+    public static IAudioDecoder Open(Stream stream) => Open(stream, null);
+
+    /// <summary>
+    /// Opens the first Opus track of an MP4 file (seekable), decrypting an encrypted track with <paramref name="keys"/>. Throws
+    /// <see cref="NotSupportedException"/> when the file has none.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <param name="keys">The keys for an encrypted track, or null.</param>
+    /// <returns>A 48 kHz decoder positioned at the first frame of the presentation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, the file has no Opus track, or its encryption scheme is not supported.</exception>
+    /// <exception cref="InvalidDataException">The file or its 'dOps' box is damaged.</exception>
+    /// <exception cref="AudioKeyException">The track is encrypted and <paramref name="keys"/> lacks its key.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// AudioDecryptionKeys keys = new AudioDecryptionKeys().Add("0123456789abcdef0123456789abcdef", "00112233445566778899aabbccddeeff");
+    /// using IAudioDecoder decoder = Mp4OpusDecoder.Open(File.OpenRead("protected.mp4"), keys);
+    /// </code>
+    /// </example>
+    public static IAudioDecoder Open(Stream stream, AudioDecryptionKeys? keys)
     {
         Mp4AudioTrack track = Mp4AudioTrack.Read(stream, type => type == OpusEntry);
         OpusHead head = OpusHead.Parse(ReadDops(track.Entry));
+        Mp4SampleDecryptor? decryptor = track.CreateDecryptor(keys);
+        try
+        {
+            return Open(stream, track, head, decryptor);
+        }
+        catch
+        {
+            decryptor?.Dispose();
+            throw;
+        }
+    }
+
+    private static PacketTrackDecoder Open(Stream stream, Mp4AudioTrack track, OpusHead head, Mp4SampleDecryptor? decryptor)
+    {
         long[] starts = new long[track.Offsets.Length + 1];
         Span<byte> toc = stackalloc byte[2];
         for (int i = 0; i < track.Durations.Length; i++)
@@ -38,8 +72,18 @@ public static class Mp4OpusDecoder
             {
                 // A fragment sample with no duration anywhere (trun, tfhd, trex): the packet's TOC and frame count say how long it is.
                 stream.Seek(track.Offsets[i], SeekOrigin.Begin);
-                int read = stream.ReadAtLeast(toc[..Math.Min(2, track.Sizes[i])], 1, throwOnEndOfStream: false);
-                frames = Math.Max(0, OpusDecoder.PacketSamples(toc[..read]));
+                if (decryptor is null)
+                {
+                    int read = stream.ReadAtLeast(toc[..Math.Min(2, track.Sizes[i])], 1, throwOnEndOfStream: false);
+                    frames = Math.Max(0, OpusDecoder.PacketSamples(toc[..read]));
+                }
+                else
+                {
+                    // The TOC is encrypted with the rest of the packet: decrypt the whole packet to read it.
+                    byte[] packet = new byte[track.Sizes[i]];
+                    int read = stream.ReadAtLeast(packet, packet.Length, throwOnEndOfStream: false);
+                    frames = read == packet.Length && decryptor.TryDecrypt(i, packet) ? Math.Max(0, OpusDecoder.PacketSamples(packet.AsSpan(0, Math.Min(2, read)))) : 0;
+                }
             }
             starts[i + 1] = starts[i] + frames;
         }
@@ -52,7 +96,7 @@ public static class Mp4OpusDecoder
             start = Scale(media[0].MediaTime, track.MediaTimescale);
             length = media[0].SegmentDuration == 0 ? mediaEnd - start : Scale(media[0].SegmentDuration, track.MovieTimescale);
         }
-        return new PacketTrackDecoder(stream, new OpusPacketCodec(head), track.Offsets, track.Sizes, starts, start, length) { Tags = track.Tags };
+        return new PacketTrackDecoder(stream, new OpusPacketCodec(head), track.Offsets, track.Sizes, starts, start, length) { Tags = track.Tags, Decryptor = decryptor };
     }
 
     // Ticks at a track's time scale to 48 kHz frames, to the nearest frame.

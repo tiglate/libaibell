@@ -125,10 +125,27 @@ say) is kept after it, moved when the tags are appended.
 > [!WARNING]
 > `Write` changes the file in place. Work on a copy, or make sure you can recover the original, as the example does.
 
+## Encrypted WebM files
+
+A track encrypted as the [WebM encryption specification](https://www.webmproject.org/docs/webm-encryption/) describes (`ContentEncAlgo` 5,
+AES-128 in counter mode) plays when you pass the key for its `ContentEncKeyID`. The library never obtains keys: they come from whoever is
+entitled to the content. Without the key, opening throws `AudioKeyException`, whose `KeyId` names the key (lower-case hexadecimal).
+
+```csharp
+AudioDecryptionKeys keys = new AudioDecryptionKeys().Add("0123456789abcdef0123456789abcdef", "00112233445566778899aabbccddeeff");
+using IAudioDecoder decoder = MatroskaDecoder.Open(File.OpenRead("protected.webm"), keys);
+```
+
+`AudioDecoders.Open(stream, keys)` does the same. WebM key IDs need not be 16 bytes long; `SetDefault` gives a key for any key ID. Before
+opening, `GetAudioTracks` says which tracks are encrypted (`IsEncrypted`) and with which key ID (`KeyId`). Encrypted Opus, Vorbis, AAC, FLAC, MP3,
+ALAC, PCM and GSM (`A_MS/ACM`) tracks are tested, with clear frames among encrypted ones and partitioned frames (clear and encrypted
+sections); the other codecs share the same path. Decrypting allocates nothing while playing.
+
 ## Limitations
 
 - `MatroskaTags` (track-level tags, `SampleRate`, `Duration`) describes the first supported audio track, whichever track you play.
-- zlib, bzlib and LZO1X content compression is refused (header stripping works with every codec); encrypted tracks are refused by design.
+- zlib, bzlib and LZO1X content compression is refused (header stripping works with every codec). Of encrypted tracks, only WebM
+  encryption (AES-CTR) is decrypted, and not together with header stripping.
 - Live files whose top-level elements other than Clusters have an unknown size cannot be tagged; data after the Segment is moved only up
   to 64 MiB.
 - Ordered editions (chapters played as a timeline of their own) are listed by `MatroskaChapters.Read` but not played in that order.

@@ -157,11 +157,12 @@ public class MatroskaDecoderTests
     }
 
     [Test]
-    public void EncryptedTrack_IsRefused()
+    public void EncryptionThatIsNotAnEncryptionEncoding_IsRefused()
     {
         (MatroskaTrack track, List<byte[]> frames) = Frames("xiph-containers/opus_stereo.webm");
+        // A ContentEncryption in a ContentEncoding whose type is compression (ContentEncodingType absent: 0).
         byte[] file = new MatroskaBuilder { CodecId = track.CodecId, CodecPrivate = track.Private, Frames = frames, Encrypted = true }.Build();
-        Assert.Throws<NotSupportedException>(() => MatroskaDecoder.Open(new MemoryStream(file)));
+        Assert.Throws<NotSupportedException>(() => MatroskaDecoder.Open(new MemoryStream(file), new AudioDecryptionKeys().SetDefault(new byte[16])));
     }
 
     [Test]
