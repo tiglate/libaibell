@@ -521,6 +521,7 @@ internal sealed class Rar3Decoder
                 case 0x1D0E06077D: Delta(data, filter.Registers[0]); break;
                 case 0x35AD576887: E8(data, relative, extended: false); break;
                 case 0x393CD7E57E: E8(data, relative, extended: true); break;
+                case 0x783769893F: Itanium(data, relative); break;
                 case 0x951C2C5DC8: Rgb(data, filter.Registers[0], filter.Registers[1]); break;
                 case 0xD8BC85E701: Audio(data, filter.Registers[0]); break;
                 default: throw new NotSupportedException("This RAR archive uses a custom filter program, which is not supported.");
@@ -556,6 +557,50 @@ internal sealed class Rar3Decoder
             if (address < 0 && current >= (uint)-(long)address) BitConverter.TryWriteBytes(data.Slice(i + 1, 4), (uint)address + FileSize);
             else if (address >= 0 && (uint)address < FileSize) BitConverter.TryWriteBytes(data.Slice(i + 1, 4), (uint)address - current);
             i += 4;
+        }
+    }
+
+    // Which of an IA-64 bundle's three instruction slots can hold a branch, by bundle template (the low five bits of its first byte, less
+    // 16): bit k selects slot k.
+    private static readonly byte[] ItaniumBranchSlots = [4, 4, 6, 6, 0, 0, 7, 7, 4, 4, 0, 0, 4, 4, 0, 0];
+
+    // Undoes the IA-64 filter: in each 16-byte bundle, a branch instruction (4-bit opcode 5 at bit 37 of its 41-bit slot) has the bundle's
+    // own position, in bundles, added to its 20-bit target at bit 13.
+    internal static void Itanium(Span<byte> data, long position)
+    {
+        uint fileBundle = (uint)(position >> 4);
+        for (int j = 0; j < data.Length - 21; j += 16)
+        {
+            int template = (data[j] & 0x1F) - 16;
+            if (template < 0) continue;
+            int slots = ItaniumBranchSlots[template];
+            if (slots == 0) continue;
+            Span<byte> bundle = data.Slice(j, 16);
+            for (int slot = 0; slot < 3; slot++)
+            {
+                if ((slots & 1 << slot) == 0) continue;
+                int start = 5 + 41 * slot;
+                if (GetBits(bundle, start + 37, 4) != 5) continue;
+                uint target = GetBits(bundle, start + 13, 20);
+                SetBits(bundle, start + 13, 20, target - fileBundle - (uint)(j >> 4) & 0xFFFFF);
+            }
+        }
+    }
+
+    // Bits of a bundle, numbered from the least significant bit of its first byte.
+    private static uint GetBits(ReadOnlySpan<byte> bundle, int bit, int count)
+    {
+        uint value = 0;
+        for (int i = 0; i < count; i++) value |= (uint)(bundle[bit + i >> 3] >> (bit + i & 7) & 1) << i;
+        return value;
+    }
+
+    private static void SetBits(Span<byte> bundle, int bit, int count, uint value)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            int index = bit + i >> 3, shift = bit + i & 7;
+            bundle[index] = (byte)(bundle[index] & ~(1 << shift) | (int)(value >> i & 1) << shift);
         }
     }
 
