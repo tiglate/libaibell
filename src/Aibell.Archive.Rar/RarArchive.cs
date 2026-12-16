@@ -40,6 +40,9 @@ public sealed class RarEntry
 
     internal int UnpackVersion { get; set; }
 
+    /// <summary>True for a RAR 5 file compressed with algorithm version 1, whose code tables have 80 distance slots instead of 64.</summary>
+    internal bool HasLargeDistanceTable { get; set; }
+
     internal bool IsEncrypted { get; set; }
 
     /// <summary>True while the file's data goes on in a volume that has not been read (a missing volume).</summary>
@@ -55,10 +58,10 @@ public sealed class RarEntry
 }
 
 /// <summary>
-/// Reads RAR archives (the 1.5-4.x format and RAR 5.0) in memory: stored files and files compressed with the RAR 3.x/4.x and 5.0 algorithms,
+/// Reads RAR archives (the 1.5-4.x format and RAR 5.0) in memory: stored files and files compressed with the RAR 3.x/4.x and 5.0 algorithms (and RAR 7.0's version 1),
 /// including solid archives and multi-volume sets (a file split over volumes is joined back; see <see cref="VolumeName"/>). An instance is not
 /// thread-safe (it keeps the decoder state of the solid chain). Encrypted entries and headers and the old RAR 1.x/2.x compression are refused with
-/// <see cref="NotSupportedException"/>: no approved source describes RAR encryption. Damaged data raises <see cref="InvalidDataException"/>.
+/// <see cref="NotSupportedException"/>. Damaged data raises <see cref="InvalidDataException"/>.
 /// </summary>
 /// <example>
 /// <code language="csharp">
@@ -549,9 +552,14 @@ public sealed class RarArchive
         if (nameLength == 0 || p + nameLength > end) throw new InvalidDataException("A RAR file name is damaged.");
         string name = Encoding.UTF8.GetString(data, p, nameLength);
 
+        // Compression information: algorithm version (bits 0-5), solid (6), method (7-9), dictionary exponent (10-14). Version 1 adds a
+        // dictionary fraction (15-19) and, with bit 20, keeps the version 0 algorithm while using the version 1 dictionary size.
         int version = info & 0x3F;
         int method = info >> 7 & 7;
-        int dictionaryShift = info >> 10 & 15;
+        int dictionaryShift = info >> 10 & 31;
+        int dictionaryFraction = version == 1 ? info >> 15 & 31 : 0;
+        bool versionZeroAlgorithm = (info & 0x100000) != 0;
+        long dictionaryBase = 0x20000L << dictionaryShift;
         bool directory = (fileFlags & 1) != 0;
         var entry = new RarEntry
         {
@@ -567,7 +575,8 @@ public sealed class RarArchive
             ContinuesSolid = (info & 0x40) != 0,
             IsRar5 = true,
             UnpackVersion = version,
-            DictionarySize = directory ? 0 : 0x20000L << dictionaryShift
+            HasLargeDistanceTable = version == 1 && !versionZeroAlgorithm,
+            DictionarySize = directory ? 0 : dictionaryBase + dictionaryBase * dictionaryFraction / 32
         };
         if ((fileFlags & 0x08) != 0) throw new NotSupportedException("RAR files of unknown size are not supported.");
         if (dataSize < 0 || (long)dataStart + dataSize > data.Length) throw new InvalidDataException("A RAR file is truncated.");
@@ -682,7 +691,7 @@ public sealed class RarArchive
         if (entry.IsRar5)
         {
             decoder5 ??= new Rar5Decoder(windowSize);
-            result = decoder5.Unpack(entry.Data, entry.DataOffset, (int)entry.PackedSize, entry.Size, solid);
+            result = decoder5.Unpack(entry.Data, entry.DataOffset, (int)entry.PackedSize, entry.Size, solid, entry.HasLargeDistanceTable);
         }
         else
         {

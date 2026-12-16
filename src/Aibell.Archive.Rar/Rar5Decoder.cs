@@ -2,13 +2,13 @@ namespace Aibell.Archive.Rar;
 
 /// <summary>
 /// The RAR 5.0 decompressor: blocks of LZ77 symbols under canonical Huffman codes (tables carried in the block), four recent
-/// distances, and the delta, x86 (E8/E8E9) and ARM filters. The window, the tables and the recent distances persist between the
-/// files of a solid archive. Derived from the format as read in libarchive's BSD-licensed RAR5 reader.
+/// distances, and the delta, x86 (E8/E8E9) and ARM filters. Algorithm version 1 (RAR 7) differs only in having 80 distance slots
+/// instead of 64, for dictionaries over 4 GiB. The window, the tables and the recent distances persist between the
+/// files of a solid archive. Partially derived from the format as read in libarchive's BSD-licensed RAR5 reader.
 /// </summary>
 internal sealed class Rar5Decoder
 {
-    private const int BitLengthSize = 20, MainSize = 306, DistanceSize = 64, LowDistanceSize = 16, RepeatSize = 44;
-    private const int TableSize = MainSize + DistanceSize + LowDistanceSize + RepeatSize;
+    private const int BitLengthSize = 20, MainSize = 306, DistanceSize = 64, LargeDistanceSize = 80, LowDistanceSize = 16, RepeatSize = 44;
 
     private readonly byte[] window;
     private readonly int mask;
@@ -18,6 +18,7 @@ internal sealed class Rar5Decoder
     private long position;
     private int lastLength;
     private bool haveTables;
+    private int distanceSize = DistanceSize;
 
     public Rar5Decoder(int windowSize)
     {
@@ -43,9 +44,17 @@ internal sealed class Rar5Decoder
         haveTables = false;
     }
 
-    public byte[] Unpack(byte[] packed, int offset, int length, long unpackedSize, bool solid)
+    /// <summary>Unpacks one file; <paramref name="largeDistanceTable"/> selects algorithm version 1 (80 distance slots).</summary>
+    public byte[] Unpack(byte[] packed, int offset, int length, long unpackedSize, bool solid, bool largeDistanceTable = false)
     {
         if (!solid) Reset();
+        int size = largeDistanceTable ? LargeDistanceSize : DistanceSize;
+        if (size != distanceSize)
+        {
+            // Tables read for the other algorithm cannot be reused.
+            distanceSize = size;
+            haveTables = false;
+        }
         filters.Clear();
         var output = new byte[unpackedSize];
         int produced = 0;
@@ -104,8 +113,9 @@ internal sealed class Rar5Decoder
         }
         bitLengthCode.Build(lengths);
 
-        var table = new byte[TableSize];
-        for (int i = 0; i < TableSize;)
+        int tableSize = MainSize + distanceSize + LowDistanceSize + RepeatSize;
+        var table = new byte[tableSize];
+        for (int i = 0; i < tableSize;)
         {
             if (reader.Overrun) throw new InvalidDataException("The RAR data is truncated.");
             int symbol = bitLengthCode.Decode(reader);
@@ -114,19 +124,19 @@ internal sealed class Rar5Decoder
             {
                 int count = symbol == 16 ? (int)reader.Read(3) + 3 : (int)reader.Read(7) + 11;
                 if (i == 0) throw new InvalidDataException("Bad RAR code table.");
-                for (; count > 0 && i < TableSize; count--, i++) table[i] = table[i - 1];
+                for (; count > 0 && i < tableSize; count--, i++) table[i] = table[i - 1];
             }
             else
             {
                 int count = symbol == 18 ? (int)reader.Read(3) + 3 : (int)reader.Read(7) + 11;
-                for (; count > 0 && i < TableSize; count--) table[i++] = 0;
+                for (; count > 0 && i < tableSize; count--) table[i++] = 0;
             }
         }
 
         mainCode.Build(table.AsSpan(0, MainSize));
-        distanceCode.Build(table.AsSpan(MainSize, DistanceSize));
-        lowDistanceCode.Build(table.AsSpan(MainSize + DistanceSize, LowDistanceSize));
-        repeatCode.Build(table.AsSpan(MainSize + DistanceSize + LowDistanceSize, RepeatSize));
+        distanceCode.Build(table.AsSpan(MainSize, distanceSize));
+        lowDistanceCode.Build(table.AsSpan(MainSize + distanceSize, LowDistanceSize));
+        repeatCode.Build(table.AsSpan(MainSize + distanceSize + LowDistanceSize, RepeatSize));
         haveTables = true;
     }
 
@@ -198,7 +208,7 @@ internal sealed class Rar5Decoder
     private int ReadDistance(RarBitReader reader)
     {
         int slot = distanceCode.Decode(reader);
-        int distance = 1;
+        long distance = 1;
         int bits;
         if (slot < 4)
         {
@@ -207,19 +217,28 @@ internal sealed class Rar5Decoder
         }
         else
         {
+            // Slots up to 63 need up to 30 extra bits, slots up to 79 (version 1) up to 38: more than one read can return.
             bits = slot / 2 - 1;
-            distance += (2 | slot & 1) << bits;
+            distance += (long)(2 | slot & 1) << bits;
         }
         if (bits > 0)
         {
             if (bits >= 4)
             {
-                if (bits > 4) distance += (int)reader.Read(bits - 4) << 4;
+                int high = bits - 4;
+                if (high > 32)
+                {
+                    distance += (long)reader.Read(high - 32) << 36;
+                    high = 32;
+                }
+                if (high > 0) distance += (long)reader.Read(high) << 4;
                 distance += lowDistanceCode.Decode(reader);
             }
-            else distance += (int)reader.Read(bits);
+            else distance += reader.Read(bits);
         }
-        return distance;
+        // A match cannot reach further back than the dictionary, which the window always covers.
+        if (distance > window.Length) throw new InvalidDataException("A RAR match reaches beyond the dictionary.");
+        return (int)distance;
     }
 
     private void Copy(int length, int distance, byte[] output, ref int produced, long unpackedSize)
