@@ -60,11 +60,11 @@ public class RarOldHeaderTests
     }
 
     [Test]
-    public void Open_ReadsAnOldUnixOwnerBlock_ButRefusesTheRar20Compression()
+    public void Extract_ReadsAnOldUnixOwnerBlock_AndTheRar20Compression()
     {
         RarArchive rar = RarArchive.Parse(Read("rar2-unix-owner.rar"));
 
         Assert.That(rar.Entries.Select(e => e.Name), Is.EqualTo(new[] { "file.txt" }));
-        Assert.That(() => rar.Extract(rar.Entries[0]), Throws.TypeOf<NotSupportedException>().With.Message.Contains("RAR 2.x"));
+        Assert.That(rar.Extract(rar.Entries[0]), Is.EqualTo("foo\n"u8.ToArray()));
     }
 }

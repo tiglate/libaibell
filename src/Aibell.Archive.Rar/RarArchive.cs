@@ -66,9 +66,9 @@ public sealed class RarEntry
 
 /// <summary>
 /// Reads RAR archives (the 1.3/1.4 format, the 1.5-4.x format and RAR 5.0) in memory: stored files and files compressed with the RAR 1.3-1.5,
-/// 3.x/4.x and 5.0 algorithms (and RAR 7.0's version 1), including solid archives and multi-volume sets (a file split over volumes is joined
+/// 2.x (including its audio mode), 3.x/4.x and 5.0 algorithms (and RAR 7.0's version 1), including solid archives and multi-volume sets (a file split over volumes is joined
 /// back; see <see cref="VolumeName"/>). An instance is not thread-safe (it keeps the decoder state of the solid chain). Files encrypted with the
-/// RAR 1.3/1.4 cipher are extracted with a password; other encrypted entries, encrypted headers and the RAR 2.x compression are refused with
+/// RAR 1.3/1.4 cipher are extracted with a password; other encrypted entries and encrypted headers are refused with
 /// <see cref="NotSupportedException"/>. Damaged data raises <see cref="InvalidDataException"/>.
 /// </summary>
 /// <example>
@@ -105,6 +105,7 @@ public sealed class RarArchive
     private Rar3Decoder? decoder3;
     private Rar5Decoder? decoder5;
     private Rar15Decoder? decoder15;
+    private Rar20Decoder? decoder20;
     private int decoderNext = -1;
     private int windowSize;
 
@@ -721,7 +722,7 @@ public sealed class RarArchive
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
     /// <exception cref="ArgumentException">The entry belongs to another archive.</exception>
     /// <exception cref="RarPasswordException">The entry is encrypted with the RAR 1.3/1.4 cipher (see <see cref="Extract(RarEntry, string?)"/>).</exception>
-    /// <exception cref="NotSupportedException">The entry is encrypted with another cipher, uses RAR 2.x compression, or is larger than <see cref="MaxEntryBytes"/>.</exception>
+    /// <exception cref="NotSupportedException">The entry is encrypted with another cipher, uses a compression version this library does not decode, or is larger than <see cref="MaxEntryBytes"/>.</exception>
     /// <exception cref="InvalidDataException">The data is damaged, its checksum does not match, or it goes on in a volume that is missing.</exception>
     public byte[] Extract(RarEntry entry) => Extract(entry, null);
 
@@ -736,7 +737,7 @@ public sealed class RarArchive
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
     /// <exception cref="ArgumentException">The entry belongs to another archive.</exception>
     /// <exception cref="RarPasswordException">The entry is encrypted and <paramref name="password"/> is null, or the password is wrong (or the data damaged).</exception>
-    /// <exception cref="NotSupportedException">The entry is encrypted with another cipher than RAR 1.3/1.4's, uses RAR 2.x compression, or is larger than <see cref="MaxEntryBytes"/>.</exception>
+    /// <exception cref="NotSupportedException">The entry is encrypted with another cipher than RAR 1.3/1.4's, uses a compression version this library does not decode, or is larger than <see cref="MaxEntryBytes"/>.</exception>
     /// <exception cref="InvalidDataException">The data is damaged, its checksum does not match, or it goes on in a volume that is missing.</exception>
     /// <example>
     /// <code language="csharp">
@@ -832,9 +833,10 @@ public sealed class RarArchive
         {
             if (entry.UnpackVersion > 1) throw new NotSupportedException("This RAR 5 compression version is not supported.");
         }
-        else if (entry.UnpackVersion is 13 or 15) { }
+        else if (entry.UnpackVersion is 13 or 15 or 20 or 26) { }
         else if (entry.UnpackVersion == 10) throw new NotSupportedException("This RAR 1.3 compression variant is not supported.");
-        else if (entry.UnpackVersion < 29 || entry.UnpackVersion > 39) throw new NotSupportedException("RAR 2.x compression is not supported.");
+        else if (entry.UnpackVersion < 29 || entry.UnpackVersion > 39)
+            throw new NotSupportedException($"RAR compression version {entry.UnpackVersion} is not supported.");
 
         // A solid file needs the dictionary left by the compressed files before it; start the chain over unless it was just decoded.
         int previous = PreviousCompressed(entry.Index);
@@ -885,6 +887,7 @@ public sealed class RarArchive
         decoder3 = null;
         decoder5 = null;
         decoder15 = null;
+        decoder20 = null;
     }
 
     private byte[] DecodeOne(RarEntry entry, string? password)
@@ -903,6 +906,12 @@ public sealed class RarArchive
             bool solid = entry.ContinuesSolid && decoder15 is not null;
             decoder15 ??= new Rar15Decoder();
             result = decoder15.Unpack(bytes, offset, length, entry.Size, solid);
+        }
+        else if (entry.UnpackVersion is 20 or 26)
+        {
+            bool solid = entry.ContinuesSolid && decoder20 is not null;
+            decoder20 ??= new Rar20Decoder(Math.Min(windowSize, 1 << 22));
+            result = decoder20.Unpack(bytes, offset, length, entry.Size, solid);
         }
         else
         {

@@ -4,7 +4,7 @@
 No program that still runs writes this format, so this script codes it itself: the containers, the RAR 1.3 cipher, the 16-bit checksum,
 and a compressed stream made only of literals and "static mode" matches, chosen to drive the decoder's adaptive tables through their
 limits (a literal repeated past the renormalization point, every literal table, static mode entered and left). The streams are
-deterministic, and UnRAR extracts every archive (`unrar t -psecret rar13/*.rar`).
+deterministic, and UnRAR extracts every archive (`unrar t -psecret 'rar13/*.rar'`).
 
     python3 -I tests/fixtures/generate-rar13.py
 """

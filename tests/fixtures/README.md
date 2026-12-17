@@ -24,7 +24,14 @@ Fixtures in this directory are synthetic and safe to redistribute. Do not commit
   of literals and static-mode matches built to drive the decoder's adaptive tables through their limits (`literals.rar`, and
   `encrypted.rar` with the password `secret`), a solid pair, stored files with a directory and an archive comment, a stored encrypted
   file, and a stored file split over `volume.rar` and `volume.r00`. Their sources are in `rar13/source`. UnRAR extracts all of them
-  (`unrar t -psecret tests/fixtures/rar13/*.rar`), which is what checks the generator.
+  (`unrar t -psecret 'tests/fixtures/rar13/*.rar'`, quoted so that UnRAR expands it), which is what checks the generator.
+- `rar20/` holds archives in the RAR 1.5-4.x format compressed with the RAR 2.x algorithm, written by `generate-rar20.py`, since current
+  RAR no longer writes it: `lz.rar` (an LZ stream using every kind of symbol, matches on both sides of each length threshold and more
+  than 256 KiB of output, plus a small file marked with unpack version 26), `audio.rar` (audio blocks of one to four channels, table
+  changes in the middle of a channel cycle, including changes of the channel count, LZ blocks in between) and `solid.rar` (six solid
+  files: LZ files, the first ending with the second's tables, then audio files that go on from one file to the next). Their sources are
+  in `rar20/source`. The script models the decoder to turn tokens into bytes; UnRAR checks each file's CRC
+  (`unrar t 'tests/fixtures/rar20/*.rar'`), so a model that read the format differently would be rejected.
 - `artwork/` contains original geometric PNG covers. Regenerate them with
   `python3 tests/fixtures/generate-artwork.py`. Artwork tests embed them only in
   disposable media copies; application artwork reading never writes audio tags.

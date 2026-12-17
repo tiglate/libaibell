@@ -12,6 +12,7 @@
     <None Include="../fixtures/rar-sokolow/**" Link="fixtures/rar-sokolow/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/rar-rarfile/**" Link="fixtures/rar-rarfile/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/rar13/**" Link="fixtures/rar13/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/rar20/**" Link="fixtures/rar20/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Aibell.Archive.Rar/Aibell.Archive.Rar.csproj" />

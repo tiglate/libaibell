@@ -13,7 +13,7 @@ An in-memory RAR reader, there so [SPC](SPC.md) sound tracks packed in `.rsn` se
 | **Classes** | `RarArchive`, `RarEntry` |
 | **Entry points** | `RarArchive.Open(Stream)`, `Open(Stream, Func<int, Stream?>)`, `Parse(byte[])` |
 | **Formats** | RAR 1.3/1.4, RAR 1.5–4.x headers and RAR 5.0 |
-| **Compression** | stored, RAR 1.3–1.5, RAR 3.x/4.x (LZ + PPMd + the six standard filters), RAR 5.0 (including RAR 7.0's algorithm version 1) |
+| **Compression** | stored, RAR 1.3–1.5, RAR 2.x (LZ and audio), RAR 3.x/4.x (LZ + PPMd + the six standard filters), RAR 5.0 (including RAR 7.0's algorithm version 1) |
 | **Extras** | solid archives, multi-volume sets, self-extractor stubs, CRC-32 check |
 | **Limits** | archive ≤ `MaxArchiveBytes` (1 GiB), entry ≤ `MaxEntryBytes` (512 MiB) |
 
@@ -73,7 +73,7 @@ RarArchive custom = RarArchive.Open(file, index =>
 | Exception | When |
 | --- | --- |
 | `RarPasswordException` | a file encrypted with the RAR 1.3/1.4 cipher, extracted without its password or with a wrong one |
-| `NotSupportedException` | other encrypted entries, encrypted headers, RAR 2.x compression, entries over 512 MiB |
+| `NotSupportedException` | other encrypted entries, encrypted headers, unknown compression versions, entries over 512 MiB |
 | `InvalidDataException` | not a RAR archive, damaged data, checksum mismatch, missing volume |
 
 > [!NOTE]
