@@ -123,6 +123,9 @@ def file_block(name, plain, password, salt):
 
 SIGNATURE = b"Rar!\x1a\x07\x00"
 
+# The files of both archives, named apart from the passwords.
+SOURCES = ["first.txt", "second.txt", "one.txt", "two.txt"]
+
 
 def contents(name):
     return "".join(f"{name}: line {i} of a file that only its password opens.\n" for i in range(12)).encode()
@@ -154,7 +157,7 @@ def encrypted_headers_archive():
 
 def main():
     os.makedirs(os.path.join(OUT, "source"), exist_ok=True)
-    for name in list(PASSWORDS) + ["one.txt", "two.txt"]:
+    for name in SOURCES:
         with open(os.path.join(OUT, "source", name), "wb") as f:
             f.write(contents(name))
     with open(os.path.join(OUT, "long.rar"), "wb") as f:
