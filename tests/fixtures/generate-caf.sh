@@ -5,6 +5,10 @@
 #   32 bits, channels in the order stored).
 # - mu-law, A-law and IMA4: the same encoding is also written to AIFF-C (<name>.aifc), which the AIFF decoder must decode identically.
 # - MPEG audio: the same frames are also written bare (<name>.mp2, <name>.mp3), which the MPEG audio decoder must decode identically.
+# - FLAC and Opus: the frames are copied into CAF from a FLAC file and an Ogg Opus file (flac_stereo_44k.flac, opus_stereo_48k.opus), which
+#   their decoders must decode identically. FFmpeg writes no magic cookie and a wrong frame count for FLAC in CAF; the script adds the cookie
+#   (the 'dfLa' box of Xiph's "Encapsulation of FLAC in ISO Base Media File Format", from the FLAC file's STREAMINFO) and sets the frames per
+#   packet and the packet table's frame counts. The Opus file keeps FFmpeg's layout: no cookie and no priming frames.
 set -euo pipefail
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 out="$here/caf"
@@ -60,3 +64,35 @@ enc s16_stereo_44k 44100 2 mp3_stereo_44k.caf -c:a libmp3lame -b:a 128k
 ffmpeg -hide_banner -loglevel error -y -i "$out/mp3_stereo_44k.caf" -c copy -write_xing 0 -id3v2_version 0 -f mp3 "$out/mp3_stereo_44k.mp3"
 
 for name in s16_stereo_44k s24_6ch_48k s32_stereo_48k f_stereo_44k; do cp "$work/$name.pcm.gz" "$out/"; done
+
+enc s16_stereo_44k 44100 2 flac_stereo_44k.flac -c:a flac -frame_size 4096
+ffmpeg -hide_banner -loglevel error -y -i "$out/flac_stereo_44k.flac" -c copy "$work/flac.caf"
+enc s16_stereo_44k 44100 2 opus_stereo_48k.opus -c:a libopus -b:a 96k -ar 48000
+ffmpeg -hide_banner -loglevel error -y -i "$out/opus_stereo_48k.opus" -c copy "$out/opus_stereo_48k.caf"
+
+python3 -I - "$out/flac_stereo_44k.flac" "$work/flac.caf" "$out/flac_stereo_44k.caf" <<'PY'
+import struct, sys
+flac, caf, dest = (open(sys.argv[1], "rb").read(), open(sys.argv[2], "rb").read(), sys.argv[3])
+assert flac[:4] == b"fLaC" and flac[4] & 0x7F == 0
+streaminfo = flac[8:42]
+block = streaminfo[2:4]                      # the maximum block size, which every frame but the last has (fixed blocksize)
+total = int.from_bytes(streaminfo[13:18], "big") & 0xFFFFFFFFF
+dfla = struct.pack(">I", 0) + bytes([0x80, 0, 0, 34]) + streaminfo   # version and flags, then STREAMINFO marked as the last block
+cookie = struct.pack(">I", 8 + len(dfla)) + b"dfLa" + dfla
+out = bytearray(caf[:8])
+p = 8
+while p < len(caf):
+    kind, size = caf[p:p + 4], struct.unpack(">q", caf[p + 4:p + 12])[0]
+    body = bytearray(caf[p + 12:p + 12 + size])
+    if kind == b"desc":
+        body[20:24] = b"\0\0" + block
+    if kind == b"pakt":
+        packets = struct.unpack(">q", body[:8])[0]
+        frames = int.from_bytes(block, "big")
+        body[8:24] = struct.pack(">qii", total, 0, packets * frames - total)
+    out += kind + struct.pack(">q", len(body)) + body
+    if kind == b"desc":
+        out += b"kuki" + struct.pack(">q", len(cookie)) + cookie
+    p += 12 + size
+open(dest, "wb").write(out)
+PY

@@ -1,8 +1,14 @@
 namespace Aibell.Audio.Caf;
 
-/// <summary>A read-only view of the audio data of a CAF file, for decoders that read an elementary stream (MPEG audio). Disposes the file.</summary>
-internal sealed class CafDataStream(Stream file, long start, long length) : Stream
+/// <summary>
+/// A read-only view of the audio data of a CAF file, for decoders that read an elementary stream (MPEG audio, FLAC), after the bytes of
+/// <paramref name="prefix"/> (FLAC's stream header). Disposes the file.
+/// </summary>
+internal sealed class CafDataStream(Stream file, long start, long dataLength, byte[]? prefix = null) : Stream
 {
+    private readonly byte[] head = prefix ?? [];
+    private readonly long length = (prefix?.Length ?? 0) + dataLength;
+
     private long position;
 
     public override bool CanRead => true;
@@ -25,7 +31,14 @@ internal sealed class CafDataStream(Stream file, long start, long length) : Stre
     {
         int count = (int)Math.Min(buffer.Length, length - position);
         if (count <= 0) return 0;
-        file.Position = start + position;
+        if (position < head.Length)
+        {
+            int copied = Math.Min(count, head.Length - (int)position);
+            head.AsSpan((int)position, copied).CopyTo(buffer);
+            position += copied;
+            return copied;
+        }
+        file.Position = start + position - head.Length;
         int read = file.Read(buffer[..count]);
         position += read;
         return read;

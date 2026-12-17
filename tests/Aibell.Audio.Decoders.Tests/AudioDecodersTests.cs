@@ -1,6 +1,7 @@
 using Aibell.Audio.Aac;
 using Aibell.Audio.Aiff;
 using Aibell.Audio.Alac;
+using Aibell.Audio.Caf;
 using Aibell.Audio.Dsd;
 using Aibell.Audio.Dsd.Tests;
 using Aibell.Audio.Flac;
@@ -37,7 +38,7 @@ public class AudioDecodersTests
     [TestCase("aac/ms_22k_stereo.aac", typeof(AdtsAacDecoder))]
     [TestCase("latm/ms_22k_stereo.latm", typeof(LoasAacDecoder))]
     [TestCase("alac/s16_stereo_44k.m4a", typeof(AlacDecoder))]
-    [TestCase("alac/s16_mono_8k.caf", typeof(AlacDecoder))]
+    [TestCase("alac/s16_mono_8k.caf", typeof(CafTrack))]
     [TestCase("gsm/tone_8k.aifc", typeof(AiffDecoder))]
     [TestCase("tta/id3v2-mono16-impulse.tta", typeof(TtaDecoder))]
     [TestCase("wma/v2_stereo_44k_128.wma", typeof(WmaDecoder))]
@@ -57,13 +58,15 @@ public class AudioDecodersTests
         AssertPlays(decoder);
     }
 
-    [TestCase("caf/s16le_stereo_44k.caf")]
-    [TestCase("caf/ima4_stereo_44k.caf")]
-    [TestCase("caf/mp3_stereo_44k.caf")]
-    public void Open_PlaysCafFilesOfEveryCodec(string path)
+    [TestCase("caf/s16le_stereo_44k.caf", 44100)]
+    [TestCase("caf/ima4_stereo_44k.caf", 44100)]
+    [TestCase("caf/mp3_stereo_44k.caf", 44100)]
+    [TestCase("caf/flac_stereo_44k.caf", 44100)]
+    [TestCase("caf/opus_stereo_48k.caf", 48000)]
+    public void Open_PlaysCafFilesOfEveryCodec(string path, int rate)
     {
         using IAudioDecoder decoder = AudioDecoders.Open(Fixture(path));
-        Assert.That((decoder.SampleRate, decoder.Channels), Is.EqualTo((44100, 2)));
+        Assert.That((decoder.SampleRate, decoder.Channels), Is.EqualTo((rate, 2)));
         AssertPlays(decoder);
     }
 

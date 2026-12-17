@@ -235,6 +235,12 @@ and damage) is built by `LoasAacDecoderTests` from the same access units.
   AIFF decoder must decode identically.
 - MPEG audio (`mp2_`, `mp3_stereo_44k.caf`): the same frames are also copied out bare (`.mp2`, `.mp3`), which the MPEG audio decoder must
   decode identically.
+- FLAC and Opus (`flac_stereo_44k.caf`, `opus_stereo_48k.caf`): FFmpeg copies the frames of `flac_stereo_44k.flac` and the Ogg Opus file
+  `opus_stereo_48k.opus` into CAF, and their decoders must decode the CAF files identically. FFmpeg writes FLAC into CAF without a magic
+  cookie and with a wrong frame count, so the script adds the cookie (a 'dfLa' box holding the FLAC file's STREAMINFO) and sets the frames
+  per packet and the packet table's counts. The Opus file is left as FFmpeg writes it (no cookie, no priming frames, a wrong frame count);
+  the tests patch in a cookie or a packet table.
 
 FFmpeg cannot write AAC into CAF, so the CAF tests build AAC files in memory from the frames of `aac/ms_22k_stereo.aac`, with a magic
-cookie and packet table written from the specification; they must decode like the ADTS file.
+cookie and packet table written from the specification; they must decode like the ADTS file. FFmpeg writes no marker, region, instrument
+or MIDI chunks either: `CafMetadataTests` builds them.

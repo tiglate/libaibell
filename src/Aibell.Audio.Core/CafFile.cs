@@ -7,14 +7,16 @@ namespace Aibell.Audio;
 /// The chunks of a Core Audio Format file that playback needs (Apple, Core Audio Format Specification 1.0): the audio description ('desc', the
 /// first chunk), the magic cookie ('kuki'), the packet table ('pakt': packet sizes and frame counts as variable-length integers, and the priming
 /// and remainder frames), the channel layout ('chan'), the audio data ('data', whose size may be -1 when it is the last chunk; its edit count
-/// only dates other chunks and is skipped) and the information strings ('info', as tags). Other chunks are skipped. The codec readers
-/// (<c>Aibell.Audio.Alac</c>, <c>Aibell.Audio.Caf</c>) turn the packets into audio.
+/// only dates other chunks and is skipped) and the information strings ('info', as tags). The marker, region, strings, instrument and MIDI
+/// chunks ('mark', 'regn', 'strg', 'inst', 'midi') are kept as they are for <c>Aibell.Audio.Caf</c> to read. Other chunks are skipped. The codec
+/// readers (<c>Aibell.Audio.Alac</c>, <c>Aibell.Audio.Caf</c>) turn the packets into audio.
 /// </summary>
 internal sealed class CafFile
 {
     private const int MaxCookieBytes = 1 << 20;
     private const int MaxInfoBytes = 1 << 20;
     private const int MaxLayoutBytes = 1 << 16;
+    private const int MaxMetadataBytes = 4 << 20;
     private const int MaxTableBytes = 256 << 20;
     private const int MaxPacketBytes = 16 << 20;
     private const int MaxPacketFrames = 1 << 20;
@@ -67,6 +69,21 @@ internal sealed class CafFile
     /// <summary>The tags of the information chunk; <see cref="AudioTags.Empty"/> without one.</summary>
     public AudioTags Tags { get; private init; } = AudioTags.Empty;
 
+    /// <summary>The contents of the marker chunk ('mark'), or null.</summary>
+    public byte[]? MarkerChunk { get; private init; }
+
+    /// <summary>The contents of the region chunk ('regn'), or null.</summary>
+    public byte[]? RegionChunk { get; private init; }
+
+    /// <summary>The contents of the strings chunk ('strg'), or null.</summary>
+    public byte[]? StringsChunk { get; private init; }
+
+    /// <summary>The contents of each instrument chunk ('inst'), in file order.</summary>
+    public IReadOnlyList<byte[]> InstrumentChunks { get; private init; } = [];
+
+    /// <summary>The contents of the MIDI chunk ('midi'), or null.</summary>
+    public byte[]? MidiChunk { get; private init; }
+
     private long packetCount = -1;
     private byte[]? table;
 
@@ -94,6 +111,8 @@ internal sealed class CafFile
         int priming = 0, remainder = 0;
         long audioStart = -1, audioEnd = -1;
         AudioTags tags = AudioTags.Empty;
+        byte[]? markers = null, regions = null, strings = null, midi = null;
+        List<byte[]> instruments = [];
         long position = origin + 8;
         while (position + 12 <= length)
         {
@@ -149,6 +168,15 @@ internal sealed class CafFile
             {
                 tags = ReadInfo(ReadBytes(stream, (int)(end - start)));
             }
+            else if (size <= MaxMetadataBytes && (type == Code("mark") || type == Code("regn") || type == Code("strg") || type == Code("inst") || type == Code("midi")))
+            {
+                byte[] contents = ReadBytes(stream, (int)(end - start));
+                if (type == Code("mark")) markers ??= contents;
+                else if (type == Code("regn")) regions ??= contents;
+                else if (type == Code("strg")) strings ??= contents;
+                else if (type == Code("midi")) midi ??= contents;
+                else if (instruments.Count < 256) instruments.Add(contents);
+            }
             else if (isData)
             {
                 if (size < 4) throw new InvalidDataException("The CAF audio data chunk is too short.");
@@ -180,6 +208,11 @@ internal sealed class CafFile
             DataStart = audioStart,
             DataEnd = audioEnd,
             Tags = tags,
+            MarkerChunk = markers,
+            RegionChunk = regions,
+            StringsChunk = strings,
+            InstrumentChunks = instruments,
+            MidiChunk = midi,
             packetCount = packetCount,
             table = table,
         };
