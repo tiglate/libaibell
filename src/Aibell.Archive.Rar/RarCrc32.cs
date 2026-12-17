@@ -16,6 +16,9 @@ internal static class RarCrc32
         return table;
     }
 
+    /// <summary>The reflected CRC-32 table entry for a byte, without the initial or final inversion (the old RAR ciphers use it).</summary>
+    public static uint Entry(int value) => Table[value & 0xFF];
+
     public static uint Update(uint crc, ReadOnlySpan<byte> data)
     {
         crc = ~crc;

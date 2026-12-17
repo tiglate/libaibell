@@ -13,6 +13,9 @@
     <None Include="../fixtures/rar-rarfile/**" Link="fixtures/rar-rarfile/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/rar13/**" Link="fixtures/rar13/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/rar20/**" Link="fixtures/rar20/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/rar5-links/**" Link="fixtures/rar5-links/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/rar5-encrypted/**" Link="fixtures/rar5-encrypted/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/rar3-aes/**" Link="fixtures/rar3-aes/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Aibell.Archive.Rar/Aibell.Archive.Rar.csproj" />

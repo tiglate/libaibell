@@ -8,7 +8,7 @@ built from the symbols the tokens use, and the bits written. UnRAR extracts ever
 file's CRC, a model that read the format differently from RAR would produce bytes UnRAR rejects. The tokens are chosen so that each
 open reading gives different bytes: matches at distances just below and at each length threshold, a repeat of the last match after a
 lengthened one, audio long enough for the predictors to adapt, table changes in the middle of a channel cycle (also changing the
-channel count), and audio that goes on from one file of a solid archive to the next.
+channel count, and keeping the previous code lengths across such changes and between LZ and audio), and audio that goes on from one file of a solid archive to the next.
 
     python3 -I tests/fixtures/generate-rar20.py
 """
@@ -337,21 +337,113 @@ class Stream:
         return result
 
 
-def file_header(name, data, packed, version, solid=False, dictionary=0):
-    flags = 0x8000 | dictionary << 5 | (0x10 if solid else 0)
+def file_header(name, data, packed, version, solid=False, dictionary=0, method=0x33, encrypted=False):
+    flags = 0x8000 | dictionary << 5 | (0x10 if solid else 0) | (0x04 if encrypted else 0)
     name_bytes = name.encode("ascii")
     body = struct.pack("<BHHIIBIIBBHI", 0x74, flags, 32 + len(name_bytes), len(packed), len(data), 0,
-                       zlib.crc32(data), 0x5A210000, version, 0x33, len(name_bytes), 0x20) + name_bytes
+                       zlib.crc32(data), 0x5A210000, version, method, len(name_bytes), 0x20) + name_bytes
     return struct.pack("<H", zlib.crc32(body) & 0xFFFF) + body + packed
 
 
 def archive(path, members, solid=False):
     main = struct.pack("<BHHHI", 0x73, 0x08 if solid else 0, 13, 0, 0)
     out = b"Rar!\x1a\x07\x00" + struct.pack("<H", zlib.crc32(main) & 0xFFFF) + main
-    for name, data, packed, version, member_solid, dictionary in members:
-        out += file_header(name, data, packed, version, member_solid, dictionary)
+    for member in members:
+        out += file_header(*member)
     with open(path, "wb") as f:
         f.write(out)
+
+
+# --- The ciphers of RAR 1.5 and 2.x, for encrypted.rar --------------------------------------------------------------------------------
+
+def crc_table():
+    table = []
+    for i in range(256):
+        v = i
+        for _ in range(8):
+            v = 0xEDB88320 ^ (v >> 1) if v & 1 else v >> 1
+        table.append(v)
+    return table
+
+
+CRC = crc_table()
+
+
+def rar15_crypt(data, password):
+    """The RAR 1.5 cipher (the same operation encrypts and decrypts): four 16-bit registers set from the password and its CRC-32."""
+    secret = password.encode("latin-1")
+    crc = zlib.crc32(secret) ^ 0xFFFFFFFF
+    a, b, c, d = crc & 0xFFFF, crc >> 16, 0, 0
+    for p in secret:
+        q = CRC[p]
+        c ^= (p ^ q) & 0xFFFF
+        d = (d + p + (q >> 16)) & 0xFFFF
+    out = bytearray(data)
+    ror = lambda x: (x >> 1 | x << 15) & 0xFFFF
+    for i in range(len(out)):
+        a = (a + 0x1234) & 0xFFFF
+        t = CRC[(a & 0x01FE) >> 1]
+        b ^= t & 0xFFFF
+        c = (c - (t >> 16)) & 0xFFFF
+        a ^= c
+        d = ror(ror(d) ^ b)
+        a ^= d
+        out[i] ^= a >> 8
+    return bytes(out)
+
+
+PERMUTATION = [
+    215, 19, 149, 35, 73, 197, 192, 205, 249, 28, 16, 119, 48, 221, 2, 42, 232, 1, 177, 233, 14, 88, 219, 25, 223, 195, 244, 90, 87, 239,
+    153, 137, 255, 199, 147, 70, 92, 66, 246, 13, 216, 40, 62, 29, 217, 230, 86, 6, 71, 24, 171, 196, 101, 113, 218, 123, 93, 91, 163, 178,
+    202, 67, 44, 235, 107, 250, 75, 234, 49, 167, 125, 211, 83, 114, 157, 144, 32, 193, 143, 36, 158, 124, 247, 187, 89, 214, 141, 47, 121,
+    228, 61, 130, 213, 194, 174, 251, 97, 110, 54, 229, 115, 57, 152, 94, 105, 243, 212, 55, 209, 245, 63, 11, 164, 200, 31, 156, 81, 176,
+    227, 21, 76, 99, 139, 188, 127, 17, 248, 51, 207, 120, 189, 210, 8, 226, 41, 72, 183, 203, 135, 165, 166, 60, 98, 7, 122, 38, 155, 170,
+    69, 172, 252, 238, 39, 134, 59, 128, 236, 27, 240, 80, 131, 3, 85, 206, 145, 79, 154, 142, 159, 220, 201, 133, 74, 64, 20, 129, 224,
+    185, 138, 103, 173, 182, 43, 34, 254, 82, 198, 151, 231, 180, 58, 10, 118, 26, 102, 12, 50, 132, 22, 191, 136, 111, 162, 179, 45, 4,
+    148, 108, 161, 56, 78, 126, 242, 222, 15, 175, 146, 23, 33, 241, 181, 190, 77, 225, 0, 46, 169, 186, 68, 95, 237, 65, 53, 208, 253,
+    168, 9, 18, 100, 52, 116, 184, 160, 96, 109, 37, 30, 106, 140, 104, 150, 5, 204, 117, 112, 84,
+]
+
+
+class Rar20Cipher:
+    """The RAR 2.x block cipher, encrypting: 32 rounds over 16-byte blocks, with key words changed by each block's ciphertext."""
+
+    def __init__(self, password):
+        secret = password.encode("latin-1")
+        self.key = [0xD3A3B879, 0x3F6D12F7, 0x7515A235, 0xA4E7F123]
+        self.perm = list(PERMUTATION)
+        for j in range(256):
+            for i in range(0, len(secret), 2):
+                second = secret[i + 1] if i + 1 < len(secret) else 0
+                u, v = CRC[(secret[i] - j) & 0xFF] & 0xFF, CRC[(second + j) & 0xFF] & 0xFF
+                k = 1
+                while u != v:
+                    w = (u + i + k) & 0xFF
+                    self.perm[u], self.perm[w] = self.perm[w], self.perm[u]
+                    u, k = (u + 1) & 0xFF, k + 1
+        padded = secret + bytes(-len(secret) % 16)
+        for i in range(0, len(padded), 16):
+            self.block(padded[i:i + 16])
+
+    def sub(self, x):
+        return sum(self.perm[(x >> s) & 0xFF] << s for s in (0, 8, 16, 24))
+
+    def block(self, plain):
+        rol = lambda x, n: ((x << n) | (x >> (32 - n))) & 0xFFFFFFFF
+        a, b, c, d = (w ^ k for w, k in zip(struct.unpack("<4I", plain), self.key))
+        for r in range(32):
+            k = self.key[r & 3]
+            u = a ^ self.sub(((c + rol(d, 11)) & 0xFFFFFFFF) ^ k)
+            v = b ^ self.sub(((d ^ rol(c, 17)) + k) & 0xFFFFFFFF)
+            a, b, c, d = c, d, u, v
+        out = struct.pack("<4I", c ^ self.key[0], d ^ self.key[1], a ^ self.key[2], b ^ self.key[3])
+        for j in range(4):
+            self.key[j] ^= CRC[out[j]] ^ CRC[out[j + 4]] ^ CRC[out[j + 8]] ^ CRC[out[j + 12]]
+        return out
+
+    def encrypt(self, data):
+        data += bytes(-len(data) % 16)
+        return b"".join(self.block(data[i:i + 16]) for i in range(0, len(data), 16))
 
 
 def lz_stream(rng):
@@ -423,7 +515,9 @@ def audio_stream():
     s.samples(frames[:301])  # ends after a left sample: the next table starts at the right channel
     s.switch(audio=2, keep=True)
     s.samples(frames[301:])
-    s.switch(audio=3)
+    # Tables that keep the previous code lengths across a change of channel count, from audio to LZ and from LZ to audio: the lengths are
+    # one vector, read as changes from what it held, whichever tables it now stands for.
+    s.switch(audio=3, keep=True)
     s.samples(interleave(sine(120, 40, 80), sine(120, 29, 70, 0.5), sine(120, 61, 110, 2.0)))
     # Channel-count changes away from channel 0: four channels ending at channel 1, then three (the cursor stays on channel 1); four
     # ending at channel 3, then two (channel 3 no longer exists, so the cursor goes back to channel 0).
@@ -434,14 +528,17 @@ def audio_stream():
     s.switch(audio=4)
     s.tones(402, (29, 13, 47, 61))
     assert s.model.channel == 3
-    s.switch(audio=2)
+    s.switch(audio=2, keep=True)
     assert s.model.channel == 0
     s.tones(200, (41, 19))
-    s.switch()
+    s.switch(keep=True)
     s.lit(b"LZ between audio blocks ")
+    # Every byte value, so that each length the audio tables around this block use overlaps a nonzero LZ length: a reader that dropped
+    # the kept lengths at the switch would read them differently.
+    s.lit(bytes(range(256)))
     s.new(1500, 60)
     s.new(30, 10)
-    s.switch(audio=1)
+    s.switch(audio=1, keep=True)
     s.samples(sine(90, 19, 40, 0.3))
     s.eof()
     return s
@@ -518,7 +615,19 @@ def main():
     archive(os.path.join(OUT, "solid.rar"), [(n, d, p, 20, i > 0, 0) for i, (n, d, p) in enumerate(zip(names, parts, packed))],
             solid=True)
 
-    for name, content in [("lz.bin", lz_data), ("v26.txt", small_data), ("audio.bin", audio_data)] + list(zip(names, parts)):
+    # Encrypted with the password "secret": the LZ file and a stored file with the RAR 2.x cipher (padded to whole blocks), a stored file
+    # marked with unpack version 15 with the RAR 1.5 cipher. Each file starts its cipher afresh.
+    password = "secret"
+    stored_data = b"A stored file under the RAR 2.x block cipher.\n" * 3
+    old_data = b"A stored file under the RAR 1.5 cipher.\n" * 3
+    archive(os.path.join(OUT, "encrypted.rar"), [
+        ("lz.bin", lz_data, Rar20Cipher(password).encrypt(lz_packed), 20, False, 4, 0x33, True),
+        ("stored20.txt", stored_data, Rar20Cipher(password).encrypt(stored_data), 20, False, 0, 0x30, True),
+        ("stored15.txt", old_data, rar15_crypt(old_data, password), 15, False, 0, 0x30, True),
+    ])
+
+    for name, content in [("lz.bin", lz_data), ("v26.txt", small_data), ("audio.bin", audio_data), ("stored20.txt", stored_data),
+                          ("stored15.txt", old_data)] + list(zip(names, parts)):
         with open(os.path.join(OUT, "source", name), "wb") as f:
             f.write(content)
 
