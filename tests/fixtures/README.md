@@ -136,9 +136,13 @@ the Aibell policy the band returns about 0.3 s earlier. The longest wait for HF 
 `mp4-encrypted/` holds MP4 files whose audio is encrypted with ISO/IEC 23001-7 Common Encryption, next to the clear files they were made from
 (`aac.m4a`, `aac-frag.m4a`, `alac.m4a`, `opus.mp4`, `opus-frag.mp4`; GSM uses `gsm/tone_8k.mov`). `generate-mp4-encrypted.sh` makes them
 with two independent encryptors: FFmpeg's MP4 muxer (`-encryption_scheme cenc-aes-ctr` over the clear packets, the `*-ffmpeg` files, whose IVs
-are random, so they change at each run) and `mp4-encrypt.py`, written from ISO/IEC 23001-7, for what FFmpeg cannot write: `cbcs` with and
-without a pattern, subsamples, 16-byte IVs, auxiliary information found only through `saiz`/`saio`, and fragmented files. The script checks
-that FFmpeg's decryption (`-decryption_key`) of every file but the ALAC ones gives the clear file's audio. Every encrypted file holds the
+are random, so they change at each run) and `mp4-encrypt.py`, written from ISO/IEC 23001-7, for what FFmpeg cannot write: `cens` and `cbcs`
+with and without a pattern, `cbc1`, subsamples, 16-byte IVs, auxiliary information found only through `saiz`/`saio` (one offset, or one per
+chunk or track run: the `*-split` files), PIFF's `uuid` sample encryption box (`*-piff`), key rotation through encryption sample groups
+(`*-rotate`: every other sample is in a `seig` group with the key `ffeeddccbbaa99887766554433221100`, key ID
+`fedcba9876543210fedcba9876543210`), and fragmented files. The script checks that FFmpeg's decryption (`-decryption_key`) of every file
+gives the clear file's audio, except the ALAC ones (FFmpeg cannot decode its own encrypted ALAC), the PIFF ones (FFmpeg 6.1 ignores the
+`uuid` box; it holds byte for byte the `senc` content of a checked file) and the key rotation ones (FFmpeg has no `seig` support). Every encrypted file holds the
 clear file's packets once decrypted, so the tests require its decode to equal the clear file's sample for sample. The key is
 `00112233445566778899aabbccddeeff`, the key ID `0123456789abcdef0123456789abcdef`; the signals are synthetic.
 

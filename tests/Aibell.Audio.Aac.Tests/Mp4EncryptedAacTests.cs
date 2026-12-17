@@ -15,10 +15,19 @@ public class Mp4EncryptedAacTests
     [TestCase("aac-cbcs-pattern.m4a", "aac.m4a")]
     [TestCase("aac-frag-cenc.m4a", "aac-frag.m4a")]
     [TestCase("aac-frag-cbcs.m4a", "aac-frag.m4a")]
+    [TestCase("aac-cens-pattern.m4a", "aac.m4a")]
+    [TestCase("aac-cbc1.m4a", "aac.m4a")]
+    [TestCase("aac-cbc1-sub.m4a", "aac.m4a")]
+    [TestCase("aac-cenc-split.m4a", "aac.m4a")]
+    [TestCase("aac-frag-cenc-split.m4a", "aac-frag.m4a")]
+    [TestCase("aac-cenc-piff.m4a", "aac.m4a")]
+    [TestCase("aac-frag-cenc-piff.m4a", "aac-frag.m4a")]
+    [TestCase("aac-cenc-rotate.m4a", "aac.m4a")]
+    [TestCase("aac-frag-cbcs-rotate.m4a", "aac-frag.m4a")]
     public void DecryptsToTheClearAudio(string encryptedName, string clearName)
     {
         using Mp4AacDecoder clear = Mp4AacDecoder.Open(EncryptedMp4Fixtures.Open(clearName));
-        using Mp4AacDecoder encrypted = Mp4AacDecoder.Open(EncryptedMp4Fixtures.Open(encryptedName), EncryptedMp4Fixtures.Keys());
+        using Mp4AacDecoder encrypted = Mp4AacDecoder.Open(EncryptedMp4Fixtures.Open(encryptedName), EncryptedMp4Fixtures.RotationKeys());
         Assert.That((encrypted.SampleRate, encrypted.Channels, encrypted.TotalFrames), Is.EqualTo((clear.SampleRate, clear.Channels, clear.TotalFrames)));
         float[] expected = EncryptedMp4Fixtures.ReadAll(clear);
         Assert.That(expected.Any(s => Math.Abs(s) > 0.1f), Is.True);
@@ -35,6 +44,14 @@ public class Mp4EncryptedAacTests
         using Mp4AacDecoder encrypted = Mp4AacDecoder.Open(EncryptedMp4Fixtures.Open("aac-implicit-sbr-cenc.m4a"), EncryptedMp4Fixtures.Keys());
         Assert.That((encrypted.SampleRate, encrypted.Channels), Is.EqualTo((48000, 2)));
         Assert.That(EncryptedMp4Fixtures.ReadAll(encrypted), Is.EqualTo(EncryptedMp4Fixtures.ReadAll(clear)));
+    }
+
+    [Test]
+    public void KeyRotationNeedsEveryKey()
+    {
+        // Only the first key: the samples of the rotation group need the second, named in the error.
+        AudioKeyException? error = Assert.Throws<AudioKeyException>(() => Mp4AacDecoder.Open(EncryptedMp4Fixtures.Open("aac-cenc-rotate.m4a"), EncryptedMp4Fixtures.Keys()));
+        Assert.That(error!.KeyId, Is.EqualTo(EncryptedMp4Fixtures.RotatedKeyId));
     }
 
     [TestCase("aac-cenc-ffmpeg.m4a")]

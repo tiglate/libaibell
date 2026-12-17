@@ -99,6 +99,12 @@ again.
   envelopes, vibrato and modulation LFOs, 4-point interpolation with loops.
 - Every index, offset and size is validated: banks are untrusted input.
 
+## Tags
+
+`MidiDecoder` is an `IAudioTagSource`: the title is the sequence name (the first track's name meta event), the copyright the first
+copyright notice, and the comment the first track's text events, one per line. An RMID file's `LIST/INFO` chunk fills the gaps (`INAM`,
+`IART`, `IPRD`, `IGNR`, `ICMT`, `ICOP`, `ICRD`). Lyric events are timed syllables and are not read.
+
 ## Limitations
 
 - ROM samples, and compressed SoundFont 3 samples in other codecs or with more than one channel, are skipped with their zones.

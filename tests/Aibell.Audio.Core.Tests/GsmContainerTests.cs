@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.IO.Compression;
 
 namespace Aibell.Audio.Core.Tests;
@@ -159,6 +160,28 @@ public class GsmContainerTests
             Assert.That(Window(cold, frame, 4000), Is.EqualTo(reference.AsSpan((int)frame, 4000).ToArray()), $"frame {frame}");
     }
 
+    [Test]
+    public void Mp4_TagsComeFromTheItemList()
+    {
+        // tone_8k.mov ends with its moov box, so an item list can be appended to it without moving the media data.
+        byte[] mov = File.ReadAllBytes(FixturePath("tone_8k.mov"));
+        static byte[] Box(string type, byte[] content) =>
+            [.. BitConverter.GetBytes(8 + content.Length).Reverse(), .. System.Text.Encoding.Latin1.GetBytes(type), .. content];
+        byte[] title = Box("\u00A9nam", Box("data", [0, 0, 0, 1, 0, 0, 0, 0, .. "Dial tone"u8.ToArray()]));
+        byte[] hdlr = Box("hdlr", [0, 0, 0, 0, 0, 0, 0, 0, .. "mdir"u8.ToArray(), .. new byte[13]]);
+        byte[] udta = Box("udta", Box("meta", [0, 0, 0, 0, .. hdlr, .. Box("ilst", title)]));
+        int moov = mov.AsSpan().IndexOf("moov"u8) - 4;
+        byte[] file = [.. mov, .. udta];
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(moov), (uint)(file.Length - moov));
+
+        using IAudioDecoder decoder = GsmDecoders.OpenMp4(new MemoryStream(file));
+
+        Assert.That(decoder, Is.InstanceOf<IAudioTagSource>());
+        Assert.That(((IAudioTagSource)decoder).Tags.Title, Is.EqualTo("Dial tone"));
+        using IAudioDecoder raw = GsmDecoders.OpenRaw(new MemoryStream(File.ReadAllBytes(FixturePath("busy_8k.gsm"))));
+        Assert.That(((IAudioTagSource)raw).Tags, Is.SameAs(AudioTags.Empty));
+    }
+
     // tone_8k.mov (one 33-byte frame per sample, all in one chunk) with LongTone's frames as its media data and no edit list.
     private static byte[] LongToneMov()
     {
@@ -177,6 +200,58 @@ public class GsmContainerTests
         byte[] header = mov[..(mdat + 8)];
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(mdat), (uint)(8 + tone.Length));
         return [.. header, .. tone, .. moov];
+    }
+
+    // LongToneMov with its track encrypted as cbcs with a constant IV and no pattern: the 'agsm' entry becomes 'enca' with a sinf box, and the
+    // first 32 bytes (two whole blocks) of each 33-byte sample are AES-CBC encrypted from the IV; the last byte stays clear.
+    private static byte[] EncryptedLongToneMov()
+    {
+        byte[] file = LongToneMov();
+        byte[] key = Convert.FromHexString(Aibell.Audio.Tests.EncryptedMp4Fixtures.Key), iv = new byte[16];
+        static byte[] Box(string type, params byte[][] parts) =>
+            [.. BitConverter.GetBytes(8 + parts.Sum(p => p.Length)).Reverse(), .. System.Text.Encoding.ASCII.GetBytes(type), .. parts.SelectMany(p => p)];
+        byte[] tenc = Box("tenc", [1, 0, 0, 0, 0, 0, 1, 0], Convert.FromHexString(Aibell.Audio.Tests.EncryptedMp4Fixtures.KeyId), [16], iv);
+        byte[] sinf = Box("sinf", Box("frma", "agsm"u8.ToArray()), Box("schm", [0, 0, 0, 0], "cbcs"u8.ToArray(), [0, 1, 0, 0]), Box("schi", tenc));
+        // The boxes on the way to the sample entry; each grows by the sinf box.
+        List<int> path = [];
+        int at = 0, end = file.Length;
+        foreach (string name in new[] { "moov", "trak", "mdia", "minf", "stbl", "stsd" })
+        {
+            while (at < end && System.Text.Encoding.ASCII.GetString(file, at + 4, 4) != name)
+                at += (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(file.AsSpan(at));
+            path.Add(at);
+            end = at + (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(file.AsSpan(at));
+            at += name == "stsd" ? 16 : 8;
+        }
+        int entry = at, entryEnd = entry + (int)System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(file.AsSpan(entry));
+        path.Add(entry);
+        "enca"u8.CopyTo(file.AsSpan(entry + 4));
+        byte[] result = [.. file.AsSpan(0, entryEnd), .. sinf, .. file.AsSpan(entryEnd)];
+        foreach (int box in path)
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(result.AsSpan(box), System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(result.AsSpan(box)) + (uint)sinf.Length);
+        using System.Security.Cryptography.Aes aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = key;
+        int data = result.AsSpan().IndexOf("mdat"u8) + 4, length = LongTone().Length;
+        for (int sample = data; sample + 33 <= data + length; sample += 33)
+            aes.EncryptCbc(result.AsSpan(sample, 32), iv, PaddingMode.None).CopyTo(result, sample);
+        return result;
+    }
+
+    [Test]
+    public void Mp4_EncryptedSteadyTone_IsScannedThroughTheEncryption()
+    {
+        byte[] clear = LongToneMov();
+        using IAudioDecoder whole = GsmDecoders.OpenMp4(new MemoryStream(clear));
+        float[] reference = new float[whole.TotalFrames];
+        Assert.That(whole.Read(reference, reference.Length), Is.EqualTo(reference.Length));
+        const long Late = 230 * 8000L;
+
+        // The scan decrypts the packets with a decryptor of its own: the first seek, far past the cold pre-roll's reach, is exact.
+        byte[] file = EncryptedLongToneMov();
+        using IAudioDecoder encrypted = GsmDecoders.OpenMp4(new MemoryStream(file), Aibell.Audio.Tests.EncryptedMp4Fixtures.Keys());
+        Assert.That(encrypted.TotalFrames, Is.EqualTo(whole.TotalFrames));
+        Assert.That(Window(encrypted, Late, 4000), Is.EqualTo(reference.AsSpan((int)Late, 4000).ToArray()));
+        Assert.That(Window(encrypted, 1000, 4000), Is.EqualTo(reference.AsSpan(1000, 4000).ToArray()));
     }
 
     [Test]

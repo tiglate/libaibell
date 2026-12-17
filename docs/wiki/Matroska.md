@@ -78,7 +78,9 @@ A number with no audio track behind it throws `ArgumentException`; a track whose
 | `ReplayGain` | `REPLAYGAIN_GAIN` / `REPLAYGAIN_PEAK` at the track and album levels |
 
 `tags.ToAudioTags(MatroskaPictures.Read(file))` gives the same fields as the common `AudioTags` model, with the normal cover as the
-front cover. The decoders `MatroskaDecoder.Open` returns do not carry the tags.
+front cover. The decoder `MatroskaDecoder.Open` returns carries them too (`IAudioTagSource`): the tags aimed at the track it plays or at
+the whole file, with the pictures, and gaps filled from the codec's own tags (the Vorbis comments of a FLAC track's private data). Damaged
+tags are left out rather than failing the open.
 
 ## Chapters
 

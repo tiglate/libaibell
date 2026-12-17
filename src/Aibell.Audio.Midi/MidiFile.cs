@@ -19,21 +19,33 @@ internal sealed class MidiTrack
 
 /// <summary>
 /// A Standard MIDI File (formats 0, 1 and 2, also inside an RMID wrapper): header, tracks with running status, variable-length
-/// times, tempo and track-name meta events, and the GM, GS and XG system-exclusive messages of <see cref="MidiSysEx"/>. Format reference: the MIDI 1.0 Detailed Specification
-/// and the Standard MIDI Files 1.0 specification (RP-001). Damage inside a track ends that track instead of failing the file.
+/// times, tempo meta events, the text meta events of <see cref="Tags"/>, and the GM, GS and XG system-exclusive messages of
+/// <see cref="MidiSysEx"/>. Format reference: the MIDI 1.0 Detailed Specification and the Standard MIDI Files 1.0 specification (RP-001); for
+/// the RMID wrapper's <c>LIST/INFO</c> chunk, the Multimedia Programming Interface and Data Specifications 1.0. Damage inside a track ends that
+/// track instead of failing the file.
 /// </summary>
 public sealed class MidiFile
 {
     /// <summary>Largest file read into memory.</summary>
     public const int MaxFileBytes = 32 * 1024 * 1024;
 
-    private MidiFile(int format, int division, double ticksPerSecond, List<MidiTrack> tracks, string? title)
+    // The most text kept from the text events of the first track, in characters.
+    private const int MaxCommentChars = 4096;
+
+    private MidiFile(int format, int division, double ticksPerSecond, List<MidiTrack> tracks, MetaText text, AudioTags info)
     {
         Format = format;
         Division = division;
         TicksPerSecond = ticksPerSecond;
         Tracks = tracks;
-        Title = title;
+        Title = text.Title;
+        AudioTags meta = new()
+        {
+            Title = text.Title,
+            Copyright = text.Copyright,
+            Comment = text.Comment.Length == 0 ? null : text.Comment.ToString(),
+        };
+        Tags = (meta.IsEmpty ? AudioTags.Empty : meta).MergeWith(info);
     }
 
     /// <summary>The file format: 0 (one track), 1 (simultaneous tracks) or 2 (independent sequences).</summary>
@@ -51,6 +63,14 @@ public sealed class MidiFile
     /// <summary>The first track name meta event, if any.</summary>
     public string? Title { get; }
 
+    /// <summary>
+    /// The file's tags: the sequence name (the first track's first sequence/track name meta event, 0x03) as the title, the first copyright notice
+    /// (0x02) and the first track's text events (0x01, one per line) as the comment; gaps are filled from an RMID file's <c>LIST/INFO</c> chunk
+    /// (<c>INAM</c>, <c>IART</c>, <c>IPRD</c>, <c>IGNR</c>, <c>ICMT</c>, <c>ICOP</c>, <c>ICRD</c>). Lyric events (0x05) are timed syllables, not
+    /// unsynchronised lyrics, and are not read. Text is read as Latin-1. <see cref="AudioTags.Empty"/> when there is none.
+    /// </summary>
+    public AudioTags Tags { get; }
+
     internal List<MidiTrack> Tracks { get; }
 
     /// <summary>True when the bytes start a Standard MIDI File or an RMID wrapper around one.</summary>
@@ -63,7 +83,7 @@ public sealed class MidiFile
     /// <summary>Parses a whole file. Throws <see cref="InvalidDataException"/> when there is no usable header or track.</summary>
     public static MidiFile Parse(ReadOnlySpan<byte> data)
     {
-        data = Unwrap(data);
+        data = Unwrap(data, out AudioTags info);
         if (data.Length < 14 || !data[..4].SequenceEqual("MThd"u8)) throw new InvalidDataException("This is not a MIDI file.");
         uint headerLength = BinaryPrimitives.ReadUInt32BigEndian(data[4..]);
         if (headerLength < 6 || headerLength > data.Length - 8) throw new InvalidDataException("The MIDI header is damaged.");
@@ -87,7 +107,7 @@ public sealed class MidiFile
         }
 
         var tracks = new List<MidiTrack>();
-        string? title = null;
+        MetaText text = new();
         int position = 8 + (int)headerLength;
         while (position + 8 <= data.Length)
         {
@@ -97,33 +117,82 @@ public sealed class MidiFile
             int available = (int)Math.Min(length, (uint)(data.Length - position));
             if (id.SequenceEqual("MTrk"u8) && tracks.Count < Math.Max(declared, 1) + 1024)
             {
-                tracks.Add(ParseTrack(data.Slice(position, available), tracks.Count == 0, ref title));
+                tracks.Add(ParseTrack(data.Slice(position, available), tracks.Count == 0, text));
             }
             if (length > available) break;
             position += available;
         }
         if (tracks.Count == 0) throw new InvalidDataException("The MIDI file has no tracks.");
-        return new MidiFile(format, division, ticksPerSecond, tracks, title);
+        return new MidiFile(format, division, ticksPerSecond, tracks, text, info);
     }
 
-    // An RMID file is RIFF with a "data" chunk that holds the SMF.
-    private static ReadOnlySpan<byte> Unwrap(ReadOnlySpan<byte> data)
+    // An RMID file is RIFF with a "data" chunk that holds the SMF, and may have a LIST/INFO chunk of tags before or after it.
+    private static ReadOnlySpan<byte> Unwrap(ReadOnlySpan<byte> data, out AudioTags info)
     {
+        info = AudioTags.Empty;
         if (data.Length < 12 || !data[..4].SequenceEqual("RIFF"u8) || !data.Slice(8, 4).SequenceEqual("RMID"u8)) return data;
         int position = 12;
+        ReadOnlySpan<byte> smf = default;
+        bool found = false;
         while (position + 8 <= data.Length)
         {
             uint size = BinaryPrimitives.ReadUInt32LittleEndian(data[(position + 4)..]);
             int body = position + 8;
-            if (data.Slice(position, 4).SequenceEqual("data"u8)) return data[body..(int)Math.Min(data.Length, body + (long)size)];
+            ReadOnlySpan<byte> content = data[body..(int)Math.Min(data.Length, body + (long)size)];
+            if (data.Slice(position, 4).SequenceEqual("data"u8) && !found)
+            {
+                smf = content;
+                found = true;
+            }
+            else if (data.Slice(position, 4).SequenceEqual("LIST"u8) && info.IsEmpty)
+            {
+                info = ReadInfo(content);
+            }
             long next = body + (long)size + (size & 1);
             if (next > data.Length) break;
             position = (int)next;
         }
-        throw new InvalidDataException("The RMID file has no MIDI data.");
+        if (!found) throw new InvalidDataException("The RMID file has no MIDI data.");
+        return smf;
     }
 
-    private static MidiTrack ParseTrack(ReadOnlySpan<byte> data, bool first, ref string? title)
+    // A LIST chunk of type INFO: sub-chunks of NUL-terminated text, each ID once (the first is kept).
+    private static AudioTags ReadInfo(ReadOnlySpan<byte> list)
+    {
+        if (list.Length < 4 || !list[..4].SequenceEqual("INFO"u8)) return AudioTags.Empty;
+        Dictionary<string, string> fields = [];
+        for (ReadOnlySpan<byte> rest = list[4..]; rest.Length >= 8;)
+        {
+            int size = (int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(rest[4..]), int.MaxValue);
+            if (size > rest.Length - 8) break;
+            if (Text(rest.Slice(8, size)) is { } value) fields.TryAdd(System.Text.Encoding.ASCII.GetString(rest[..4]), value);
+            rest = rest[(int)Math.Min(rest.Length, 8L + size + (size & 1))..];
+        }
+        string? Field(string name) => fields.GetValueOrDefault(name);
+        string? date = Field("ICRD");
+        AudioTags tags = new()
+        {
+            Title = Field("INAM"),
+            Artists = Field("IART") is { } artist ? [artist] : [],
+            Album = Field("IPRD"),
+            Genres = Field("IGNR") is { } genre ? [genre] : [],
+            Comment = Field("ICMT"),
+            Copyright = Field("ICOP"),
+            Date = date,
+            Year = AudioTags.ParseYear(date),
+        };
+        return tags.IsEmpty ? AudioTags.Empty : tags;
+    }
+
+    // Latin-1 text up to its first NUL, trimmed; null when nothing is left.
+    private static string? Text(ReadOnlySpan<byte> bytes)
+    {
+        int end = bytes.IndexOf((byte)0);
+        string text = System.Text.Encoding.Latin1.GetString(end < 0 ? bytes : bytes[..end]).Trim();
+        return text.Length == 0 ? null : text;
+    }
+
+    private static MidiTrack ParseTrack(ReadOnlySpan<byte> data, bool first, MetaText text)
     {
         var track = new MidiTrack();
         int p = 0;
@@ -160,10 +229,18 @@ public sealed class MidiFile
                     int micros = body[0] << 16 | body[1] << 8 | body[2];
                     if (micros > 0) track.Tempos.Add((tick, micros));
                 }
-                else if (type == 0x03 && first && title is null && body.Length > 0)
+                else if (type == 0x03 && first && text.Title is null)
                 {
-                    title = System.Text.Encoding.Latin1.GetString(body).Trim('\0', ' ');
-                    if (title.Length == 0) title = null;
+                    text.Title = Text(body);
+                }
+                else if (type == 0x02 && text.Copyright is null)
+                {
+                    text.Copyright = Text(body);
+                }
+                else if (type == 0x01 && first && Text(body) is { } line && text.Comment.Length + line.Length < MaxCommentChars)
+                {
+                    if (text.Comment.Length > 0) text.Comment.Append('\n');
+                    text.Comment.Append(line);
                 }
             }
             else if (status is 0xF0 or 0xF7)
@@ -203,5 +280,15 @@ public sealed class MidiFile
             if ((b & 0x80) == 0) return true;
         }
         return false;
+    }
+
+    // The text meta events gathered while the tracks are read.
+    private sealed class MetaText
+    {
+        public string? Title { get; set; }
+
+        public string? Copyright { get; set; }
+
+        public System.Text.StringBuilder Comment { get; } = new();
     }
 }

@@ -13,7 +13,7 @@ namespace Aibell.Audio;
 /// while playing.
 /// </para>
 /// <para>
-/// A file whose units the scan can read apart from playback (<see cref="ScanLater"/> for units back to back, <see cref="ScanPacketsLater"/> for a
+/// A file whose units the scan can read apart from playback (<see cref="ScanLater"/> for units back to back, <see cref="ScanPacketsLater(Stream, long[], int[], UnitDecoder)"/> for a
 /// packet table: a local file, which the scan reads through a handle of its own, an <see cref="IReopenable"/>, or a stream in memory) is
 /// also decoded from the start on a background task once playing or seeking begins, which saves the states ahead of playback. A seek past every
 /// saved state waits up to <see cref="ScanWait"/> for the scan to reach it before it falls back to the cold pre-roll.
@@ -47,6 +47,8 @@ public sealed class Gsm610SeekPoints : IDisposable
     private long[]? scanOffsets;
     private int[]? scanSizes;
     private UnitDecoder? scanDecode;
+    // Decrypts the units the scan reads (packet i is unit i); owned here, and used only by the scan's thread.
+    private IPacketDecryptor? scanDecryptor;
     private Task? scan;
     private CancellationTokenSource? scanCancel;
     private long scanReached = -1;
@@ -121,8 +123,22 @@ public sealed class Gsm610SeekPoints : IDisposable
     /// As <see cref="ScanLater"/>, for units at the file offsets and of the sizes of a packet table (an MP4 track's samples), unit i being
     /// packet i.
     /// </summary>
-    public void ScanPacketsLater(Stream stream, long[] offsets, int[] sizes, UnitDecoder decode)
+    public void ScanPacketsLater(Stream stream, long[] offsets, int[] sizes, UnitDecoder decode) => ScanPacketsLater(stream, offsets, sizes, decode, null);
+
+    /// <summary>
+    /// As <see cref="ScanPacketsLater(Stream, long[], int[], UnitDecoder)"/>, for an encrypted track: the scan decrypts each packet with
+    /// <paramref name="decryptor"/> before decoding it. The decryptor must be one of the scan's own (not the one playback uses, as a decryptor
+    /// serves one thread); these seek points take it over and dispose it.
+    /// </summary>
+    /// <param name="stream">The stream playback reads.</param>
+    /// <param name="offsets">The packets' file offsets.</param>
+    /// <param name="sizes">The packets' sizes.</param>
+    /// <param name="decode">Decodes one packet.</param>
+    /// <param name="decryptor">The scan's own decryptor, or null for a clear track.</param>
+    public void ScanPacketsLater(Stream stream, long[] offsets, int[] sizes, UnitDecoder decode, IPacketDecryptor? decryptor)
     {
+        // Taken over even when no scan is set up, so that it is disposed.
+        scanDecryptor = decryptor;
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(offsets);
         ArgumentNullException.ThrowIfNull(sizes);
@@ -177,6 +193,8 @@ public sealed class Gsm610SeekPoints : IDisposable
     {
         scanCancel?.Cancel();
         scanSource = null;
+        // A running scan disposes the decryptor when it stops.
+        if (scan is null) (Interlocked.Exchange(ref scanDecryptor, null) as IDisposable)?.Dispose();
     }
 
     private void StartScan()
@@ -193,6 +211,7 @@ public sealed class Gsm610SeekPoints : IDisposable
             }
             finally
             {
+                (Interlocked.Exchange(ref scanDecryptor, null) as IDisposable)?.Dispose();
                 lock (gate)
                 {
                     scanRunning = false;
@@ -219,6 +238,7 @@ public sealed class Gsm610SeekPoints : IDisposable
                 int size = scanSizes is null ? scanUnitBytes : scanSizes[unit];
                 if (input.Position != at) input.Seek(at, SeekOrigin.Begin);
                 input.ReadExactly(buffer, 0, size);
+                if (scanDecryptor is { } decryptor && !decryptor.TryDecrypt((int)unit, buffer.AsSpan(0, size))) return;
                 if (unit % interval == 0) Store(unit / interval, own, state);
                 if (!scanDecode!(own, buffer.AsSpan(0, size), parameters, pcm)) return;
             }

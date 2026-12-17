@@ -8,7 +8,7 @@ namespace Aibell.Audio.Aac;
 /// and the padding at the end are not played, and <see cref="TotalFrames"/> is the length that remains. Seeking decodes the block before the target to rebuild the filterbank overlap, so it is
 /// exact. A damaged block becomes silence of the same length; sixteen in a row end the stream with an <see cref="InvalidDataException"/>.
 /// The other profiles, and HE-AAC when <see cref="SbrHandling.Reject"/> is asked for, are refused when the file is opened
-/// (<see cref="NotSupportedException"/>). An encrypted track (ISO/IEC 23001-7, <c>cenc</c> or <c>cbcs</c>) plays with the caller's keys
+/// (<see cref="NotSupportedException"/>). An encrypted track (ISO/IEC 23001-7, <c>cenc</c>, <c>cens</c>, <c>cbc1</c> or <c>cbcs</c>) plays with the caller's keys
 /// (<see cref="Open(Stream, AudioDecryptionKeys)"/>). Decoding allocates nothing once the file is open.
 /// </summary>
 public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
@@ -123,8 +123,8 @@ public sealed class Mp4AacDecoder : IAudioDecoder, IAudioTagSource
     public static Mp4AacDecoder Open(Stream stream) => Open(stream, SbrHandling.Decode);
 
     /// <summary>
-    /// <see cref="Open(Stream)"/> for a file whose AAC track may be encrypted (ISO/IEC 23001-7 Common Encryption, schemes <c>cenc</c> and
-    /// <c>cbcs</c>): its samples are decrypted with <paramref name="keys"/>. A clear file opens as with <see cref="Open(Stream)"/>.
+    /// <see cref="Open(Stream)"/> for a file whose AAC track may be encrypted (ISO/IEC 23001-7 Common Encryption, schemes <c>cenc</c>,
+    /// <c>cens</c>, <c>cbc1</c> and <c>cbcs</c>, with key rotation through encryption sample groups): its samples are decrypted with <paramref name="keys"/>. A clear file opens as with <see cref="Open(Stream)"/>.
     /// </summary>
     /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
     /// <param name="keys">The keys the caller holds for the file, or null.</param>

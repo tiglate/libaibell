@@ -13,7 +13,7 @@ namespace Aibell.Audio.Midi;
 /// using MidiDecoder decoder = MidiDecoder.Open(file, sampleRate: 48000, soundFont: bank);
 /// </code>
 /// </example>
-public sealed class MidiDecoder : IAudioDecoder
+public sealed class MidiDecoder : IAudioDecoder, IAudioTagSource
 {
     /// <summary>The sample rate <see cref="Open"/> renders at when none is given, 44,100 Hz.</summary>
     public const int DefaultSampleRate = 44100;
@@ -37,6 +37,9 @@ public sealed class MidiDecoder : IAudioDecoder
 
     /// <summary>The parsed MIDI file.</summary>
     public MidiFile File { get; }
+
+    /// <summary>The file's tags (<see cref="MidiFile.Tags"/>): the sequence name, copyright notice and text events, and an RMID file's <c>LIST/INFO</c> chunk.</summary>
+    public AudioTags Tags => File.Tags;
 
     /// <inheritdoc />
     public int SampleRate { get; }

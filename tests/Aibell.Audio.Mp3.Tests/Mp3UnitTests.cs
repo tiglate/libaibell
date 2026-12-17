@@ -203,4 +203,44 @@ public class Mp3UnitTests
             Assert.That(Mp3FixtureTests.DecodeAll(decoder), Has.Length.EqualTo(expected * 2));
         }
     }
+
+    // The LAME extension's Replay Gain fields as FFmpeg's encoder writes them for a track gain of -6.5 dB, a peak of 0.75 and an album gain of
+    // +2.3 dB (bytes checked against an FFmpeg 6.1 encode): the peak in LAME's fixed point, 1.0 = 2^23; a float peak as the specification says.
+    [TestCase(new byte[] { 0x00, 0x60, 0x00, 0x00 }, 0.75)]
+    [TestCase(new byte[] { 0x3F, 0x40, 0x00, 0x00 }, 0.75)]
+    [TestCase(new byte[] { 0x00, 0x00, 0x00, 0x00 }, null)]
+    [TestCase(new byte[] { 0x7F, 0x80, 0x00, 0x00 }, null)]
+    public void InfoTag_ReadsTheReplayGainFields(byte[] peak, double? expected)
+    {
+        byte[] frame = Frame(3, 0, (data, offset) =>
+        {
+            "Info"u8.CopyTo(data.AsSpan(offset));
+            BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(offset + 4), 0xF);
+            int lame = offset + 8 + 4 + 4 + 100 + 4;
+            "Lavc60.31"u8.CopyTo(data.AsSpan(lame));
+            peak.CopyTo(data.AsSpan(lame + 11));
+            byte[] gains = [0x22, 0x41, 0x40, 0x17];
+            gains.CopyTo(data.AsSpan(lame + 15));
+        });
+        Mp3Header header = Parse(BinaryPrimitives.ReadUInt32BigEndian(frame));
+        Assert.That(Mp3InfoTag.TryParse(frame, header, out Mp3InfoTag tag), Is.True);
+        Assert.That(tag.Gain, Is.EqualTo(new ReplayGain(-6.5, expected, 2.3, null)));
+    }
+
+    [Test]
+    public void InfoTag_GainFieldsThatAreNotSetAreLeftOut()
+    {
+        byte[] frame = Frame(3, 0, (data, offset) =>
+        {
+            "Info"u8.CopyTo(data.AsSpan(offset));
+            int lame = offset + 8 + 4 + 4 + 100 + 4;
+            "LAME3.100"u8.CopyTo(data.AsSpan(lame));
+            // Name 0 (not set) with a value, and name 3 (no meaning): neither is read.
+            byte[] gains = [0x02, 0x41, 0x60, 0x17];
+            gains.CopyTo(data.AsSpan(lame + 15));
+        });
+        Mp3Header header = Parse(BinaryPrimitives.ReadUInt32BigEndian(frame));
+        Assert.That(Mp3InfoTag.TryParse(frame, header, out Mp3InfoTag tag), Is.True);
+        Assert.That(tag.Gain, Is.SameAs(ReplayGain.None));
+    }
 }

@@ -13,7 +13,7 @@ internal sealed class MatroskaTrack
     private const long EbmlHeader = 0x1A45DFA3, DocType = 0x4282;
     private const long Segment = 0x18538067, SeekHead = 0x114D9B74, Info = 0x1549A966, Tracks = 0x1654AE6B, Cluster = 0x1F43B675;
     private const long Cues = 0x1C53BB6B, Attachments = 0x1941A469, Chapters = 0x1043A770, Tags = 0x1254C367;
-    private const long TrackEntry = 0xAE, TrackNumber = 0xD7, TrackType = 0x83, CodecIdElement = 0x86, CodecPrivate = 0x63A2, CodecDelay = 0x56AA;
+    private const long TrackEntry = 0xAE, TrackNumber = 0xD7, TrackUidElement = 0x73C5, TrackType = 0x83, CodecIdElement = 0x86, CodecPrivate = 0x63A2, CodecDelay = 0x56AA;
     private const long ContentEncodings = 0x6D80, ContentEncoding = 0x6240, ContentEncodingScope = 0x5032, ContentCompression = 0x5034;
     private const long ContentCompAlgo = 0x4254, ContentCompSettings = 0x4255, ContentEncryption = 0x5035, ContentEncodingType = 0x5033;
     private const long ContentEncAlgo = 0x47E1, ContentEncKeyId = 0x47E2, ContentEncAesSettings = 0x47E7, AesSettingsCipherMode = 0x47E8;
@@ -46,6 +46,9 @@ internal sealed class MatroskaTrack
 
     /// <summary>The bits per sample the Audio element gives (0 when it gives none).</summary>
     public int BitDepth { get; private init; }
+
+    /// <summary>The track's TrackUID, which tags target; 0 when the entry has none.</summary>
+    public ulong Uid { get; private init; }
 
     /// <summary>
     /// True for a codec ID this reader takes: Opus, Vorbis, AAC (A_AAC and the legacy A_AAC/... IDs), FLAC, ALAC, TTA, MPEG audio layers I to
@@ -193,6 +196,8 @@ internal sealed class MatroskaTrack
     private sealed record Entry(long Number, long Type, string Codec, byte[] CodecPrivate, long Delay, byte[] Prefix, byte[]? KeyId, bool UnsupportedEncoding,
         double Rate, double OutputRate, int Channels, int Depth, string? Name, string Language, bool IsDefault, bool IsEnabled)
     {
+        public ulong Uid { get; init; }
+
         public bool IsAudio => Type == 2 && Number > 0;
 
         public bool IsSupported => IsAudio && IsSupportedCodec(Codec) && !UnsupportedEncoding;
@@ -212,6 +217,7 @@ internal sealed class MatroskaTrack
             if (entryId != TrackEntry) continue;
             ReadOnlySpan<byte> entry = tracks.AsSpan(entryStart, entryEnd - entryStart);
             long number = 0, type = 0, delay = 0;
+            ulong uid = 0;
             string codec = "";
             byte[] codecPrivate = [];
             byte[] prefix = [];
@@ -225,6 +231,7 @@ internal sealed class MatroskaTrack
                 ReadOnlySpan<byte> data = entry[start..end];
                 if (id == TrackNumber) number = (long)Math.Min(EbmlReader.UInt(data), long.MaxValue);
                 else if (id == TrackType) type = (long)Math.Min(EbmlReader.UInt(data), long.MaxValue);
+                else if (id == TrackUidElement) uid = EbmlReader.UInt(data);
                 else if (id == CodecIdElement) codec = System.Text.Encoding.ASCII.GetString(data).TrimEnd('\0');
                 else if (id == CodecPrivate) codecPrivate = data.ToArray();
                 else if (id == CodecDelay) delay = (long)Math.Min(EbmlReader.UInt(data), long.MaxValue);
@@ -248,7 +255,8 @@ internal sealed class MatroskaTrack
             }
             // RFC 9559: LanguageBCP47, when present, replaces Language; Language defaults to "eng".
             entries.Add(new Entry(number, type, codec, codecPrivate, delay, prefix, keyId, unsupportedEncoding, rate, outputRate > 0 ? outputRate : rate, channels,
-                depth, name, bcp47 ?? language ?? "eng", isDefault, isEnabled));
+                depth, name, bcp47 ?? language ?? "eng", isDefault, isEnabled)
+            { Uid = uid });
         }
         return entries;
     }
@@ -281,7 +289,8 @@ internal sealed class MatroskaTrack
             SampleRate = chosen.Rate,
             OutputSampleRate = chosen.OutputRate,
             Channels = chosen.Channels,
-            BitDepth = chosen.Depth
+            BitDepth = chosen.Depth,
+            Uid = chosen.Uid
         }, chosen.Number);
     }
 

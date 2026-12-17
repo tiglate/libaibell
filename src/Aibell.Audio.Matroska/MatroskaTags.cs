@@ -56,6 +56,31 @@ public sealed record MatroskaTags(
         ArgumentNullException.ThrowIfNull(stream);
         if (!stream.CanSeek) throw new NotSupportedException("Matroska tag reading needs a seekable stream.");
         long origin = stream.Position;
+        MatroskaTags tags = ReadFields(stream, null);
+        TimeSpan duration = tags.Duration;
+        int sampleRate = 0, channels = 0;
+        try
+        {
+            stream.Seek(origin, SeekOrigin.Begin);
+            using IAudioDecoder decoder = MatroskaDecoder.OpenUntagged(new NonClosingStream(stream));
+            sampleRate = decoder.SampleRate;
+            channels = decoder.Channels;
+            if (decoder.TotalFrames > 0) duration = TimeSpan.FromSeconds((double)decoder.TotalFrames / decoder.SampleRate);
+        }
+        catch (Exception exception) when (exception is NotSupportedException or InvalidDataException or EndOfStreamException)
+        {
+            // A codec this player does not decode: the segment duration stands.
+        }
+        return tags with { Duration = duration, SampleRate = sampleRate, Channels = channels };
+    }
+
+    /// <summary>
+    /// The tag fields of a Matroska file (seekable, positioned at its start), with the segment duration and no sample rate or channels: the
+    /// tags that target the track whose TrackUID is <paramref name="trackUid"/>, or the first audio track's when it is null.
+    /// </summary>
+    internal static MatroskaTags ReadFields(Stream stream, ulong? trackUid)
+    {
+        long origin = stream.Position;
         EbmlReader reader = new(stream, origin);
         if (reader.ReadId() != EbmlHeader) throw new NotSupportedException("This is not a Matroska file.");
         reader.Skip(Math.Max(0, reader.ReadSize()));
@@ -115,25 +140,11 @@ public sealed record MatroskaTags(
         }
 
         (string? segmentTitle, TimeSpan segmentDuration) = ReadInfo(info);
-        ulong audioUid = AudioTrackUid(tracks);
+        ulong audioUid = trackUid ?? AudioTrackUid(tracks);
         Dictionary<string, string> track = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> album = new(StringComparer.OrdinalIgnoreCase);
         foreach (byte[] body in tags) ReadTags(body, audioUid, track, album);
 
-        TimeSpan duration = segmentDuration;
-        int sampleRate = 0, channels = 0;
-        try
-        {
-            stream.Seek(origin, SeekOrigin.Begin);
-            using IAudioDecoder decoder = MatroskaDecoder.Open(new NonClosingStream(stream));
-            sampleRate = decoder.SampleRate;
-            channels = decoder.Channels;
-            if (decoder.TotalFrames > 0) duration = TimeSpan.FromSeconds((double)decoder.TotalFrames / decoder.SampleRate);
-        }
-        catch (Exception exception) when (exception is NotSupportedException or InvalidDataException or EndOfStreamException)
-        {
-            // A codec this player does not decode: the segment duration stands.
-        }
 
         string? Track(params string[] names) => names.Select(n => track.GetValueOrDefault(n)).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
         string? Album(params string[] names) => names.Select(n => album.GetValueOrDefault(n)).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
@@ -148,9 +159,9 @@ public sealed record MatroskaTags(
             Number(Track("PART_NUMBER", "TRACKNUMBER", "TRACK_NUMBER", "TRACK")),
             Number(Track("DISC", "DISCNUMBER", "DISC_NUMBER") ?? Album("PART_NUMBER", "DISC", "DISCNUMBER")),
             ParseYear(Track("DATE_RELEASED", "DATE_RECORDED", "DATE", "YEAR") ?? Album("DATE_RELEASED", "DATE_RECORDED", "DATE", "YEAR")),
-            duration,
-            sampleRate,
-            channels)
+            segmentDuration,
+            0,
+            0)
         {
             // REPLAYGAIN_GAIN / REPLAYGAIN_PEAK at the track and album levels (the Matroska tagging rules); FFmpeg-style
             // REPLAYGAIN_TRACK_* and REPLAYGAIN_ALBUM_* names are read too.

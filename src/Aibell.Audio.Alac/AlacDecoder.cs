@@ -98,7 +98,7 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
 
     /// <summary>
     /// <see cref="Open(Stream)"/> for a file whose ALAC track may be encrypted (an MP4 file with ISO/IEC 23001-7 Common Encryption, schemes
-    /// <c>cenc</c> and <c>cbcs</c>): its samples are decrypted with <paramref name="keys"/>. A clear file opens as with <see cref="Open(Stream)"/>.
+    /// <c>cenc</c>, <c>cens</c>, <c>cbc1</c> and <c>cbcs</c>): its samples are decrypted with <paramref name="keys"/>. A clear file opens as with <see cref="Open(Stream)"/>.
     /// </summary>
     /// <param name="stream">The file, positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
     /// <param name="keys">The keys the caller holds for the file, or null.</param>
@@ -106,7 +106,7 @@ public sealed class AlacDecoder : IAudioDecoder, IAudioTagSource
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     /// <exception cref="InvalidDataException">The stream is not an MP4 or CAF file, or its headers are damaged.</exception>
     /// <exception cref="NotSupportedException">The stream cannot seek, or the file uses a feature the decoder does not implement (including an
-    /// MP4 or CAF file without ALAC, and an encryption scheme other than <c>cenc</c> and <c>cbcs</c>).</exception>
+    /// MP4 or CAF file without ALAC, and an encryption scheme other than <c>cenc</c>, <c>cens</c>, <c>cbc1</c> and <c>cbcs</c>).</exception>
     /// <exception cref="AudioKeyException">The track is encrypted and <paramref name="keys"/> lacks its key.</exception>
     /// <example>
     /// <code language="csharp">

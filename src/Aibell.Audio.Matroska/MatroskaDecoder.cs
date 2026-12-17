@@ -20,6 +20,11 @@ namespace Aibell.Audio.Matroska;
 /// DiscardPadding of the last block the end, as the granule position does in Ogg. Output is in the WAVE channel order. Seeking is exact (Opus
 /// decodes 160 ms of pre-roll). The file is scanned once when it is opened.
 /// <para>
+/// The decoder returned is an <see cref="IAudioTagSource"/>: its tags are the file's Matroska tags that target the track or the whole file
+/// (<see cref="MatroskaTags"/>), with its attached pictures (<see cref="MatroskaPictures"/>), and gaps filled from the tags the codec data
+/// carries (the Vorbis comments in A_FLAC private data, for instance). Damaged tags are left out; they never fail the open.
+/// </para>
+/// <para>
 /// An encrypted track (WebM encryption: ContentEncAlgo 5, AES-128 in counter mode) plays with the key the caller passes for its
 /// ContentEncKeyID, through the overloads that take <see cref="AudioDecryptionKeys"/>; the library never obtains keys. Each frame's signal byte
 /// says whether it is encrypted and whether it is partitioned into clear and encrypted sections.
@@ -46,7 +51,7 @@ public static class MatroskaDecoder
     /// Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} ch, {decoder.TotalFrames} frames");
     /// </code>
     /// </example>
-    public static IAudioDecoder Open(Stream stream) => Open(MatroskaTrack.Read(stream), stream, null);
+    public static IAudioDecoder Open(Stream stream) => OpenTagged(stream, -1, null);
 
     /// <summary>
     /// Opens a Matroska or WebM file whose audio track may be encrypted, decrypting it with the caller's keys (a clear track ignores them).
@@ -64,7 +69,7 @@ public static class MatroskaDecoder
     /// using IAudioDecoder decoder = MatroskaDecoder.Open(File.OpenRead("protected.webm"), keys);
     /// </code>
     /// </example>
-    public static IAudioDecoder Open(Stream stream, AudioDecryptionKeys? keys) => Open(MatroskaTrack.Read(stream), stream, keys);
+    public static IAudioDecoder Open(Stream stream, AudioDecryptionKeys? keys) => OpenTagged(stream, -1, keys);
 
     /// <summary>
     /// Opens one audio track of a Matroska or WebM file, chosen by its track number: a different language, a commentary, or a lossless track
@@ -101,7 +106,7 @@ public static class MatroskaDecoder
     public static IAudioDecoder Open(Stream stream, long trackNumber, AudioDecryptionKeys? keys)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(trackNumber);
-        return Open(MatroskaTrack.Read(stream, trackNumber), stream, keys);
+        return OpenTagged(stream, trackNumber, keys);
     }
 
     /// <summary>
@@ -114,6 +119,43 @@ public static class MatroskaDecoder
     /// <exception cref="NotSupportedException">The stream cannot seek, or it is not a Matroska file.</exception>
     /// <exception cref="InvalidDataException">The file is damaged.</exception>
     public static IReadOnlyList<MatroskaAudioTrack> GetAudioTracks(Stream stream) => MatroskaTrack.ReadAudioTracks(stream);
+
+    /// <summary>Opens the first supported audio track without reading the file's tags (<see cref="MatroskaTags.Read"/> uses it).</summary>
+    internal static IAudioDecoder OpenUntagged(Stream stream) => Open(MatroskaTrack.Read(stream), stream, null);
+
+    // The decoder of the track, with the file's tags: those that target the track (or the whole file) and its pictures, then the tags its codec
+    // data carries (the Vorbis comments of FLAC's private data, for instance) where they leave gaps. Damaged tags are left out, never thrown.
+    private static IAudioDecoder OpenTagged(Stream stream, long trackNumber, AudioDecryptionKeys? keys)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        long origin = stream.CanSeek ? stream.Position : 0;
+        MatroskaTrack track = MatroskaTrack.Read(stream, trackNumber);
+        AudioTags tags = ReadTags(stream, origin, track.Uid);
+        IAudioDecoder decoder = Open(track, stream, keys);
+        AudioTags own = decoder is IAudioTagSource source ? source.Tags : AudioTags.Empty;
+        if (tags.IsEmpty && decoder is IAudioTagSource) return decoder;
+        return new TaggedDecoder(decoder, tags.MergeWith(own));
+    }
+
+    private static AudioTags ReadTags(Stream stream, long origin, ulong trackUid)
+    {
+        long position = stream.Position;
+        try
+        {
+            stream.Position = origin;
+            MatroskaTags fields = MatroskaTags.ReadFields(stream, trackUid == 0 ? null : trackUid);
+            stream.Position = origin;
+            return fields.ToAudioTags(MatroskaPictures.Read(stream));
+        }
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or EndOfStreamException or IOException)
+        {
+            return AudioTags.Empty;
+        }
+        finally
+        {
+            stream.Position = position;
+        }
+    }
 
     // An encrypted track is read through a decrypting view of its frames: the frames' offsets, sizes and first bytes become those of the view.
     private static IAudioDecoder Open(MatroskaTrack track, Stream stream, AudioDecryptionKeys? keys)

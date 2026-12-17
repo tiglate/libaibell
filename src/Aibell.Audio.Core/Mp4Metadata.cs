@@ -12,7 +12,8 @@ namespace Aibell.Audio;
 /// Items read: <c>©nam</c>, <c>©ART</c>, <c>©alb</c>, <c>aART</c>, <c>©wrt</c>, <c>©gen</c> (or the ID3v1 index of <c>gnre</c>),
 /// <c>©cmt</c>, <c>cprt</c>, <c>©lyr</c>, <c>©day</c>, <c>trkn</c>, <c>disk</c>, every <c>covr</c> image, and the freeform
 /// (<c>----</c>) <c>com.apple.iTunes</c> items <c>replaygain_track_gain</c>, <c>replaygain_track_peak</c>, <c>replaygain_album_gain</c>
-/// and <c>replaygain_album_peak</c>. <c>iTunNORM</c> (Sound Check) is a different scheme and is not read.
+/// and <c>replaygain_album_peak</c>; without them, <c>iTunNORM</c> (iTunes Sound Check, <see cref="ReplayGain.FromSoundCheck"/>) gives the track
+/// gain.
 /// </remarks>
 public static class Mp4Metadata
 {
@@ -148,7 +149,8 @@ public static class Mp4Metadata
             Date = date,
             Year = AudioTags.ParseYear(date),
             Pictures = pictures,
-            ReplayGain = ReplayGain.FromFields(Free("replaygain_track_gain"), Free("replaygain_track_peak"), Free("replaygain_album_gain"), Free("replaygain_album_peak")),
+            ReplayGain = ReplayGain.FromFields(Free("replaygain_track_gain"), Free("replaygain_track_peak"), Free("replaygain_album_gain"), Free("replaygain_album_peak"))
+                is { IsEmpty: false } gain ? gain : ReplayGain.FromSoundCheck(Free("iTunNORM")),
         };
         return tags.IsEmpty ? AudioTags.Empty : tags;
     }

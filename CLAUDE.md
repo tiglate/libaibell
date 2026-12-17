@@ -61,10 +61,11 @@ Conventions the decoders share:
   pre-roll and seeking.
 - `BlockCodec` is the per-block codec model used inside WAV and AIFF (ADPCM, GSM, A-law/μ-law).
 - `Mp4AudioTrack` / `Mp4Fragments` read MP4 sample tables for the AAC, ALAC, Opus and GSM MP4 decoders.
-- **Encryption:** MP4 Common Encryption (ISO/IEC 23001-7, `cenc` and `cbcs`) and WebM encryption (AES-CTR, read through
+- **Encryption:** MP4 Common Encryption (ISO/IEC 23001-7, `cenc`, `cens`, `cbc1` and `cbcs`) and WebM encryption (AES-CTR, read through
   `MatroskaEncryptedStream`, a decrypting view of the frames) are decrypted with keys the caller passes in
   (`AudioDecryptionKeys`); the library never obtains keys. `Mp4Protection` reads an `enca` entry's `sinf`, `Mp4TrackEncryption` the
-  per-sample IVs and subsamples (`senc`, else `saiz`/`saio`, in the sample table and in each fragment), and `Mp4SampleDecryptor` (an
+  per-sample IVs and subsamples (`senc`, else PIFF's `uuid` box, else `saiz`/`saio`, in the sample table and in each fragment) and the
+  key of each sample (encryption sample groups, `seig`, for key rotation), and `Mp4SampleDecryptor` (an
   `IPacketDecryptor`) decrypts packets in place without allocating. A missing key throws `AudioKeyException`, which is deliberately not a
   `NotSupportedException`, so the MP4 candidates in `AudioDecoders` do not swallow it.
 - `Mdct` and `ComplexFft` serve the transform codecs; `ChannelMixer` folds any layout down to stereo; `AudioResampler` wraps any decoder to

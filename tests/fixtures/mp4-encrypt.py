@@ -4,14 +4,23 @@
 Written from ISO/IEC 23001-7 (Common Encryption) and ISO/IEC 14496-12 (the ISO base media file format). It handles what the fixtures need:
 an unfragmented file whose samples the sample table locates, or a fragmented file whose track fragments set default-base-is-moof.
 
-  mp4-encrypt.py IN OUT --scheme cenc|cbcs --key HEX --kid HEX [--iv-size 8|16] [--pattern C:S] [--subsamples] [--aux senc|saio]
+  mp4-encrypt.py IN OUT --scheme cenc|cens|cbc1|cbcs --key HEX --kid HEX [--iv-size 8|16] [--pattern C:S] [--subsamples]
+                [--aux senc|saio|split|piff] [--rotate KID2:KEY2]
 
 cenc: AES-128 CTR over the protected bytes of each sample, the counter block starting at the sample's IV (an 8-byte IV followed by zeros).
+cens: as cenc, but only the encrypted blocks of a pattern of C encrypted and S clear 16-byte blocks, starting again at each subsample, take
+keystream (one keystream across the sample); a final partial block stays clear. 0:0 encrypts every byte, as cenc.
+cbc1: AES-128 CBC from each sample's 16-byte IV over the whole blocks of its protected bytes, the chain running on across subsamples; a
+final partial block of each subsample stays clear.
 cbcs: AES-128 CBC from a constant IV, restarting at each subsample, with a pattern of C encrypted and S clear 16-byte blocks (0:0 for all
 blocks); a final partial block stays clear.
---subsamples splits each sample into two subsamples (3 and 4 clear bytes, the rest protected); without it the whole sample is protected.
+--subsamples splits each sample into two subsamples (3 and 4 clear bytes, the rest protected; for cens and cbc1 the protected runs are
+whole blocks and the remainder joins the clear bytes, as those schemes require); without it the whole sample is protected.
 --aux senc writes a sample encryption box ('senc') with 'saiz' and 'saio' pointing at it; --aux saio writes the auxiliary information in a
-'free' box, so a reader can only find it through 'saiz' and 'saio'.
+'free' box, so a reader can only find it through 'saiz' and 'saio'; --aux split does the same with one 'saio' offset per chunk (or, in a
+fragment, per track run); --aux piff writes PIFF's sample encryption box (a 'uuid' box, PIFF 1.1 5.3.2) and no 'saiz'/'saio'.
+--rotate maps every other sample (1, 3, 5...) to an encryption sample group ('seig', ISO/IEC 23001-7 6) with key ID KID2, encrypted with
+KEY2: in an unfragmented file a group of the sample table, in a fragmented one a group of each track fragment (index 0x10001).
 IVs are deterministic, so the output is reproducible. Needs the 'cryptography' package.
 """
 import argparse
@@ -81,8 +90,11 @@ def full_box(kind, version, flags, body):
 def protect_entry(entry, args):
     original = entry.kind
     entry.kind = b"enca"
-    if args.scheme == "cenc":
+    if args.scheme in ("cenc", "cbc1"):
         tenc = full_box(b"tenc", 0, 0, bytes([0, 0, 1, args.iv_size]) + args.kid)
+    elif args.scheme == "cens":
+        crypt, skip = args.pattern
+        tenc = full_box(b"tenc", 1, 0, bytes([0, crypt << 4 | skip, 1, args.iv_size]) + args.kid)
     else:
         crypt, skip = args.pattern
         tenc = full_box(b"tenc", 1, 0, bytes([0, crypt << 4 | skip, 1, 0]) + args.kid + bytes([16]) + args.constant_iv)
@@ -95,7 +107,28 @@ def subsamples_of(size, args):
     if not args.subsamples or size < 16:
         return []
     first = (size - 7) // 2
+    if args.scheme in ("cens", "cbc1"):
+        first = first // 16 * 16
+        rest = size - 3 - first
+        second = (rest - 4) // 16 * 16
+        return [(3, first), (rest - second, second)]
     return [(3, first), (4, size - 7 - first)]
+
+
+def pattern_blocks(length, crypt, skip):
+    """The indices of the encrypted 16-byte blocks of a protected run of `length` bytes."""
+    if crypt == 0 and skip == 0:
+        crypt = 1 << 30
+    blocks, chosen, block = length // 16, [], 0
+    while block < blocks:
+        run = min(crypt, blocks - block)
+        chosen.extend(range(block, block + run))
+        block += run + skip
+    return chosen
+
+
+def rotated(index, args):
+    return args.rotate is not None and index % 2 == 1
 
 
 def encrypt_sample(sample, index, args):
@@ -106,13 +139,22 @@ def encrypt_sample(sample, index, args):
     for clear, protected in runs:
         ranges.append((at + clear, at + clear + protected))
         at += clear + protected
-    if args.scheme == "cenc":
+    key = args.rotate[1] if rotated(index, args) else args.key
+    if args.scheme in ("cenc", "cens", "cbc1"):
         iv = (0x1122334455660000 + index).to_bytes(8, "big") + (b"" if args.iv_size == 8 else (0x7700000000000000 + index).to_bytes(8, "big"))
         counter = iv + bytes(16 - len(iv))
-        protected = b"".join(bytes(data[a:b]) for a, b in ranges)
-        stream = Cipher(algorithms.AES(args.key), modes.CTR(counter)).encryptor().update(protected)
+        if args.scheme == "cenc" or (args.scheme == "cens" and args.pattern == (0, 0)):
+            pieces = ranges
+        else:
+            pattern = args.pattern if args.scheme == "cens" else (0, 0)
+            pieces = [(a + 16 * k, a + 16 * k + 16) for a, b in ranges for k in pattern_blocks(b - a, *pattern)]
+        protected = b"".join(bytes(data[a:b]) for a, b in pieces)
+        if args.scheme == "cbc1":
+            stream = Cipher(algorithms.AES(key), modes.CBC(counter)).encryptor().update(protected)
+        else:
+            stream = Cipher(algorithms.AES(key), modes.CTR(counter)).encryptor().update(protected)
         p = 0
-        for a, b in ranges:
+        for a, b in pieces:
             data[a:b] = stream[p:p + b - a]
             p += b - a
     else:
@@ -130,7 +172,7 @@ def encrypt_sample(sample, index, args):
             if not chosen:
                 continue
             clear = b"".join(bytes(data[a + 16 * k:a + 16 * k + 16]) for k in chosen)
-            cipher = Cipher(algorithms.AES(args.key), modes.CBC(args.constant_iv)).encryptor().update(clear)
+            cipher = Cipher(algorithms.AES(key), modes.CBC(args.constant_iv)).encryptor().update(clear)
             for n, k in enumerate(chosen):
                 data[a + 16 * k:a + 16 * k + 16] = cipher[16 * n:16 * n + 16]
     aux = iv
@@ -140,9 +182,16 @@ def encrypt_sample(sample, index, args):
     return bytes(data), aux
 
 
-def aux_boxes(infos, args):
-    """The auxiliary information boxes of a sample table or track fragment: [senc or free, saiz, saio]; saio's offset is patched later."""
+PIFF_SAMPLE_ENCRYPTION = bytes.fromhex("a2394f525a9b4f14a2446c427c648df4")
+
+
+def aux_boxes(infos, groups, args):
+    """The auxiliary information boxes of a sample table or track fragment: [senc, uuid or free, saiz, saio], with the offsets of the first
+    sample of each group (chunk or track run) in the holder; saio's offsets are patched later."""
     flags = 2 if args.subsamples else 0
+    if args.aux == "piff":
+        holder = Box(b"uuid", payload=PIFF_SAMPLE_ENCRYPTION + struct.pack(">II", flags, len(infos)) + b"".join(infos))
+        return [holder], None, []
     if args.aux == "senc":
         holder = full_box(b"senc", 0, flags, struct.pack(">I", len(infos)) + b"".join(infos))
         holder.data_skip = 8 + 8  # box header, version/flags and sample_count come before the first entry
@@ -152,8 +201,29 @@ def aux_boxes(infos, args):
     sizes = [len(i) for i in infos]
     same = len(set(sizes)) == 1
     saiz = full_box(b"saiz", 0, 0, bytes([sizes[0] if same and sizes else 0]) + struct.pack(">I", len(infos)) + (b"" if same else bytes(sizes)))
-    saio = full_box(b"saio", 0, 0, struct.pack(">II", 1, 0))
-    return holder, saiz, saio
+    starts, at = [], 0
+    for count in (groups if args.aux == "split" else [len(infos)]):
+        starts.append(sum(sizes[:at]))
+        at += count
+    saio = full_box(b"saio", 0, 0, struct.pack(">I", len(starts)) + bytes(4 * len(starts)))
+    return [holder, saiz, saio], (saio, holder), starts
+
+
+def group_boxes(first, count, local, args):
+    """With --rotate: the 'seig' sample group description and the sample-to-group box mapping the `count` samples from track sample `first`
+    on, those of odd track index, to it."""
+    if args.rotate is None:
+        return []
+    if args.scheme in ("cbcs",):
+        entry = bytes([0, args.pattern[0] << 4 | args.pattern[1], 1, 0]) + args.rotate[0] + bytes([16]) + args.constant_iv
+    else:
+        pattern = args.pattern if args.scheme == "cens" else (0, 0)
+        entry = bytes([0, pattern[0] << 4 | pattern[1], 1, args.iv_size]) + args.rotate[0]
+    sgpd = full_box(b"sgpd", 1, 0, b"seig" + struct.pack(">II", len(entry), 1) + entry)
+    index = 0x10001 if local else 1
+    runs = [(1, index if rotated(first + i, args) else 0) for i in range(count)]
+    sbgp = full_box(b"sbgp", 0, 0, b"seig" + struct.pack(">I", len(runs)) + b"".join(struct.pack(">II", n, g) for n, g in runs))
+    return [sgpd, sbgp]
 
 
 def offset_of(root_bytes_list, target):
@@ -191,18 +261,22 @@ def sample_table_offsets(stbl):
     stsc = stbl.find(b"stsc").payload
     runs = struct.unpack(">I", stsc[4:8])[0]
     entries = [struct.unpack(">III", stsc[8 + 12 * i:20 + 12 * i]) for i in range(runs)]
-    offsets, sample = [], 0
+    offsets, sample, per_chunk = [], 0, []
     for r, (first, per, _) in enumerate(entries):
         last = entries[r + 1][0] - 1 if r + 1 < runs else chunk_count
         for chunk in range(first, last + 1):
             position = chunks[chunk - 1]
+            taken = 0
             for _ in range(per):
                 if sample >= count:
                     break
                 offsets.append(position)
                 position += sizes[sample]
                 sample += 1
-    return offsets, sizes, chunk_box
+                taken += 1
+            if taken:
+                per_chunk.append(taken)
+    return offsets, sizes, chunk_box, per_chunk
 
 
 def shift_chunks(chunk_box, delta):
@@ -225,15 +299,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("input")
     parser.add_argument("output")
-    parser.add_argument("--scheme", choices=["cenc", "cbcs"], required=True)
+    parser.add_argument("--scheme", choices=["cenc", "cens", "cbc1", "cbcs"], required=True)
     parser.add_argument("--key", required=True)
     parser.add_argument("--kid", required=True)
     parser.add_argument("--iv-size", type=int, choices=[8, 16], default=8)
     parser.add_argument("--pattern", default="0:0")
     parser.add_argument("--constant-iv", default="0f0e0d0c0b0a09080706050403020100")
     parser.add_argument("--subsamples", action="store_true")
-    parser.add_argument("--aux", choices=["senc", "saio"], default="senc")
+    parser.add_argument("--aux", choices=["senc", "saio", "split", "piff"], default="senc")
+    parser.add_argument("--rotate")
     args = parser.parse_args()
+    if args.rotate is not None:
+        kid2, key2 = args.rotate.split(":")
+        args.rotate = (bytes.fromhex(kid2), bytes.fromhex(key2))
+    if args.scheme == "cbc1" and args.iv_size != 16:
+        raise SystemExit("cbc1 uses 16-byte IVs")
     args.key, args.kid, args.constant_iv = bytes.fromhex(args.key), bytes.fromhex(args.kid), bytes.fromhex(args.constant_iv)
     args.pattern = tuple(int(x) for x in args.pattern.split(":"))
 
@@ -247,8 +327,8 @@ def main():
         protect_entry(entry, args)
 
     index = 0
-    patches = []  # (saio box, holder box, list of boxes the offset is measured in, base)
-    offsets, sizes, chunk_box = sample_table_offsets(stbl)
+    patches = []  # (saio box, holder box, the moof the offsets are measured from or None, offsets of each group in the holder)
+    offsets, sizes, chunk_box, per_chunk = sample_table_offsets(stbl)
     if offsets:
         infos = []
         for offset, size in zip(offsets, sizes):
@@ -256,9 +336,10 @@ def main():
             data[offset:offset + size] = cipher
             infos.append(aux)
             index += 1
-        holder, saiz, saio = aux_boxes(infos, args)
-        stbl.children += [holder, saiz, saio]
-        patches.append((saio, holder, None))
+        boxes, patch, starts = aux_boxes(infos, per_chunk, args)
+        stbl.children += boxes + group_boxes(0, len(infos), False, args)
+        if patch:
+            patches.append((patch[0], patch[1], None, starts))
 
     default_size = 0
     mvex = moov.find(b"mvex")
@@ -282,11 +363,12 @@ def main():
                 at += 4
             if flags & 0x10:
                 size_default = struct.unpack(">I", tfhd[at:at + 4])[0]
-            infos = []
+            infos, per_run = [], []
             for trun in traf.find_all(b"trun"):
                 p = trun.payload
                 run_flags = struct.unpack(">I", p[:4])[0] & 0xFFFFFF
                 count = struct.unpack(">I", p[4:8])[0]
+                per_run.append(count)
                 q = 8
                 if not run_flags & 0x01:
                     raise SystemExit("only track runs with a data offset are supported")
@@ -306,11 +388,12 @@ def main():
                     infos.append(aux)
                     position += size
                     index += 1
-            holder, saiz, saio = aux_boxes(infos, args)
+            boxes, patch, starts = aux_boxes(infos, per_run, args)
             before = len(traf.serialize())
-            traf.children += [holder, saiz, saio]
+            traf.children += boxes + group_boxes(index - len(infos), len(infos), True, args)
             growth += len(traf.serialize()) - before
-            patches.append((saio, holder, moof))
+            if patch:
+                patches.append((patch[0], patch[1], moof, starts))
         # The track's data follows the moof box, which grew: every run's data offset (from the moof) moves by as much.
         for traf in moof.find_all(b"traf"):
             for trun in traf.find_all(b"trun"):
@@ -328,9 +411,9 @@ def main():
         shift_chunks(chunk_box, delta)
 
     # saio: in a sample table an absolute file offset; in a track fragment an offset from the moof box (default-base-is-moof).
-    for saio, holder, moof in patches:
+    for saio, holder, moof, starts in patches:
         value = offset_of(out_boxes if moof is None else [moof], holder) + holder.data_skip
-        saio.payload = saio.payload[:8] + struct.pack(">I", value)
+        saio.payload = saio.payload[:8] + b"".join(struct.pack(">I", value + start) for start in starts)
 
     with open(args.output, "wb") as out:
         for box in out_boxes:

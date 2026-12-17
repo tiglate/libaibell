@@ -118,4 +118,20 @@ public class AudioTagsTests
         Assert.That(tags.Pictures, Has.Count.EqualTo(2));
         Assert.That(tags.FrontCover!.Type, Is.EqualTo(PictureType.FrontCover));
     }
+
+    [Test]
+    public void SoundCheck_GivesTheTrackGainAndPeak()
+    {
+        // 1000 is 0 dB; 2500 is 2.5 times louder than the target (-3.98 dB); the peaks are 16-bit sample values.
+        ReplayGain unity = ReplayGain.FromSoundCheck(" 000003E8 000003E8 00000000 00000000 00000000 00000000 00004000 00002000 00000000 00000000");
+        Assert.That(unity, Is.EqualTo(new ReplayGain(0, 0.5, null, null)));
+        ReplayGain loud = ReplayGain.FromSoundCheck("000009C4 000003E8 00001000 00001000 00024CA8 00024CA8");
+        Assert.That(loud.TrackGain, Is.EqualTo(-10 * Math.Log10(2.5)).Within(1e-12));
+        Assert.That(loud.TrackPeak, Is.Null);
+        Assert.That(ReplayGain.FromSoundCheck(null), Is.SameAs(ReplayGain.None));
+        Assert.That(ReplayGain.FromSoundCheck(" 00000000"), Is.SameAs(ReplayGain.None));
+        Assert.That(ReplayGain.FromSoundCheck("00000000 00000000"), Is.SameAs(ReplayGain.None));
+        Assert.That(ReplayGain.FromSoundCheck("000003E8 zz"), Is.SameAs(ReplayGain.None));
+        Assert.That(ReplayGain.FromSoundCheck("FFFFFFFF FFFFFFFF"), Is.SameAs(ReplayGain.None));
+    }
 }
