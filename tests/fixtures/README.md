@@ -15,6 +15,11 @@ Fixtures in this directory are synthetic and safe to redistribute. Do not commit
   RAR 3.93 for DOS wrote the `rar3` archives and RAR 6.0.2 the `rar5` ones, each plain, solid, locked (`-k`), with a recovery record
   (`-rr`) and, for RAR 3 only, with authenticity verification (`-av`, which current RAR no longer writes). The self-extracting
   executables of that set are left out. Update the set by copying the files again from a newer commit.
+- `rar-rarfile/` is not generated here either: three archives from the test files of Marko Kreen's
+  [rarfile](https://github.com/markokr/rarfile) (`test/files/` at commit `d2f7df6fc843dae356fd6b0a85971dc36fd6e757`), under the ISC
+  licence in `rar-rarfile/LICENSE`. `rar15-comment.rar` (RAR 1.5, one file compressed with the RAR 1.5 algorithm) and
+  `rar202-comment-nopsw.rar` (RAR 2.0, stored) carry archive and file comments inside their headers; `rar2-unix-owner.rar` (RAR 2.0
+  compression) carries an old Unix-owner block. No current RAR writes these formats.
 - `rar13/` holds RAR 1.4 archives written by `generate-rar13.py`, since no program that still runs writes the format: a compressed stream
   of literals and static-mode matches built to drive the decoder's adaptive tables through their limits (`literals.rar`, and
   `encrypted.rar` with the password `secret`), a solid pair, stored files with a directory and an archive comment, a stored encrypted

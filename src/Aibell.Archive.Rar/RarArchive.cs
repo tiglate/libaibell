@@ -360,7 +360,7 @@ public sealed class RarArchive
                 if (headerSize < 11) throw new InvalidDataException("A RAR header is damaged.");
                 addSize = U32(position + 7);
             }
-            if ((RarCrc32.Compute(data.AsSpan(position + 2, headerSize - 2)) & 0xFFFF) != crc)
+            if ((RarCrc32.Compute(data.AsSpan(position + 2, CheckedLength4(position, type, flags, headerSize, addSize) - 2)) & 0xFFFF) != crc)
                 throw new InvalidDataException("A RAR header checksum is wrong.");
 
             switch (type)
@@ -382,6 +382,26 @@ public sealed class RarArchive
         }
         // An old volume without an end header goes on while its last file does.
         return volumeSet && pending is not null;
+    }
+
+    // How many bytes of a block, from its start, its header checksum covers. Archives before RAR 2.9 embed comments in headers and leave them
+    // out of the checksum: the main header's comment follows its 13 fixed bytes, a file comment follows the name. An old service block (0x77,
+    // such as a Unix owner) is checked together with its data.
+    private int CheckedLength4(int position, int type, int flags, int headerSize, long addSize)
+    {
+        const int MainFixed = 13, FileFixed = 32;
+        switch (type)
+        {
+            case 0x73 when (flags & 0x02) != 0:
+                return Math.Min(headerSize, MainFixed);
+            case 0x74 when (flags & 0x08) != 0 && headerSize >= FileFixed:
+                int nameEnd = FileFixed + ((flags & 0x100) != 0 ? 8 : 0) + U16(position + 26);
+                return Math.Min(headerSize, nameEnd);
+            case 0x77 when position + headerSize + addSize <= data.Length:
+                return headerSize + (int)addSize;
+            default:
+                return headerSize;
+        }
     }
 
     // Reads a file header; the size of the data after it.
