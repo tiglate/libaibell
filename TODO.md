@@ -152,8 +152,8 @@ here. Items are grouped by library and tagged by kind:
 
 - [ ] 🎵 Encrypted entries and headers are refused, except files encrypted with the RAR 1.3/1.4 cipher (`Extract(entry, password)`).
 - [ ] 🎵 RAR 2.x compression (including its audio mode) is refused, and so are the RAR 1.5 and 2.x ciphers.
-- [ ] 🧰 RAR 1.5-1.x archives (the RAR 4 container with the RAR 1.5 algorithm) are decoded by the same decoder as RAR 1.3/1.4, but no such
-      archive has been tested.
+- [ ] 🎵 RAR 5 symbolic links, junctions, hard links and file copies (the redirection record) are not read: extracting one fails as a damaged
+      stored file. File copies have no data of their own, and links are not exposed as such.
 - [ ] 🧰 A few paths of the RAR 1.3-1.5 decoder have met no test data: the long-distance table chosen at the highest distance mean, the
       short-match codes lengthened by the toggle, and the reserved rank 256.
 - [ ] 🎵 RAR 3.x custom filter programs (RarVM bytecode other than the standard filters) are refused.
