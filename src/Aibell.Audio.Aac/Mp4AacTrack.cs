@@ -442,7 +442,7 @@ internal sealed class Mp4AacTrack
         return length <= data.Length - position;
     }
 
-    private static byte[] ParseEsds(ReadOnlySpan<byte> box)
+    internal static byte[] ParseEsds(ReadOnlySpan<byte> box)
     {
         if (box.Length < 4) throw new InvalidDataException("The 'esds' box is damaged.");
         ReadOnlySpan<byte> data = box[4..];

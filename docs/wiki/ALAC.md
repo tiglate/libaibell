@@ -63,7 +63,8 @@ count).
 
 `AlacDecoder.Open` reads Core Audio Format files too (Apple, *Core Audio Format Specification* 1.0), recognised by their `caff` header:
 
-- `desc` must come first and name `alac`; CAF files of other codecs are refused with `NotSupportedException`.
+- `desc` must come first and name `alac`; `AlacDecoder.Open` refuses CAF files of other codecs with `NotSupportedException`, and
+  [`CafDecoder`](CAF.md) plays them.
 - `kuki` is the magic cookie, bare or in its `frma`/`alac` atoms.
 - `pakt` gives each packet's size (and frame count, when the description leaves it variable). Its priming and remainder frames are trimmed,
   so `TotalFrames` is the table's valid frame count. Writers that count the last, partial packet as whole (FFmpeg does) are corrected
@@ -82,11 +83,11 @@ composer, genre, comments, copyright, track number and year.
 
 - An encrypted MP4 file (Common Encryption: `cenc`, `cens`, `cbc1` or `cbcs`) plays with your key: `AlacDecoder.Open(stream, keys)`; see
   [AAC](AAC.md#encrypted-m4a-files).
-- Matroska `A_ALAC` is read by `MatroskaDecoder`. CAF files of other codecs are refused, and a CAF edit count or channel layout (`chan`)
+- Matroska `A_ALAC` is read by `MatroskaDecoder`, and CAF files of other codecs by [`CafDecoder`](CAF.md). A CAF channel layout (`chan`)
   is not used: ALAC's own channel order applies.
 - A dwell (media rate 0) plays as silence for its duration. An edit list with any other rate than 0 or 1, which ISO/IEC 14496-12 does not
   allow, is ignored and the whole media plays.
 
 ## See also
 
-[AAC](AAC.md) (the other MP4 codec) · [Matroska](Matroska.md) · [Home](Home.md)
+[AAC](AAC.md) (the other MP4 codec) · [CAF](CAF.md) · [Matroska](Matroska.md) · [Home](Home.md)

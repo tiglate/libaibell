@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Aibell.Audio.Caf.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Aibell.Audio.Aac/Aibell.Audio.Aac.csproj" />
+    <ProjectReference Include="../Aibell.Audio.Alac/Aibell.Audio.Alac.csproj" />
+    <ProjectReference Include="../Aibell.Audio.Core/Aibell.Audio.Core.csproj" />
+    <ProjectReference Include="../Aibell.Audio.Mp3/Aibell.Audio.Mp3.csproj" />
+  </ItemGroup>
+</Project>

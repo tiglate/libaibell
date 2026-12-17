@@ -414,10 +414,10 @@ public sealed class AiffDecoder : IAudioDecoder, IAudioTagSource
                 }
                 break;
             case SampleKind.ALaw:
-                for (int i = 0; i < samples; i++) destination[i] = ALawTable[source[i]];
+                for (int i = 0; i < samples; i++) destination[i] = G711.ALaw[source[i]];
                 break;
             case SampleKind.MuLaw:
-                for (int i = 0; i < samples; i++) destination[i] = MuLawTable[source[i]];
+                for (int i = 0; i < samples; i++) destination[i] = G711.MuLaw[source[i]];
                 break;
         }
     }
@@ -458,36 +458,6 @@ public sealed class AiffDecoder : IAudioDecoder, IAudioTagSource
             }
         }
         for (; i < samples; i++) destination[i] = BinaryPrimitives.ReadInt16LittleEndian(source[(2 * i)..]) * (1f / 32768f);
-    }
-
-    // ITU-T G.711 expansion tables, built once from the companding laws.
-    private static readonly float[] ALawTable = BuildALaw();
-    private static readonly float[] MuLawTable = BuildMuLaw();
-
-    private static float[] BuildALaw()
-    {
-        float[] table = new float[256];
-        for (int code = 0; code < 256; code++)
-        {
-            int a = code ^ 0x55;
-            int exponent = (a >> 4) & 7;
-            int mantissa = a & 0xF;
-            int magnitude = exponent == 0 ? (mantissa << 4) + 8 : ((mantissa << 4) + 0x108) << (exponent - 1);
-            table[code] = ((a & 0x80) != 0 ? magnitude : -magnitude) * (1f / 32768f);
-        }
-        return table;
-    }
-
-    private static float[] BuildMuLaw()
-    {
-        float[] table = new float[256];
-        for (int code = 0; code < 256; code++)
-        {
-            int u = ~code & 0xFF;
-            int magnitude = (((u & 0xF) << 3) + 0x84 << ((u >> 4) & 7)) - 0x84;
-            table[code] = ((u & 0x80) != 0 ? -magnitude : magnitude) * (1f / 32768f);
-        }
-        return table;
     }
 
     private static void ReadExactly(Stream stream, Span<byte> buffer)

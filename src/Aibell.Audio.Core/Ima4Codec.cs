@@ -1,9 +1,9 @@
 using System.Buffers.Binary;
 
-namespace Aibell.Audio.Aiff;
+namespace Aibell.Audio;
 
 /// <summary>
-/// Apple's IMA 4:1 ADPCM ('ima4' in AIFF-C), as Apple's Sound Manager documentation lays it out: 64 frames per packet, one 34-byte packet per
+/// Apple's IMA 4:1 ADPCM ('ima4' in AIFF-C and CAF), as Apple's Sound Manager documentation lays it out: 64 frames per packet, one 34-byte packet per
 /// channel in turn. A packet starts with a big-endian 16-bit word whose top nine bits are the predictor (the low seven bits of the 16-bit
 /// predictor are zero) and whose low seven bits are the step index, followed by 64 codes, low nibble first. The header word is state only; all
 /// 64 samples come from the codes. The step decoding is <see cref="ImaAdpcm.Decode"/>.

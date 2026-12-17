@@ -54,6 +54,7 @@ but managed code.
 | [GSM 06.10](docs/wiki/GSM-610.md) | `Aibell.Audio.Core` | 🟠 speech | raw `.gsm`, WAV, AIFF-C, QuickTime |
 | [MIDI](docs/wiki/MIDI.md) | `Aibell.Audio.Midi` | 🟣 synthesis | built-in GM synthesizer or SoundFont 2/3 banks, GS and XG system messages, text and RMID INFO tags |
 | [SPC](docs/wiki/SPC.md) | `Aibell.Audio.Spc` | 🟣 emulation | SNES SPC700 + S-DSP, ID666 tags, voice muting, `.rsn` sets, any output rate through `AudioResampler` |
+| [CAF](docs/wiki/CAF.md) | `Aibell.Audio.Caf` | 🔵 container | linear PCM, μ-law, A-law, IMA4, AAC, MPEG audio and ALAC; gapless trimming, `info` tags, channel layouts in WAVE order |
 | [Matroska / WebM](docs/wiki/Matroska.md) | `Aibell.Audio.Matroska` | 🔵 container | nine codec families, track selection, chapters, tags and cover art, read **and write**; WebM encryption with your key |
 | [Ogg](docs/wiki/Ogg.md) | `Aibell.Audio.Ogg` | 🔵 container | page and packet readers, bisection seeking |
 | [RAR](docs/wiki/RAR.md) | `Aibell.Archive.Rar` | 🔵 archive | RAR 1.3–4.x and RAR 5, solid, multi-volume and encrypted |

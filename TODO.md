@@ -35,8 +35,13 @@ Nothing open. CUESHEET blocks are read (`CueSheet`) and the STREAMINFO MD5 can b
 
 ## ALAC — `Aibell.Audio.Alac`
 
-- [ ] 🎵 Core Audio Format (`.caf`) files are read for ALAC only; CAF files holding other codecs (PCM, AAC, IMA ADPCM…) are refused, and
-      their edit list (`data` chunk edit count) and channel layout (`chan`) are not used.
+Nothing open. CAF files of other codecs (PCM, G.711, IMA4, AAC, MPEG audio) are played by `Aibell.Audio.Caf`, whose section follows.
+
+## CAF — `Aibell.Audio.Caf`
+
+- [ ] 🎵 Opus and FLAC in CAF are refused: the CAF specification does not define their format IDs or magic cookies. (MACE is in the
+      blocked table at the end.)
+- [ ] 🏷️ Markers and regions (`mark`, `regn`, `strg`), the instrument chunk (`inst`) and the MIDI chunk are not read.
 
 ## DSD — `Aibell.Audio.Dsd`
 
@@ -191,7 +196,7 @@ made without prototyping. Duplicate entries are merged: the MP4 `ilst` tags shar
 | 29 | ✅ ~~Sostenuto, portamento and tuning RPNs~~ (soft pedal and NRPN still open) | MIDI | M | ★★ | No available source gives the soft pedal's effect or the GS/XG NRPN tables |
 | 30 | ✅ ~~Chained streams that change sample rate or channel count~~ | Vorbis | M | ★★ | Converted to the first link's format |
 | 31 | ✅ ~~DoP and native 1-bit output~~ | DSD | M | ★★ | `DopDecoder`, `DsdDecoder.ReadDsd` |
-| 32 | ✅ ~~CAF container~~ (ALAC only) | ALAC | M | ★★ | |
+| 32 | ✅ ~~CAF container~~ (ALAC, then every common codec in `Aibell.Audio.Caf`) | ALAC / CAF | M | ★★ | MACE has no specification; Opus and FLAC are not in the CAF specification |
 | 33 | ✅ ~~CD-Text, ISRC and the media catalog number~~ (raw P–W sub-channel still open) | CDDA | M | ★★ | Uses the same OS plumbing as #23 |
 | 35 | ✅ ~~LATM/LOAS~~ (`LoasAacDecoder`; live streams and MPEG-TS inspection still open) | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
 | 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
@@ -211,7 +216,7 @@ Blocked by policy, so not ranked:
 | Feature | Why |
 | --- | --- |
 | WMA Pro, Lossless and Voice | Useful (★★★), but there is no approved public specification |
-| TrueSpeech (WAV), `QDMC` / `Qclp` / `MAC3` / `MAC6` (AIFF-C) | No published specification |
+| TrueSpeech (WAV), `QDMC` / `Qclp` / `MAC3` / `MAC6` (AIFF-C), `MAC3` / `MAC6` (CAF) | No published specification |
 
 Every item rated ★★★ or more is done. The open items left are blocked on sources (#14, #20) or are large (codecs and
 containers that are not read yet).

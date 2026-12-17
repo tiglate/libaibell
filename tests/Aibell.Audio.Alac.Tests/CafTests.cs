@@ -183,18 +183,6 @@ public class CafTests
     }
 
     [Test]
-    public void Varints_FollowTable2_9()
-    {
-        byte[] table = [0x81, 0x00, 0x81, 0x02, 0x82, 0x01, 0x81, 0x80, 0x00, 0x7F, 0x80];
-        int at = 0;
-        Assert.That(new[] { CafAlacTrack.Varint(table, ref at), CafAlacTrack.Varint(table, ref at), CafAlacTrack.Varint(table, ref at),
-            CafAlacTrack.Varint(table, ref at), CafAlacTrack.Varint(table, ref at), CafAlacTrack.Varint(table, ref at) },
-            Is.EqualTo(new long[] { 128, 130, 257, 16384, 127, -1 }));
-        at = 0;
-        Assert.Throws<InvalidDataException>(() => CafAlacTrack.Varint(Enumerable.Repeat((byte)0xFF, 9).ToArray(), ref at));
-    }
-
-    [Test]
     public void Sniff_RecognizesCaf()
     {
         Assert.That(AlacDecoder.Sniff("caff\0\x01\0\0desc"u8), Is.True);

@@ -23,6 +23,15 @@
           "Aibell.Audio.Core": "[1.4.0, )"
         }
       },
+      "aibell.audio.caf": {
+        "type": "Project",
+        "dependencies": {
+          "Aibell.Audio.Aac": "[1.4.0, )",
+          "Aibell.Audio.Alac": "[1.4.0, )",
+          "Aibell.Audio.Core": "[1.4.0, )",
+          "Aibell.Audio.Mp3": "[1.4.0, )"
+        }
+      },
       "aibell.audio.core": {
         "type": "Project"
       },

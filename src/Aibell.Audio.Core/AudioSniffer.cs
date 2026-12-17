@@ -51,7 +51,7 @@ public enum AudioContainer
     /// <summary>TTA (True Audio) version 1 (<c>Aibell.Audio.Tta</c>).</summary>
     Tta,
 
-    /// <summary>Apple's Core Audio Format; Apple Lossless in it is decoded (<c>Aibell.Audio.Alac</c>).</summary>
+    /// <summary>Apple's Core Audio Format (<c>Aibell.Audio.Caf</c>: PCM, G.711, IMA4, AAC, MPEG audio and Apple Lossless).</summary>
     Caf,
 }
 

@@ -1,6 +1,7 @@
 using Aibell.Audio.Aac;
 using Aibell.Audio.Aiff;
 using Aibell.Audio.Alac;
+using Aibell.Audio.Caf;
 using Aibell.Audio.Dsd;
 using Aibell.Audio.Flac;
 using Aibell.Audio.Matroska;
@@ -129,7 +130,7 @@ public static class AudioDecoders
                 AudioContainer.OggOther => throw new NotSupportedException("The Ogg stream holds a codec this library does not decode."),
                 AudioContainer.Mp4 => OpenMp4(stream, origin, keys),
                 AudioContainer.Asf => WmaDecoder.Open(stream),
-                AudioContainer.Caf => AlacDecoder.Open(stream),
+                AudioContainer.Caf => CafDecoder.Open(stream),
                 AudioContainer.Tta => TtaDecoder.Open(stream),
                 AudioContainer.Dsf => DsfDecoder.Open(stream),
                 AudioContainer.Dff => DffDecoder.Open(stream),
