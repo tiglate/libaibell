@@ -41,7 +41,7 @@ but managed code.
 | --- | --- | :-: | --- |
 | [WAV / RF64](docs/wiki/WAV.md) | `Aibell.Audio.Wav` | 🟢 PCM | 8–32-bit integer, float, A-law, μ-law, IMA & MS ADPCM, GSM 6.10, INFO/ID3 tags, `bext`, cue points, loops |
 | [AIFF / AIFF-C](docs/wiki/AIFF.md) | `Aibell.Audio.Aiff` | 🟢 PCM | big/little-endian, float, A-law, μ-law, `ima4`, GSM, text/ID3 tags, markers, instrument |
-| [FLAC](docs/wiki/FLAC.md) | `Aibell.Audio.Flac` | 🟢 lossless | native and Ogg FLAC, 4–32-bit, CRC and MD5 checks, tags and pictures |
+| [FLAC](docs/wiki/FLAC.md) | `Aibell.Audio.Flac` | 🟢 lossless | native and Ogg FLAC, 4–32-bit, CRC and MD5 checks, tags, pictures and cue sheets |
 | [ALAC](docs/wiki/ALAC.md) | `Aibell.Audio.Alac` | 🟢 lossless | 16/20/24/32-bit, up to 8 channels, in MP4 (edit lists, iTunes tags and cover art, encrypted with your key) and CAF |
 | [TTA](docs/wiki/TTA.md) | `Aibell.Audio.Tta` | 🟢 lossless | including password-protected files, ID3 and APE tags |
 | [DSD](docs/wiki/DSD.md) | `Aibell.Audio.Dsd` | 🟢 1-bit | DSF, DSDIFF and DST-compressed DSDIFF to PCM, DoP or native DSD, ID3 and DIIN tags |

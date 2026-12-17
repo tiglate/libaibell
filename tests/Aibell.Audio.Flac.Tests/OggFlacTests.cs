@@ -7,7 +7,7 @@ namespace Aibell.Audio.Flac.Tests;
 public class OggFlacTests
 {
     /// <summary>Repackages a native FLAC stream as Ogg FLAC (mapping 1.0): the opening packet, one packet per further metadata block, then one frame per packet.</summary>
-    private static byte[] Wrap(byte[] native, int framesPerPage = 4, uint serial = 0x464C4143, int headerCount = -1, byte majorVersion = 1, OggTestWriter? writer = null,
+    internal static byte[] Wrap(byte[] native, int framesPerPage = 4, uint serial = 0x464C4143, int headerCount = -1, byte majorVersion = 1, OggTestWriter? writer = null,
         Func<int, byte[], byte[]>? alterFrame = null)
     {
         (List<byte[]> blocks, List<byte[]> frames) = Split(native);
@@ -105,7 +105,7 @@ public class OggFlacTests
         return code == 6 ? frame[at] + 1 : (frame[at] << 8 | frame[at + 1]) + 1;
     }
 
-    private static int[][] Signal(int frames, int channels = 2, int seed = 5)
+    internal static int[][] Signal(int frames, int channels = 2, int seed = 5)
     {
         Random random = new(seed);
         int[][] data = new int[channels][];
@@ -117,7 +117,7 @@ public class OggFlacTests
         return data;
     }
 
-    private static float[] Expected(int[][] data, int bits = 16)
+    internal static float[] Expected(int[][] data, int bits = 16)
     {
         float scale = 1f / (1 << (bits - 1));
         float[] all = new float[data[0].Length * data.Length];
@@ -128,7 +128,7 @@ public class OggFlacTests
         return all;
     }
 
-    private static float[] DecodeAll(OggFlacDecoder decoder)
+    internal static float[] DecodeAll(OggFlacDecoder decoder)
     {
         List<float> all = [];
         float[] block = new float[decoder.Channels * 1000];

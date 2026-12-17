@@ -20,22 +20,18 @@ PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields
 
 ## WAV / RF64 — `Aibell.Audio.Wav`
 
-- [ ] 🎵 GSM 6.10 is played only as mono with 65-byte (two-frame) blocks; stereo or other block sizes are refused (no available source
-      defines them).
 - [ ] 🎵 Other compressed format tags (for example G.721/G.723 ADPCM, Yamaha ADPCM, TrueSpeech) are refused: no available source gives
       their WAVE packing or, for Yamaha, the algorithm.
 - [ ] 🏷️ `LIST/adtl` `note` and `ltxt` entries, the `inst` chunk and the `smpl` sampler-specific data are not exposed.
 
 ## AIFF / AIFF-C — `Aibell.Audio.Aiff`
 
-- [ ] 🎵 GSM is played as mono only.
 - [ ] 🎵 Other AIFF-C compression types (for example `MAC3`/`MAC6`, `QDMC`, `Qclp`) are refused.
 - [ ] 🏷️ The `APPL`, `MIDI` and `AESD` chunks are not exposed.
 
 ## FLAC — `Aibell.Audio.Flac`
 
-- [ ] 🏷️ `CUESHEET` metadata blocks are skipped.
-- [ ] 🧰 Ogg FLAC has no MD5 check (`FlacDecoder.VerifyAudioMd5` covers native FLAC only).
+Nothing open. CUESHEET blocks are read (`CueSheet`) and the STREAMINFO MD5 can be checked in native and Ogg FLAC alike.
 
 ## ALAC — `Aibell.Audio.Alac`
 
