@@ -16,7 +16,7 @@ Free Lossless Audio Codec, native (`.flac`) and in Ogg (`.oga`), written from RF
 | **Bit depth** | 4–32 bits | 4–32 bits |
 | **Channels** | 1–8, all stereo decorrelation modes | same |
 | **Seeking** | SEEKTABLE, else bisection of frame headers | bisection of Ogg pages by granule |
-| **Integrity** | CRC-8 (header) and CRC-16 (frame) | same, plus Ogg page CRC |
+| **Integrity** | CRC-8 (header), CRC-16 (frame), opt-in MD5 | same, plus Ogg page CRC |
 | **Chained streams** | — | yes, same format |
 
 ## Features
@@ -25,9 +25,11 @@ Free Lossless Audio Codec, native (`.flac`) and in Ogg (`.oga`), written from RF
 - Partitioned Rice residuals (both parameter widths) and wasted bits.
 - Left/side, right/side and mid/side stereo, exact for 32-bit samples.
 - Damaged frames become silence; decoding resumes at the next valid frame header.
-- `AudioMd5` exposes the STREAMINFO MD5; `VerifyAudioMd5()` decodes the whole file and checks it (opt-in).
+- `AudioMd5` exposes the STREAMINFO MD5; `VerifyAudioMd5()` decodes the whole file and checks it (opt-in), on both classes.
 - `Comments` holds the VORBIS_COMMENT tags and `Pictures` the PICTURE blocks (cover art), on both classes; `Tags` maps both to the
   common `AudioTags` model, ReplayGain included.
+- `CueSheet` holds the CUESHEET block (RFC 9639 section 8.7): the media catalog number, lead-in, and every track with its offset,
+  number, ISRC, type, pre-emphasis flag and index points, the lead-out last. A damaged block gives `null`.
 - No allocation while decoding.
 
 ## Quick start
@@ -55,10 +57,21 @@ if (cover is { IsLink: false }) File.WriteAllBytes("cover" + (cover.MediaType ==
 ```
 
 `VerifyAudioMd5()` checks the file against its signature: it reads the whole file, returns `true` or `false` (`null` when the encoder stored
-no signature) and puts the decoder back where it was. It needs a seekable stream.
+no signature) and puts the decoder back where it was. It needs a seekable stream. In a chained Ogg FLAC stream only the first link is
+checked, since each link carries its own signature; like `Seek`, the return reaches the first link only.
 
 ```csharp
 if (flac.VerifyAudioMd5() == false) Console.WriteLine("The audio does not match its MD5 signature.");
+```
+
+A CD rip that kept its cue sheet lists its tracks:
+
+```csharp
+if (flac.CueSheet is { } sheet)
+{
+    foreach (FlacCueSheetTrack track in sheet.Tracks.SkipLast(1)) // the last is the lead-out
+        Console.WriteLine($"Track {track.Number} at {TimeSpan.FromSeconds((double)track.Offset / flac.SampleRate)} {track.Isrc}");
+}
 ```
 
 Ogg FLAC is the same with another class:
@@ -90,8 +103,8 @@ finishes on the sample numbers in the frame headers.
 
 ## Limitations
 
-- CUESHEET and APPLICATION metadata blocks are skipped, not exposed.
-- The MD5 signature is checked only when `VerifyAudioMd5()` is called, and only by the native decoder.
+- APPLICATION metadata blocks are skipped, not exposed.
+- The MD5 signature is checked only when `VerifyAudioMd5()` is called. Pre-emphasis flagged in the cue sheet is reported, not undone.
 - Ogg FLAC mapping versions other than 1.x throw `NotSupportedException`.
 
 ## See also

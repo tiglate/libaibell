@@ -1,7 +1,8 @@
 # TODO — missing capabilities
 
 What the formats libaibell **already supports** do not cover yet. Each item was checked against the source; new formats are out of scope
-here. Items are grouped by library and tagged by kind:
+here, and so are limits set by a format itself (GSM 06.10 is mono, DSF holds raw DSD only, DST is defined for the 44.1 kHz family
+only, WebM has no attachments) or by design (DRM is not handled). Items are grouped by library and tagged by kind:
 
 | Tag | Meaning |
 | --- | --- |
@@ -19,22 +20,18 @@ PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields
 
 ## WAV / RF64 — `Aibell.Audio.Wav`
 
-- [ ] 🎵 GSM 6.10 is played only as mono with 65-byte (two-frame) blocks; stereo or other block sizes are refused (no available source
-      defines them).
 - [ ] 🎵 Other compressed format tags (for example G.721/G.723 ADPCM, Yamaha ADPCM, TrueSpeech) are refused: no available source gives
       their WAVE packing or, for Yamaha, the algorithm.
 - [ ] 🏷️ `LIST/adtl` `note` and `ltxt` entries, the `inst` chunk and the `smpl` sampler-specific data are not exposed.
 
 ## AIFF / AIFF-C — `Aibell.Audio.Aiff`
 
-- [ ] 🎵 GSM is played as mono only.
 - [ ] 🎵 Other AIFF-C compression types (for example `MAC3`/`MAC6`, `QDMC`, `Qclp`) are refused.
 - [ ] 🏷️ The `APPL`, `MIDI` and `AESD` chunks are not exposed.
 
 ## FLAC — `Aibell.Audio.Flac`
 
-- [ ] 🏷️ `CUESHEET` metadata blocks are skipped.
-- [ ] 🧰 Ogg FLAC has no MD5 check (`FlacDecoder.VerifyAudioMd5` covers native FLAC only).
+Nothing open. CUESHEET blocks are read (`CueSheet`) and the STREAMINFO MD5 can be checked in native and Ogg FLAC alike.
 
 ## ALAC — `Aibell.Audio.Alac`
 
@@ -43,7 +40,6 @@ PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields
 
 ## DSD — `Aibell.Audio.Dsd`
 
-- [ ] 🎵 DSF files carry raw DSD only (by specification); DST in DSDIFF is decoded only at DSD64, DSD128 and DSD256 (44.1 kHz family).
 - [ ] 🏷️ The DSDIFF `DIIN` markers (`MARK`) and edited master ID (`EMID`) are not exposed.
 
 ## Audio CD — `Aibell.Audio.Cdda`
@@ -104,12 +100,7 @@ PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields
 ## WMA — `Aibell.Audio.Wma`
 
 - [ ] 🎵 WMA Pro, WMA Lossless and WMA Voice are refused.
-- [ ] 🎵 DRM-protected files are refused (by design: no key handling).
 - [ ] 🏷️ The Metadata Object's per-stream attributes and the ASF Marker Object are not read.
-
-## GSM 06.10 — `Aibell.Audio.Core`
-
-- [ ] 🎵 GSM in WAV and AIFF-C is mono only (see above).
 
 ## MIDI — `Aibell.Audio.Midi`
 
@@ -131,14 +122,12 @@ PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields
 
 - [ ] 🎵 zlib, bzlib and LZO1X content compression is refused (header stripping is undone for every codec). Encrypted tracks play with
       the caller's keys when they use WebM encryption (`ContentEncAlgo` 5, AES-CTR); other ciphers, encrypted CodecPrivate, and encryption
-      combined with header stripping are refused. The specification forbids lacing; laced frames are decrypted one by one all the same.
-      No second tool has decrypted the fixtures (FFmpeg cannot decrypt WebM): the frame format was checked against the specification and
-      Chromium's WebM parser by reading only.
+      combined with header stripping are refused. No second tool has decrypted the fixtures (FFmpeg cannot decrypt WebM): the frame
+      format was checked against the specification and Chromium's WebM parser by reading only.
 - [ ] 🏷️ `MatroskaTags.Read` (its track-level tags, `SampleRate` and `Duration`) describes the first supported audio track; it takes no
       track number. The `Tags` of a decoder from `MatroskaDecoder.Open(stream, trackNumber)` do follow the track it plays.
 - [ ] 🏷️ Live files whose top-level elements other than Clusters have an unknown size cannot be tagged, and data after the Segment is moved
       (to make room for appended tags) only up to 64 MiB.
-- [ ] 🏷️ WebM pictures cannot be written (WebM has no attachments).
 - [ ] 🧰 Ordered editions (chapters played as a timeline of their own) are listed by `MatroskaChapters.Read` but not played in that order.
 
 ## RAR — `Aibell.Archive.Rar`
@@ -161,7 +150,7 @@ PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields
 
 The items above, ordered from least to most effort; items of the same effort are ordered by usefulness. Rows marked ✅ are done and
 keep their number so the ☞ references stay valid; items added later take the next number and sit at their place in the order. The estimates are rough and were
-made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and the MP4 `ilst` tags shared by ALAC, AAC and Opus.
+made without prototyping. Duplicate entries are merged: the MP4 `ilst` tags shared by ALAC, AAC and Opus.
 
 - **Effort:** XS = under a day · S = 1–3 days · M = about 1–2 weeks · L = several weeks · XL = a month or more
 - **Usefulness:** ★ (niche) to ★★★★★ (most users will notice)
@@ -189,7 +178,6 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 16 | ✅ ~~Chapters~~ (`MatroskaChapters`) | Matroska | S | ★★ | |
 | 17 | ✅ ~~`LIST/INFO`, `bext`, `cue ` and `smpl` chunks~~ | WAV | S | ★★ | `id3 ` chunk ☞ #22 |
 | 18 | ✅ ~~`NAME`/`AUTH`/`ANNO`/`MARK`/`INST` chunks~~ | AIFF | S | ★★ | `ID3 ` chunk ☞ #22 |
-| 19 | Stereo GSM and other block sizes | WAV / AIFF | S | ★ | Blocked: no available source defines the stereo layout or other block sizes |
 | 47 | ✅ ~~Itanium filter~~ | RAR | XS–S | ★ | Recognized by its program like the other five standard filters; no archive using it tested yet |
 | 20 | Yamaha ADPCM, and G.721/G.723 ADPCM | WAV | S each | ★ | Blocked: G.726 covers the codec only; no available source gives the WAVE packing (Microsoft's RIFF additions could not be read) or Yamaha's algorithm |
 | 21 | ✅ ~~**Common metadata model**~~ | Cross-cutting | M | ★★★★★ | Mostly design work; every tag item depends on it |
@@ -205,7 +193,6 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 31 | ✅ ~~DoP and native 1-bit output~~ | DSD | M | ★★ | `DopDecoder`, `DsdDecoder.ReadDsd` |
 | 32 | ✅ ~~CAF container~~ (ALAC only) | ALAC | M | ★★ | |
 | 33 | ✅ ~~CD-Text, ISRC and the media catalog number~~ (raw P–W sub-channel still open) | CDDA | M | ★★ | Uses the same OS plumbing as #23 |
-| 34 | DST at 48 kHz-family rates | DSD | S–M | ★ | Blocked: the DST standard's Frame_Length table covers the 44.1 kHz family only |
 | 35 | ✅ ~~LATM/LOAS~~ (`LoasAacDecoder`; live streams and MPEG-TS inspection still open) | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
 | 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
 | 37 | ✅ ~~Tagging live files and files with data after the Segment~~ | Matroska | M | ★ | |
@@ -219,16 +206,14 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 44 | AAC 960-sample frames, ER, SSR and scalable profiles | AAC | XL (960 alone: M) | ★★ | The 960 frame length (DAB+) is the useful part |
 | 45 | RarVM custom filter programs | RAR | XL | ★ | A bytecode VM for a near-empty set of files |
 
-Blocked by policy or by the format itself, so not ranked:
+Blocked by policy, so not ranked:
 
 | Feature | Why |
 | --- | --- |
 | WMA Pro, Lossless and Voice | Useful (★★★), but there is no approved public specification |
-| WMA DRM | Proprietary, with no public specification; refused by design |
 | TrueSpeech (WAV), `QDMC` / `Qclp` / `MAC3` / `MAC6` (AIFF-C) | No published specification |
-| WebM pictures | The WebM specification has no attachments |
 
-Every item rated ★★★ or more is done. The open items left are blocked on sources (#14, #19, #20, #34) or are large (codecs and
+Every item rated ★★★ or more is done. The open items left are blocked on sources (#14, #20) or are large (codecs and
 containers that are not read yet).
 
 ---

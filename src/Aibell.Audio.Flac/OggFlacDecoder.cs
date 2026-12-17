@@ -5,7 +5,7 @@ namespace Aibell.Audio.Flac;
 
 /// <summary>
 /// FLAC carried in Ogg (the Xiph "FLAC to Ogg" mapping, version 1.0, over RFC 3533): the 51-byte opening packet holding STREAMINFO, one packet per further
-/// metadata block, then one FLAC frame per packet, decoded by the same frame decoder as native FLAC. Chained links of the same format play on; seeking
+/// metadata block (VORBIS_COMMENT, CUESHEET and PICTURE are read), then one FLAC frame per packet, decoded by the same frame decoder as native FLAC. Chained links of the same format play on; seeking
 /// bisects the pages by granule position and finishes on the sample numbers in the frame headers. A damaged frame is replaced by silence of its length
 /// when its header survives, and dropped otherwise. Decoding allocates nothing once the stream is open.
 /// </summary>
@@ -26,6 +26,10 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
     private long seekTarget = -1;
     private bool inFailure;
     private bool ended;
+    // Set while VerifyAudioMd5 runs: the signature covers the first link only, so a chained link ends the stream.
+    private bool firstLinkOnly;
+    // The frame the next Read returns, so VerifyAudioMd5 can come back to it.
+    private long position;
     private bool disposed;
 
     private OggFlacDecoder(Stream stream, OggPacketReader packets, FlacStreamInfo info, long audioStart, long totalFrames)
@@ -59,6 +63,55 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
     public AudioTags Tags => tags ??= FlacDecoder.WithPictures(AudioTags.FromVorbisComments(Comments), Pictures);
 
     private AudioTags? tags;
+
+    /// <summary>The first stream's CUESHEET block (RFC 9639 section 8.7), or null when it has none or it is damaged.</summary>
+    public FlacCueSheet? CueSheet { get; private init; }
+
+    /// <summary>The MD5 signature of the unencoded audio stored in the first stream's STREAMINFO (all zero when the encoder did not compute it).</summary>
+    public ReadOnlySpan<byte> AudioMd5 => info.Md5;
+
+    /// <summary>
+    /// Decodes the first stream from its first frame and compares the MD5 of the decoded samples with the signature in its STREAMINFO
+    /// (<see cref="AudioMd5"/>). This is an opt-in integrity check that reads the whole first stream; it never runs on its own. Chained links that
+    /// follow carry their own signatures and are not checked. Afterwards the decoder returns to the frame it was at, so playback can carry on; like
+    /// <see cref="Seek(long)"/>, that return reaches the first link only, so a check made while a later link plays ends playback there.
+    /// </summary>
+    /// <returns>True when the decoded audio matches the signature, false when it does not (a damaged frame or a lost page makes it differ),
+    /// and null when the encoder stored no signature.</returns>
+    /// <exception cref="NotSupportedException">The stream cannot seek, so the decoder cannot read it again from the start.</exception>
+    /// <exception cref="ObjectDisposedException">The decoder has been disposed.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using OggFlacDecoder decoder = OggFlacDecoder.Open(File.OpenRead(path));
+    /// if (decoder.VerifyAudioMd5() == false) Console.WriteLine("The file is damaged.");
+    /// </code>
+    /// </example>
+    public bool? VerifyAudioMd5()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (!FlacAudioMd5.IsPresent(info)) return null;
+        if (!packets.CanSeek || audioStart < 0) throw new NotSupportedException("The Ogg FLAC stream cannot seek, so its MD5 signature cannot be checked.");
+        long resume = position;
+        bool match;
+        firstLinkOnly = true;
+        try
+        {
+            using FlacAudioMd5 md5 = new(info);
+            Seek(0);
+            while (!md5.Complete && frameLength > 0)
+            {
+                md5.Append(frameDecoder, frameLength);
+                if (!DecodeNext()) break;
+            }
+            match = md5.Matches();
+        }
+        finally
+        {
+            firstLinkOnly = false;
+        }
+        Seek(resume);
+        return match;
+    }
 
     /// <summary>Bits per sample of the encoded audio (4 to 32), from STREAMINFO.</summary>
     public int BitsPerSample => info.BitsPerSample;
@@ -98,7 +151,7 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
         ArgumentNullException.ThrowIfNull(stream);
         OggPacketReader packets = new(stream, IsHead);
         if (!packets.ReadPacket(out OggPacket first) || !IsHead(first.Data)) throw new InvalidDataException("This is not an Ogg FLAC stream.");
-        FlacStreamInfo info = ReadHeaders(packets, first.Data, out VorbisComments comments, out AudioPicture[] pictures);
+        FlacStreamInfo info = ReadHeaders(packets, first.Data, out VorbisComments comments, out AudioPicture[] pictures, out FlacCueSheet? cueSheet);
         if (info.Channels > 8 || info.BitsPerSample > 32) throw new NotSupportedException("This FLAC stream's format is not supported.");
         long audioStart = packets.CanSeek ? packets.Pages.Position : -1;
         long total = info.TotalSamples > 0 ? info.TotalSamples : -1;
@@ -108,7 +161,7 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
                 total = last.Granule;
             packets.SeekToPage(audioStart);
         }
-        OggFlacDecoder decoder = new(stream, packets, info, audioStart, total) { Comments = comments, Pictures = pictures };
+        OggFlacDecoder decoder = new(stream, packets, info, audioStart, total) { Comments = comments, Pictures = pictures, CueSheet = cueSheet };
         if (!decoder.DecodeNext()) throw new InvalidDataException("The Ogg FLAC stream has no audio frames.");
         return decoder;
     }
@@ -127,6 +180,7 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
             frameRead += count;
             produced += count;
         }
+        position += produced;
         return produced;
     }
 
@@ -138,6 +192,7 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
         frameLength = frameRead = 0;
         inFailure = false;
         ended = false;
+        position = TotalFrames >= 0 ? Math.Min(frame, TotalFrames) : frame;
         if (TotalFrames >= 0 && frame >= TotalFrames)
         {
             ended = true;
@@ -162,12 +217,15 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
     }
 
     // Parses the opening packet and reads the metadata packets after it, leaving the reader at the first audio packet.
-    private static FlacStreamInfo ReadHeaders(OggPacketReader packets, ReadOnlySpan<byte> head) => ReadHeaders(packets, head, out _, out _);
+    private static FlacStreamInfo ReadHeaders(OggPacketReader packets, ReadOnlySpan<byte> head) => ReadHeaders(packets, head, out _, out _, out _);
 
-    // The same, also returning the VORBIS_COMMENT block and the PICTURE blocks among the metadata packets.
-    private static FlacStreamInfo ReadHeaders(OggPacketReader packets, ReadOnlySpan<byte> head, out VorbisComments comments, out AudioPicture[] pictures)
+    // The same, also returning the VORBIS_COMMENT block, the PICTURE blocks and the CUESHEET block among the metadata packets.
+    private static FlacStreamInfo ReadHeaders(OggPacketReader packets, ReadOnlySpan<byte> head, out VorbisComments comments, out AudioPicture[] pictures,
+        out FlacCueSheet? cueSheet)
     {
         comments = VorbisComments.Empty;
+        cueSheet = null;
+        bool cueSheetSeen = false;
         List<AudioPicture> found = [];
         bool commentsSeen = false;
         if (head[5] != 1) throw new NotSupportedException($"Ogg FLAC mapping version {head[5]}.{head[6]} is not supported.");
@@ -187,6 +245,11 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
                 comments = VorbisComments.Parse(block.Data[4..]);
                 commentsSeen = true;
             }
+            else if (type == 5 && !cueSheetSeen)
+            {
+                cueSheet = FlacCueSheet.TryParse(block.Data[4..]);
+                cueSheetSeen = true;
+            }
             else if (type == 6 && AudioPicture.TryParse(block.Data[4..]) is { } picture) found.Add(picture);
         }
         pictures = [.. found];
@@ -202,7 +265,7 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
         {
             if (packet.BeginOfStream)
             {
-                if (ContinueChain(packet.Data)) continue;
+                if (!firstLinkOnly && ContinueChain(packet.Data)) continue;
                 break;
             }
             if (packet.Data.Length == 0) continue;
