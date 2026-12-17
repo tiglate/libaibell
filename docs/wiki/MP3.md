@@ -30,7 +30,9 @@ Console.WriteLine($"{mp3.SampleRate} Hz, {mp3.Channels} ch, {mp3.TotalFrames} fr
 ```
 
 A leading ID3v2 tag is read into `Tags`, whether or not the stream can seek. On a seekable stream the APEv2 and ID3v1 tags at the end
-are read too and fill the fields the ID3v2 tag leaves empty:
+are read too and fill the fields the ID3v2 tag leaves empty. ReplayGain values that no tag gives come from the LAME extension of the
+Xing/Info frame (its radio gain, audiophile gain and peak), and an iTunes Sound Check comment (`iTunNORM`) gives the track gain when there
+are no ReplayGain frames:
 
 ```csharp
 AudioTags tags = mp3.Tags;
@@ -86,7 +88,7 @@ silence, so timing is preserved.
 
 ## Limitations
 
-- ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 tags and the ReplayGain fields of the LAME header are not read.
+- ID3v2 chapters (`CHAP`/`CTOC`) and Lyrics3 tags are not read.
 - The delay of a VBRI (Fraunhofer) header is not applied, and Original File Length (OFL) data is not read, so Fraunhofer files are not
   trimmed gaplessly.
 - The MPEG-2 BC multichannel extension is not decoded; such files play as their backwards-compatible stereo.

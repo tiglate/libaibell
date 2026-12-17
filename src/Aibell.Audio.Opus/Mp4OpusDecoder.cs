@@ -8,7 +8,7 @@ namespace Aibell.Audio.Opus;
 /// edit list when it has a single media edit (its media_time covers the pre-skip, its duration ends the audio); without one, the pre-skip of
 /// 'dOps' is dropped and the media plays to its end. Output is 48 kHz, in the WAVE channel order. Fragmented files play
 /// their fragments' samples after the sample table's; a fragment sample without a duration is measured from its packet's TOC. An encrypted
-/// track (ISO/IEC 23001-7, <c>cenc</c> or <c>cbcs</c>) plays with the caller's keys (<see cref="Open(Stream, AudioDecryptionKeys)"/>).
+/// track (ISO/IEC 23001-7, <c>cenc</c>, <c>cens</c>, <c>cbc1</c> or <c>cbcs</c>) plays with the caller's keys (<see cref="Open(Stream, AudioDecryptionKeys)"/>).
 /// </summary>
 public static class Mp4OpusDecoder
 {

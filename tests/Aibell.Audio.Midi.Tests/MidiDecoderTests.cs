@@ -251,6 +251,42 @@ public class MidiDecoderTests
     }
 
     [Test]
+    public void Tags_ComeFromTheTextMetaEvents()
+    {
+        byte[] data = new MidiBuilder()
+            .Track(t => t.Meta(0x02, "(C) 2026 Nobody").Name("Song").Meta(0x01, "First line").Meta(0x01, "  ").Meta(0x01, "Second line").Meta(0x05, "la").Tempo(0, 500000))
+            .Track(t => t.Name("Piano").Meta(0x01, "Not the comment").NoteOn(0, 0, 60, 90).NoteOff(96, 0, 60)).ToArray();
+
+        using MidiDecoder decoder = MidiDecoder.Open(new MemoryStream(data));
+        AudioTags tags = decoder.Tags;
+
+        Assert.That(tags.Title, Is.EqualTo("Song"));
+        Assert.That(tags.Copyright, Is.EqualTo("(C) 2026 Nobody"));
+        Assert.That(tags.Comment, Is.EqualTo("First line\nSecond line"));
+        Assert.That(tags.Lyrics, Is.Null);
+        Assert.That(MidiDecoder.Open(new MemoryStream(SingleNote())).Tags, Is.SameAs(AudioTags.Empty));
+    }
+
+    [Test]
+    public void Tags_FillGapsFromTheRmidInfoChunk()
+    {
+        byte[] smf = new MidiBuilder().Track(t => t.Name("Meta title").NoteOn(0, 0, 60, 90).NoteOff(96, 0, 60)).ToArray();
+        static byte[] Chunk(string id, byte[] body) => [.. System.Text.Encoding.ASCII.GetBytes(id), .. BitConverter.GetBytes(body.Length), .. body, .. body.Length % 2 == 1 ? new byte[1] : []];
+        static byte[] Text(string value) => [.. System.Text.Encoding.Latin1.GetBytes(value), 0];
+        byte[] info = Chunk("LIST", [.. "INFO"u8.ToArray(), .. Chunk("INAM", Text("Info title")), .. Chunk("IART", Text("Composer X")),
+            .. Chunk("ICRD", Text("1998-04-01")), .. Chunk("IGNR", Text("Game")), .. Chunk("ISFT", Text("Sequencer"))]);
+        byte[] content = [.. "RMID"u8.ToArray(), .. Chunk("data", smf), .. info];
+        byte[] riff = [.. "RIFF"u8.ToArray(), .. BitConverter.GetBytes(content.Length), .. content];
+
+        AudioTags tags = MidiFile.Parse(riff).Tags;
+
+        Assert.That(tags.Title, Is.EqualTo("Meta title"));
+        Assert.That(tags.Artist, Is.EqualTo("Composer X"));
+        Assert.That(tags.Genre, Is.EqualTo("Game"));
+        Assert.That(tags.Year, Is.EqualTo(1998));
+    }
+
+    [Test]
     public void Parse_ToleratesATruncatedTrack()
     {
         byte[] data = SingleNote();

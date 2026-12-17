@@ -6,13 +6,20 @@ namespace Aibell.Audio;
 /// The protection of an encrypted MP4 audio sample entry (ISO/IEC 14496-12 8.12 and ISO/IEC 23001-7, Common Encryption): an <c>enca</c> entry
 /// whose protection scheme information box (<c>sinf</c>) names the original format (<c>frma</c>), the scheme (<c>schm</c>) and, in the track
 /// encryption box (<c>tenc</c>), the default key ID, whether samples are protected, the size of their initialization vectors (or a constant
-/// one) and the encryption pattern. The schemes <c>cenc</c> (AES-128 CTR) and <c>cbcs</c> (AES-128 CBC with a pattern and a constant IV) are
-/// decrypted; <c>cens</c>, <c>cbc1</c> and others are refused.
+/// one) and the encryption pattern. All four schemes of ISO/IEC 23001-7 are decrypted: <c>cenc</c> and <c>cens</c> (AES-128 CTR, the latter
+/// with a pattern), <c>cbc1</c> and <c>cbcs</c> (AES-128 CBC, the latter with a pattern and a constant IV); others are refused. A sample
+/// mapped to an encryption sample group (<c>seig</c>) takes its key, IV and pattern from the group instead (<see cref="WithGroup"/>).
 /// </summary>
 public sealed class Mp4Protection
 {
     /// <summary>The <c>cenc</c> scheme: AES-128 in counter mode over the protected bytes of each sample (ISO/IEC 23001-7 10.1).</summary>
     public static readonly uint Cenc = Mp4AudioTrack.Tag("cenc");
+
+    /// <summary>The <c>cens</c> scheme: AES-128 in counter mode with pattern encryption (ISO/IEC 23001-7 10.2).</summary>
+    public static readonly uint Cens = Mp4AudioTrack.Tag("cens");
+
+    /// <summary>The <c>cbc1</c> scheme: AES-128 CBC over the protected bytes of each sample, chained across its subsamples (ISO/IEC 23001-7 10.3).</summary>
+    public static readonly uint Cbc1 = Mp4AudioTrack.Tag("cbc1");
 
     /// <summary>The <c>cbcs</c> scheme: AES-128 CBC with pattern encryption and a constant IV per subsample (ISO/IEC 23001-7 10.4).</summary>
     public static readonly uint Cbcs = Mp4AudioTrack.Tag("cbcs");
@@ -38,7 +45,7 @@ public sealed class Mp4Protection
     /// <summary>The four-character type of the sample entry before it was encrypted (<c>mp4a</c>, <c>alac</c>, <c>Opus</c>...).</summary>
     public uint OriginalFormat { get; }
 
-    /// <summary>The protection scheme: <see cref="Cenc"/> or <see cref="Cbcs"/>.</summary>
+    /// <summary>The protection scheme: <see cref="Cenc"/>, <see cref="Cens"/>, <see cref="Cbc1"/> or <see cref="Cbcs"/>.</summary>
     public uint Scheme { get; }
 
     /// <summary>Whether the samples of the entry are encrypted (tenc's default_isProtected); false leaves them clear.</summary>
@@ -52,6 +59,12 @@ public sealed class Mp4Protection
 
     /// <summary>The initialization vector every sample uses when <see cref="PerSampleIvSize"/> is 0; empty otherwise.</summary>
     public ReadOnlyMemory<byte> ConstantIv => constantIv;
+
+    /// <summary>True for the schemes that use AES in counter mode, <see cref="Cenc"/> and <see cref="Cens"/>; false for the CBC schemes.</summary>
+    public bool IsCounterMode => Scheme == Cenc || Scheme == Cens;
+
+    /// <summary>True when the scheme encrypts in a pattern of encrypted and clear blocks (<see cref="Cens"/> and <see cref="Cbcs"/>).</summary>
+    public bool UsesPattern => Scheme == Cens || Scheme == Cbcs;
 
     /// <summary>Encrypted 16-byte blocks in each period of the pattern (0 with <see cref="SkipByteBlock"/> 0: every block is encrypted).</summary>
     public int CryptByteBlock { get; }
@@ -79,7 +92,7 @@ public sealed class Mp4Protection
 
     /// <summary>
     /// The protection of a sample entry: null for an entry that is not encrypted. Throws <see cref="NotSupportedException"/> for a scheme other than
-    /// <c>cenc</c> and <c>cbcs</c>, and <see cref="InvalidDataException"/> for a damaged <c>sinf</c> box.
+    /// <c>cenc</c>, <c>cens</c>, <c>cbc1</c> and <c>cbcs</c>, and <see cref="InvalidDataException"/> for a damaged <c>sinf</c> box.
     /// </summary>
     /// <param name="type">The sample entry's four-character type.</param>
     /// <param name="entry">The sample entry's content after its box header (an audio sample entry: its fields, then its child boxes).</param>
@@ -105,24 +118,46 @@ public sealed class Mp4Protection
             if (child == Tenc) tenc = (start, end);
         }
         if (format == 0) throw new InvalidDataException("The encrypted sample entry does not name its original format.");
-        if (scheme != Cenc && scheme != Cbcs) throw new NotSupportedException($"The MP4 audio is encrypted with the scheme '{Name(scheme)}', which is not supported.");
+        if (!IsSupportedScheme(scheme)) throw new NotSupportedException($"The MP4 audio is encrypted with the scheme '{Name(scheme)}', which is not supported.");
         if (tenc is not { } t) throw new InvalidDataException("The encrypted sample entry has no track encryption box.");
         ReadOnlySpan<byte> data = schi[t.Start..t.End];
         if (data.Length < 24) throw new InvalidDataException("The track encryption box is truncated.");
-        int version = data[0];
-        int crypt = version == 0 ? 0 : data[5] >> 4, skip = version == 0 ? 0 : data[5] & 0x0F;
-        bool isProtected = data[6] != 0;
-        int ivSize = data[7];
-        byte[] keyId = data.Slice(8, 16).ToArray();
+        // Version 0 has a reserved byte where version 1 gives the pattern.
+        return Parse(format, scheme, data[4..], data[0] != 0) ?? throw new InvalidDataException("The track encryption box is damaged.");
+    }
+
+    /// <summary>True for the schemes this library decrypts.</summary>
+    /// <param name="scheme">The four-character scheme type.</param>
+    /// <returns>True for <see cref="Cenc"/>, <see cref="Cens"/>, <see cref="Cbc1"/> and <see cref="Cbcs"/>.</returns>
+    public static bool IsSupportedScheme(uint scheme) => scheme == Cenc || scheme == Cens || scheme == Cbc1 || scheme == Cbcs;
+
+    /// <summary>
+    /// The protection of the samples of this entry that are mapped to an encryption sample group: the fields of a
+    /// <c>CencSampleEncryptionInformationGroupEntry</c> (<c>seig</c>, ISO/IEC 23001-7 6), which replace the key, IV and pattern of the entry.
+    /// </summary>
+    /// <param name="group">The group entry's bytes: a reserved byte, the pattern, isProtected, Per_Sample_IV_Size, the key ID, then the
+    /// constant IV when there is one.</param>
+    /// <returns>The protection, or null when the entry is damaged.</returns>
+    public Mp4Protection? WithGroup(ReadOnlySpan<byte> group) => Parse(OriginalFormat, Scheme, group, patternGiven: true);
+
+    // The fields tenc and seig share, from the byte after tenc's version and flags: reserved, pattern (or reserved), isProtected, IV size, KID,
+    // and the constant IV when samples are protected with no per-sample IV. Null when they are damaged.
+    private static Mp4Protection? Parse(uint format, uint scheme, ReadOnlySpan<byte> data, bool patternGiven)
+    {
+        if (data.Length < 20) return null;
+        int crypt = patternGiven ? data[1] >> 4 : 0, skip = patternGiven ? data[1] & 0x0F : 0;
+        bool isProtected = data[2] != 0;
+        int ivSize = data[3];
+        byte[] keyId = data.Slice(4, 16).ToArray();
         byte[] constantIv = [];
         if (isProtected && ivSize == 0)
         {
-            if (data.Length < 25 || data[24] is not (8 or 16) || data.Length < 25 + data[24]) throw new InvalidDataException("The track encryption box has no valid constant IV.");
-            constantIv = data.Slice(25, data[24]).ToArray();
+            if (data.Length < 21 || data[20] is not (8 or 16) || data.Length < 21 + data[20]) return null;
+            constantIv = data.Slice(21, data[20]).ToArray();
         }
         else if (isProtected && ivSize is not (8 or 16))
         {
-            throw new InvalidDataException("The track encryption box gives an invalid IV size.");
+            return null;
         }
         return new Mp4Protection(format, scheme, isProtected, ivSize, keyId, constantIv, crypt, skip);
     }

@@ -26,6 +26,8 @@ public static class Id3Tags
     /// Reads an ID3v2 tag: <c>TIT2</c>, <c>TPE1</c>, <c>TALB</c>, <c>TPE2</c>, <c>TCOM</c>, <c>TCON</c>, <c>TCOP</c>, <c>COMM</c>, <c>USLT</c>, <c>TRCK</c>,
     /// <c>TPOS</c>, <c>TDRC</c> (or <c>TYER</c> and <c>TDAT</c>, else <c>TDRL</c>), <c>APIC</c>, and the <c>TXXX</c> frames
     /// <c>REPLAYGAIN_*</c>, <c>ALBUM ARTIST</c> and the comment and lyrics FFmpeg writes there; the v2.2 equivalents (<c>TT2</c>, <c>PIC</c>…) too.
+    /// Without <c>REPLAYGAIN_*</c> frames, iTunes Sound Check (a <c>COMM</c> frame described <c>iTunNORM</c>) gives the track gain
+    /// (<see cref="ReplayGain.FromSoundCheck"/>).
     /// </summary>
     /// <param name="tag">The tag, from its <c>ID3</c> header on; bytes after it are ignored.</param>
     /// <returns>The tags; <see cref="AudioTags.Empty"/> when there is no readable tag.</returns>
@@ -344,7 +346,7 @@ public static class Id3Tags
         private readonly Dictionary<string, List<string>> text = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string> user = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<AudioPicture> pictures = [];
-        private string? comment, lyrics;
+        private string? comment, lyrics, soundCheck;
 
         public void Add(string id, byte[] data, int major)
         {
@@ -374,6 +376,7 @@ public static class Id3Tags
                         if (id == "USLT") lyrics ??= value;
                         // iTunes keeps its own data (iTunNORM, iTunSMPB…) in comments with a description.
                         else if (description.Length == 0) comment = value;
+                        else if (description == "iTunNORM") soundCheck ??= value;
                         else if (!description.StartsWith("iTun", StringComparison.Ordinal)) comment ??= value;
                         break;
                     }
@@ -448,7 +451,7 @@ public static class Id3Tags
                 Year = AudioTags.ParseYear(date),
                 Pictures = [.. pictures],
                 ReplayGain = ReplayGain.FromFields(User("REPLAYGAIN_TRACK_GAIN"), User("REPLAYGAIN_TRACK_PEAK"),
-                    User("REPLAYGAIN_ALBUM_GAIN"), User("REPLAYGAIN_ALBUM_PEAK")),
+                    User("REPLAYGAIN_ALBUM_GAIN"), User("REPLAYGAIN_ALBUM_PEAK")) is { IsEmpty: false } gain ? gain : ReplayGain.FromSoundCheck(soundCheck),
             };
             return tags.IsEmpty ? AudioTags.Empty : tags;
         }

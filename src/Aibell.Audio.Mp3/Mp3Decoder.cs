@@ -178,12 +178,16 @@ public sealed class Mp3Decoder : IAudioDecoder, IAudioTagSource
             else endSample = samples;
             total = Math.Max(0, endSample - startSkip);
         }
+        // The LAME extension's Replay Gain fields fill what the tags leave out.
+        if (!tag.Gain.IsEmpty) tags = tags.MergeWith(new AudioTags { ReplayGain = tag.Gain });
         return new Mp3Decoder(stream, source, first, offsets, offsets?.Length ?? 0, startSkip, endSample, total) { Tags = tags };
     }
 
     /// <summary>
     /// The file's tags: the leading ID3v2 tag, with gaps filled from an APEv2 tag and then an ID3v1 tag at the end of the file. The end of the
-    /// file is read only when the stream can seek; on a forward-only stream only the ID3v2 tag is read.
+    /// file is read only when the stream can seek; on a forward-only stream only the ID3v2 tag is read. ReplayGain values the tags leave out
+    /// are taken from the Replay Gain fields of the LAME extension of the Xing/Info frame (radio gain as the track gain, audiophile gain as the
+    /// album gain, and the peak), and an iTunes Sound Check comment gives the track gain when no tag has one.
     /// </summary>
     public AudioTags Tags { get; private init; } = AudioTags.Empty;
 

@@ -74,6 +74,15 @@ internal sealed class MidiBuilder
             return this;
         }
 
+        public TrackWriter Meta(int type, string text)
+        {
+            At(last);
+            byte[] bytes = System.Text.Encoding.Latin1.GetBytes(text);
+            body.AddRange([0xFF, (byte)type, (byte)bytes.Length]);
+            body.AddRange(bytes);
+            return this;
+        }
+
         public TrackWriter Raw(params byte[] bytes)
         {
             body.AddRange(bytes);

@@ -81,4 +81,13 @@ public class Mp4MetadataTests
         Assert.That(stream.Position, Is.EqualTo(5));
         Assert.That(Mp4Metadata.Read(new MemoryStream(Box("ftyp", new byte[4]))), Is.SameAs(AudioTags.Empty));
     }
+
+    [Test]
+    public void SoundCheck_GivesTheGainWithoutReplayGainItems()
+    {
+        byte[] ilst = Box("ilst", Freeform("iTunNORM", " 000007D0 000007D0 00000000 00000000 00000000 00000000 00008000 00008000 00000000 00000000"));
+        ReplayGain gain = Mp4Metadata.Read(Movie(ilst)).ReplayGain;
+        Assert.That(gain.TrackGain, Is.EqualTo(-10 * Math.Log10(2)).Within(1e-12));
+        Assert.That((gain.TrackPeak, gain.AlbumGain), Is.EqualTo(((double?)1.0, (double?)null)));
+    }
 }

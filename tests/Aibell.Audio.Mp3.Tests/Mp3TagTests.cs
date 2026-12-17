@@ -103,4 +103,24 @@ public class Mp3TagTests
         Assert.That(decoder.Tags, Is.SameAs(AudioTags.Empty));
         Assert.That(decoder, Is.InstanceOf<IAudioTagSource>());
     }
+
+    [Test]
+    public void LameReplayGain_FillsWhatTheTagsLeaveOut()
+    {
+        // The untagged audio of a fixture, its Info frame given FFmpeg's Replay Gain fields (track -6.5 dB, peak 0.75, album +2.3 dB).
+        byte[] file = File.ReadAllBytes(Fixture("id3v23-and-v1.mp3"));
+        byte[] audio = file[AudioSniffer.Id3v2Length(file)..^128];
+        int lame = audio.AsSpan().IndexOf("Lavc"u8);
+        if (lame < 0) lame = audio.AsSpan().IndexOf("LAME"u8);
+        Assert.That(lame, Is.GreaterThan(0));
+        byte[] fields = [0x00, 0x60, 0x00, 0x00, 0x22, 0x41, 0x40, 0x17];
+        fields.CopyTo(audio, lame + 11);
+
+        using (Mp3Decoder decoder = Mp3Decoder.Open(new MemoryStream(audio)))
+            Assert.That(decoder.Tags.ReplayGain, Is.EqualTo(new ReplayGain(-6.5, 0.75, 2.3, null)));
+
+        byte[] tag = [.. "ID3"u8, 3, 0, 0, 0, 0, 0, 35, .. "TXXX"u8, 0, 0, 0, 25, 0, 0, 0, .. "REPLAYGAIN_TRACK_GAIN"u8, 0, .. "-1"u8];
+        using (Mp3Decoder decoder = Mp3Decoder.Open(new MemoryStream([.. tag, .. audio])))
+            Assert.That(decoder.Tags.ReplayGain, Is.EqualTo(new ReplayGain(-1, 0.75, 2.3, null)));
+    }
 }

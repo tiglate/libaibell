@@ -14,15 +14,8 @@ here. Items are grouped by library and tagged by kind:
 
 ## Cross-cutting
 
-- [ ] 🎵 Encrypted MP4 audio (ISO/IEC 23001-7 Common Encryption) is decrypted for the `cenc` and `cbcs` schemes with keys the caller
-      supplies (AAC, ALAC, Opus and GSM). Still refused: the `cens` and `cbc1` schemes, encryption sample groups (`seig`, used for key
-      rotation), auxiliary information split per chunk or per track run (`saio` with several entries), and auxiliary information that is
-      only in PIFF's `uuid` sample encryption box. Seek points of an encrypted GSM track are not scanned ahead (a seek decodes the pre-roll).
-
-- [ ] 🏷️ The decoders `MatroskaDecoder.Open` returns report empty `Tags` (use `MatroskaTags.ToAudioTags`). The MIDI and GSM decoders do
-      not implement `IAudioTagSource`.
-- [ ] 🏷️ The ReplayGain fields of the LAME/Info header and iTunes Sound Check (`iTunNORM`) are not read. The ReplayGain and R128 tags are
-      read; nothing is applied to the samples.
+Nothing open. Common Encryption covers the `cenc`, `cens`, `cbc1` and `cbcs` schemes, key rotation, split auxiliary information and
+PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields and iTunes Sound Check are read.
 
 ## WAV / RF64 — `Aibell.Audio.Wav`
 
@@ -141,8 +134,8 @@ here. Items are grouped by library and tagged by kind:
       combined with header stripping are refused. The specification forbids lacing; laced frames are decrypted one by one all the same.
       No second tool has decrypted the fixtures (FFmpeg cannot decrypt WebM): the frame format was checked against the specification and
       Chromium's WebM parser by reading only.
-- [ ] 🏷️ `MatroskaTags` (its track-level tags, `SampleRate` and `Duration`) describes the first supported audio track, even when another
-      track is played with `MatroskaDecoder.Open(stream, trackNumber)`.
+- [ ] 🏷️ `MatroskaTags.Read` (its track-level tags, `SampleRate` and `Duration`) describes the first supported audio track; it takes no
+      track number. The `Tags` of a decoder from `MatroskaDecoder.Open(stream, trackNumber)` do follow the track it plays.
 - [ ] 🏷️ Live files whose top-level elements other than Clusters have an unknown size cannot be tagged, and data after the Segment is moved
       (to make room for appended tags) only up to 64 MiB.
 - [ ] 🏷️ WebM pictures cannot be written (WebM has no attachments).

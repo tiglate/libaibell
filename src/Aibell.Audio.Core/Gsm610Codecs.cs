@@ -40,8 +40,14 @@ public sealed class Gsm610PacketCodec : IResumablePacketCodec, IDisposable
         points.ScanLater(stream, dataStart, dataLength, packetBytes, static (decoder, unit, parameters, pcm) => DecodeFrames(decoder, unit, parameters, pcm) >= 0);
 
     /// <summary>Lets <see cref="Gsm610SeekPoints"/> scan the packets of a packet table (an MP4 track's samples).</summary>
-    public void ScanPacketsLater(Stream stream, long[] offsets, int[] sizes) =>
-        points.ScanPacketsLater(stream, offsets, sizes, static (decoder, unit, parameters, pcm) => DecodeFrames(decoder, unit, parameters, pcm) >= 0);
+    public void ScanPacketsLater(Stream stream, long[] offsets, int[] sizes) => ScanPacketsLater(stream, offsets, sizes, null);
+
+    /// <summary>
+    /// Lets <see cref="Gsm610SeekPoints"/> scan the packets of a packet table, decrypting them with <paramref name="decryptor"/> (a decryptor of
+    /// the scan's own, which is taken over and disposed) when the track is encrypted.
+    /// </summary>
+    public void ScanPacketsLater(Stream stream, long[] offsets, int[] sizes, IPacketDecryptor? decryptor) =>
+        points.ScanPacketsLater(stream, offsets, sizes, static (decoder, unit, parameters, pcm) => DecodeFrames(decoder, unit, parameters, pcm) >= 0, decryptor);
 
     /// <summary>Stops the background seek scan, if one is running.</summary>
     public void Dispose() => points.Dispose();
@@ -221,8 +227,8 @@ public static class GsmDecoders
     public static IAudioDecoder OpenMp4(Stream stream) => OpenMp4(stream, null);
 
     /// <summary>
-    /// <see cref="OpenMp4(Stream)"/> for a track that may be encrypted (ISO/IEC 23001-7, <c>cenc</c> or <c>cbcs</c>), decrypted with
-    /// <paramref name="keys"/>. The seek points of an encrypted track are not scanned ahead: a seek decodes the pre-roll instead.
+    /// <see cref="OpenMp4(Stream)"/> for a track that may be encrypted (ISO/IEC 23001-7: <c>cenc</c>, <c>cens</c>, <c>cbc1</c> or <c>cbcs</c>),
+    /// decrypted with <paramref name="keys"/>. The background scan of the seek points decrypts the packets with a decryptor of its own.
     /// </summary>
     /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
     /// <param name="keys">The keys for an encrypted track, or null.</param>
@@ -252,8 +258,8 @@ public static class GsmDecoders
         }
         Mp4SampleDecryptor? decryptor = track.CreateDecryptor(keys);
         Gsm610PacketCodec codec = new(track.Sizes.Max(), track.Sizes[0]);
-        // The background scan reads the packets as stored: it cannot see through encryption.
-        if (decryptor is null) codec.ScanPacketsLater(stream, track.Offsets, track.Sizes);
-        return new PacketTrackDecoder(stream, codec, track.Offsets, track.Sizes, starts, start, length) { Decryptor = decryptor };
+        // The background scan reads the packets as stored, on its own thread: an encrypted track gets it a decryptor of its own.
+        codec.ScanPacketsLater(stream, track.Offsets, track.Sizes, decryptor is null ? null : track.CreateDecryptor(keys));
+        return new PacketTrackDecoder(stream, codec, track.Offsets, track.Sizes, starts, start, length) { Decryptor = decryptor, Tags = track.Tags };
     }
 }

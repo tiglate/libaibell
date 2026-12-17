@@ -289,6 +289,35 @@ public sealed record ReplayGain(double? TrackGain, double? TrackPeak, double? Al
         return gain.IsEmpty ? None : gain;
     }
 
+    /// <summary>
+    /// Reads iTunes Sound Check (<c>iTunNORM</c>, kept by iTunes in an ID3 <c>COMM</c> frame or an MP4 freeform <c>com.apple.iTunes</c> item) as a
+    /// track gain and peak. Apple publishes no description of it: this follows the layout taggers have worked out, ten 32-bit hexadecimal
+    /// words of which the first two are the left and right channels' adjustment as a power ratio in thousandths (1000 is 0 dB, larger is louder
+    /// than the target, so the gain is −10·log10(max/1000) dB), and the seventh and eighth the channels' peak samples (32,768 is full scale).
+    /// The two schemes measure loudness differently, so the gain is an approximation of a ReplayGain track gain; callers that read both should
+    /// prefer ReplayGain values.
+    /// </summary>
+    /// <param name="text">The <c>iTunNORM</c> text, or null.</param>
+    /// <returns>The track gain and, when given, the track peak; <see cref="None"/> when the text cannot be read.</returns>
+    public static ReplayGain FromSoundCheck(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return None;
+        string[] words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2) return None;
+        Span<uint> values = stackalloc uint[Math.Min(words.Length, 10)];
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (!uint.TryParse(words[i], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out values[i])) return None;
+        }
+        uint adjustment = Math.Max(values[0], values[1]);
+        if (adjustment == 0) return None;
+        double gain = -10 * Math.Log10(adjustment / 1000.0);
+        if (Math.Abs(gain) > MaxGainDecibels) return None;
+        double? peak = null;
+        if (values.Length >= 8 && Math.Max(values[6], values[7]) is uint top and > 0 and <= 32768 * 100) peak = top / 32768.0;
+        return new ReplayGain(gain, peak, null, null);
+    }
+
     // The R128 reference is 5 LU quieter than ReplayGain 2.0's (−23 against −18 LUFS).
     private const double R128Offset = 5;
 

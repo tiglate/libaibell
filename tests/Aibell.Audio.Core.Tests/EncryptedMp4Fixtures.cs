@@ -9,7 +9,16 @@ internal static class EncryptedMp4Fixtures
     public const string Key = "00112233445566778899aabbccddeeff";
     public const string KeyId = "0123456789abcdef0123456789abcdef";
 
+    /// <summary>The second key of the key rotation fixtures, for the samples of their encryption group.</summary>
+    public const string RotatedKey = "ffeeddccbbaa99887766554433221100";
+
+    /// <summary>The key ID of <see cref="RotatedKey"/>.</summary>
+    public const string RotatedKeyId = "fedcba9876543210fedcba9876543210";
+
     public static AudioDecryptionKeys Keys() => new AudioDecryptionKeys().Add(KeyId, Key);
+
+    /// <summary>Both keys of the fixtures: enough for every file, the key rotation files included.</summary>
+    public static AudioDecryptionKeys RotationKeys() => Keys().Add(RotatedKeyId, RotatedKey);
 
     public static string Path(string name) => System.IO.Path.Combine(AppContext.BaseDirectory, "fixtures", "mp4-encrypted", name);
 

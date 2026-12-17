@@ -278,4 +278,15 @@ public class Id3TagsTests
         Assert.That(AudioTags.Empty.MergeWith(second), Is.SameAs(second));
         Assert.That(first.MergeWith(AudioTags.Empty), Is.SameAs(first));
     }
+
+    [Test]
+    public void SoundCheck_GivesTheGainOnlyWithoutReplayGainFrames()
+    {
+        byte[] norm = [0, .. "eng"u8, .. "iTunNORM"u8, 0, .. " 000003E8 000003E8 00000000 00000000 00000000 00000000 00004000 00004000 00000000 00000000"u8];
+        AudioTags alone = Id3Tags.ReadV2(Tag(3, 0, Frame("COMM", norm, major: 3)));
+        Assert.That(alone.ReplayGain, Is.EqualTo(new ReplayGain(0, 0.5, null, null)));
+        Assert.That(alone.Comment, Is.Null);
+        AudioTags both = Id3Tags.ReadV2(Tag(3, 0, Frame("COMM", norm, major: 3), Frame("TXXX", [0, .. "REPLAYGAIN_ALBUM_GAIN"u8, 0, .. "-2 dB"u8], major: 3)));
+        Assert.That(both.ReplayGain, Is.EqualTo(new ReplayGain(null, null, -2, null)));
+    }
 }

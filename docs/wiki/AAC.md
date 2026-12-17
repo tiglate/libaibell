@@ -49,10 +49,11 @@ HE-AAC output runs at twice the core rate; a mono HE-AAC v2 core comes out as st
 
 ### Encrypted M4A files
 
-An M4A file encrypted with Common Encryption (ISO/IEC 23001-7: an `enca` sample entry, schemes `cenc` and `cbcs`) plays with the key you
+An M4A file encrypted with Common Encryption (ISO/IEC 23001-7: an `enca` sample entry, schemes `cenc`, `cens`, `cbc1` and `cbcs`) plays with the key you
 hold for it, given by key ID. The library does not obtain keys; without the right one, `Open` throws `AudioKeyException`, whose `KeyId`
-names the key needed. Plain and fragmented files, subsamples, 8- and 16-byte IVs and constant IVs are understood; decoding stays
-allocation-free.
+names the key needed. Plain and fragmented files, subsamples, 8- and 16-byte IVs, constant IVs and encryption patterns are understood, as
+are key rotation through encryption sample groups (`seig`: give every key the file uses), auxiliary information located per chunk or per
+track run, and PIFF's `uuid` sample encryption box; decoding stays allocation-free.
 
 ```csharp
 AudioDecryptionKeys keys = new AudioDecryptionKeys().Add("0123456789abcdef0123456789abcdef", "00112233445566778899aabbccddeeff");
@@ -191,7 +192,6 @@ if (info.IsDecodable) { /* ... */ }
   and `AacStreamInspector` does not look inside LATM streams of MPEG-TS files.
 - `AdtsAacDecoder` refuses ADTS frames that hold several raw data blocks; decode those with `AdtsFrameReader` + `AacDecoder.DecodeBlock`.
 - Error-resilient, low-delay and USAC/xHE-AAC profiles are not supported.
-- Encrypted MP4: the `cens` and `cbc1` schemes and encryption sample groups (`seig`, key rotation) are refused with `NotSupportedException`.
 
 ## See also
 

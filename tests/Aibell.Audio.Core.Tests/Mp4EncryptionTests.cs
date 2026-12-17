@@ -102,8 +102,10 @@ public class Mp4EncryptionTests
     [Test]
     public void Protection_RefusesOtherSchemesAndDamagedBoxes()
     {
-        Assert.Throws<NotSupportedException>(() => Mp4Protection.Read(Tag("enca"), Entry("cens", TencCenc(8))));
-        Assert.Throws<NotSupportedException>(() => Mp4Protection.Read(Tag("enca"), Entry("cbc1", TencCenc(8))));
+        Assert.Throws<NotSupportedException>(() => Mp4Protection.Read(Tag("enca"), Entry("piff", TencCenc(8))));
+        Assert.Throws<NotSupportedException>(() => Mp4Protection.Read(Tag("enca"), Entry("abcd", TencCenc(8))));
+        Assert.That(Mp4Protection.Read(Tag("enca"), Entry("cens", TencCenc(8)))!.IsCounterMode, Is.True);
+        Assert.That(Mp4Protection.Read(Tag("enca"), Entry("cbc1", TencCenc(16)))!.UsesPattern, Is.False);
         Assert.Throws<InvalidDataException>(() => Mp4Protection.Read(Tag("enca"), Entry("cenc", Box("free"))));
         Assert.Throws<InvalidDataException>(() => Mp4Protection.Read(Tag("enca"), Entry("cenc", TencCenc(4))));
         Assert.Throws<InvalidDataException>(() => Mp4Protection.Read(Tag("enca"), new byte[28]));
@@ -215,14 +217,122 @@ public class Mp4EncryptionTests
     }
 
     [Test]
-    public void EncryptionSampleGroupsAreRefusedUnlessUnused()
+    public void Cens_PatternTakesKeystreamOnlyForEncryptedBlocks()
     {
+        byte[] clear = Signal(300);
+        byte[] iv = Convert.FromHexString("b1b2b3b4b5b6b7b8");
+        // Protected runs of whole blocks, as cens requires; the second subsample runs on with the keystream of the first.
+        (int Clear, int Protected)[] runs = [(5, 160), (7, 128)];
+        byte[] encrypted = EncryptCens(clear, iv, runs, 1, 2);
+        using Mp4SampleDecryptor decryptor = Decryptor("cens", TencPattern(1, 2, 8), Senc(2, [(iv, runs)]));
+        Assert.That(decryptor.TryDecrypt(0, encrypted), Is.True);
+        Assert.That(encrypted, Is.EqualTo(clear));
+        // Without a pattern, cens is cenc: every byte, a partial block included.
+        byte[] whole = EncryptCtr(clear, iv, [(0, clear.Length)]);
+        using Mp4SampleDecryptor plain = Decryptor("cens", TencPattern(0, 0, 8), Senc(0, [(iv, [])]));
+        Assert.That(plain.TryDecrypt(0, whole), Is.True);
+        Assert.That(whole, Is.EqualTo(clear));
+    }
+
+    [Test]
+    public void Cbc1_ChainsAcrossSubsamplesAndLeavesPartialBlocksClear()
+    {
+        byte[] clear = Signal(250);
+        byte[] iv = Convert.FromHexString("c0c1c2c3c4c5c6c7c8c9cacbcccdcecf");
+        (int Clear, int Protected)[] runs = [(6, 96), (8, 140)];
+        byte[] encrypted = EncryptCbc1(clear, iv, runs);
+        using Mp4SampleDecryptor decryptor = Decryptor("cbc1", TencCenc(16), Senc(2, [(iv, runs)]));
+        Assert.That(decryptor.TryDecrypt(0, encrypted), Is.True);
+        Assert.That(encrypted, Is.EqualTo(clear));
+        byte[] whole = EncryptCbc1(clear, iv, [(0, clear.Length)]);
+        using Mp4SampleDecryptor full = Decryptor("cbc1", TencCenc(16), Senc(0, [(iv, [])]));
+        Assert.That(full.TryDecrypt(0, whole), Is.True);
+        Assert.That(whole, Is.EqualTo(clear));
+    }
+
+    [Test]
+    public void EncryptionSampleGroupsRotateTheKey()
+    {
+        // Sample 0 has the entry's key; samples 1 and 2 are in group 1 (another KID, 16-byte IVs); sample 3 in group 2 (clear).
+        byte[] otherKid = Convert.FromHexString("fedcba9876543210fedcba9876543210"), otherKey = Convert.FromHexString("ffeeddccbbaa99887766554433221100");
+        byte[] sgpd = FullBox("sgpd", 1, 0, Encoding.ASCII.GetBytes("seig"), U32(20), U32(2), [0, 0, 1, 16], otherKid, [0, 0, 0, 0], new byte[16]);
+        byte[] sbgp = FullBox("sbgp", 0, 0, Encoding.ASCII.GetBytes("seig"), U32(3), U32(1), U32(0), U32(2), U32(1), U32(1), U32(2));
+        byte[] iv8 = Convert.FromHexString("0102030405060708"), iv16 = Convert.FromHexString("1112131415161718191a1b1c1d1e1f20");
+        byte[] stbl = [.. sgpd, .. sbgp, .. Senc(0, [(iv8, []), (iv16, []), (iv16, []), ([], [])])];
         Mp4Protection protection = Mp4Protection.Read(Tag("enca"), Entry("cenc", TencCenc(8)))!;
+        Mp4TrackEncryption encryption = new([protection]);
+        encryption.ReadSampleTable(Stream.Null, stbl, [1, 1, 1, 1], 0);
+
+        AudioKeyException? missing = Assert.Throws<AudioKeyException>(() => encryption.CreateDecryptor([1, 1, 1, 1], EncryptedMp4Fixtures.Keys()));
+        Assert.That(missing!.KeyId, Is.EqualTo(Convert.ToHexStringLower(otherKid)));
+        using Mp4SampleDecryptor decryptor = encryption.CreateDecryptor([1, 1, 1, 1], EncryptedMp4Fixtures.Keys().Add(otherKid, otherKey))!;
+        byte[] clear = Signal(70);
+        byte[] first = EncryptCtr(clear, iv8, [(0, 70)]);
+        Assert.That(decryptor.TryDecrypt(0, first), Is.True);
+        Assert.That(first, Is.EqualTo(clear));
+        byte[] second = EncryptCtr(clear, iv16, [(0, 70)], otherKey);
+        Assert.That(decryptor.TryDecrypt(2, second), Is.True);
+        Assert.That(second, Is.EqualTo(clear));
+        byte[] untouched = [.. clear];
+        Assert.That(decryptor.TryDecrypt(3, untouched), Is.True);
+        Assert.That(untouched, Is.EqualTo(clear));
+
+        // A mapping to a group that is not described is damage; group 0 changes nothing.
         byte[] Sbgp(uint group) => FullBox("sbgp", 0, 0, Encoding.ASCII.GetBytes("seig"), U32(1), U32(1), U32(group));
-        Assert.Throws<NotSupportedException>(() => new Mp4TrackEncryption([protection]).ReadSampleTable(Stream.Null, Sbgp(1), [1], 0));
+        Assert.Throws<InvalidDataException>(() => new Mp4TrackEncryption([protection]).ReadSampleTable(Stream.Null, Sbgp(1), [1], 0));
         Mp4TrackEncryption unused = new([protection]);
         unused.ReadSampleTable(Stream.Null, Sbgp(0), [1], 0);
         Assert.That(unused.Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AuxiliaryInformationMayBeSplitByChunk()
+    {
+        // Three samples in two chunks (2, then 1); each chunk's information at its own offset.
+        byte[] clear = Signal(40);
+        byte[][] vectors = [.. Enumerable.Range(1, 3).Select(i => Enumerable.Repeat((byte)i, 8).ToArray())];
+        byte[] file = new byte[300];
+        vectors[0].CopyTo(file, 100);
+        vectors[1].CopyTo(file, 108);
+        vectors[2].CopyTo(file, 200);
+        byte[] stsc = FullBox("stsc", 0, 0, U32(2), U32(1), U32(2), U32(1), U32(2), U32(1), U32(1));
+        byte[] stco = FullBox("stco", 0, 0, U32(2), U32(0), U32(0));
+        byte[] stbl = [.. stsc, .. stco, .. FullBox("saiz", 0, 0, [8], U32(3)), .. FullBox("saio", 0, 0, U32(2), U32(100), U32(200))];
+        Mp4Protection protection = Mp4Protection.Read(Tag("enca"), Entry("cenc", TencCenc(8)))!;
+        Mp4TrackEncryption encryption = new([protection]);
+        encryption.ReadSampleTable(new MemoryStream(file), stbl, [1, 1, 1], file.Length);
+        using Mp4SampleDecryptor decryptor = encryption.CreateDecryptor([1, 1, 1], EncryptedMp4Fixtures.Keys())!;
+        for (int i = 0; i < 3; i++)
+        {
+            byte[] data = EncryptCtr(clear, vectors[i], [(0, 40)]);
+            Assert.That(decryptor.TryDecrypt(i, data), Is.True);
+            Assert.That(data, Is.EqualTo(clear), $"sample {i}");
+        }
+        byte[] wrong = [.. stsc, .. stco, .. FullBox("saiz", 0, 0, [8], U32(3)), .. FullBox("saio", 0, 0, U32(3), U32(100), U32(200), U32(250))];
+        Assert.Throws<InvalidDataException>(() => new Mp4TrackEncryption([protection]).ReadSampleTable(new MemoryStream(file), wrong, [1, 1, 1], file.Length));
+    }
+
+    [Test]
+    public void PiffSampleEncryptionBoxIsRead()
+    {
+        byte[] clear = Signal(50);
+        byte[] iv = Convert.FromHexString("2122232425262728");
+        byte[] senc = Senc(2, [(iv, [(2, 48)])]);
+        // The uuid box: its extended type, then the senc box's content (after its own header).
+        byte[] uuid = Box("uuid", Convert.FromHexString("a2394f525a9b4f14a2446c427c648df4"), senc[8..]);
+        using Mp4SampleDecryptor decryptor = Decryptor("cenc", TencCenc(8), uuid);
+        byte[] data = EncryptCtr(clear, iv, [(2, 48)]);
+        Assert.That(decryptor.TryDecrypt(0, data), Is.True);
+        Assert.That(data, Is.EqualTo(clear));
+
+        // The PIFF override form (flags bit 0): AlgorithmID 1 (AES-CTR), its IV size and KID; another KID is refused.
+        byte[] Override(byte[] kid) => Box("uuid", Convert.FromHexString("a2394f525a9b4f14a2446c427c648df4"),
+            [0, 0, 0, 3], [0, 0, 1, 8], kid, U32(1), iv, [0, 1, 0, 2, .. U32(48)]);
+        using Mp4SampleDecryptor overridden = Decryptor("cenc", TencCenc(8), Override(Kid));
+        data = EncryptCtr(clear, iv, [(2, 48)]);
+        Assert.That(overridden.TryDecrypt(0, data), Is.True);
+        Assert.That(data, Is.EqualTo(clear));
+        Assert.Throws<NotSupportedException>(() => Decryptor("cenc", TencCenc(8), Override(new byte[16])));
     }
 
     [Test]
@@ -261,21 +371,66 @@ public class Mp4EncryptionTests
     }
 
     // A decryptor for one sample of an encrypted 'mp4a' entry, whose sample table holds `stbl` (a senc box, or nothing).
-    private static Mp4SampleDecryptor Decryptor(byte[] tenc, byte[] stbl)
-    {
+    private static Mp4SampleDecryptor Decryptor(byte[] tenc, byte[] stbl) =>
         // Version 1 (with its pattern and constant IV) is the cbcs box here, version 0 the cenc one.
-        Mp4Protection protection = Mp4Protection.Read(Tag("enca"), Entry(tenc[8] == 1 ? "cbcs" : "cenc", tenc))!;
+        Decryptor(tenc[8] == 1 ? "cbcs" : "cenc", tenc, stbl);
+
+    private static Mp4SampleDecryptor Decryptor(string scheme, byte[] tenc, byte[] stbl)
+    {
+        Mp4Protection protection = Mp4Protection.Read(Tag("enca"), Entry(scheme, tenc))!;
         Mp4TrackEncryption encryption = new([protection]);
         encryption.ReadSampleTable(Stream.Null, stbl, [1], 0);
         return encryption.CreateDecryptor([1], EncryptedMp4Fixtures.Keys())!;
     }
 
-    private static byte[] Signal(int length) => [.. Enumerable.Range(0, length).Select(i => (byte)(i * 37 + 11))];
+    // cens: per subsample, the pattern's encrypted whole blocks take the next keystream blocks (one keystream across the sample).
+    private static byte[] EncryptCens(byte[] clear, byte[] iv, (int Clear, int Protected)[] runs, int crypt, int skip)
+    {
+        List<(int, int)> blocks = [];
+        int at = 0;
+        foreach ((int c, int p) in runs)
+        {
+            at += c;
+            for (int block = 0; block < p / 16;)
+            {
+                int run = Math.Min(crypt, p / 16 - block);
+                blocks.Add((at + 16 * block, 16 * run));
+                block += run + skip;
+            }
+            at += p;
+        }
+        // The encrypted runs back to back take one keystream, so encrypting them as subsamples with no clear bytes between is the same.
+        int offset = 0;
+        (int Clear, int Protected)[] spans = [.. blocks.Select(b => { (int Clear, int Protected) span = (b.Item1 - offset, b.Item2); offset = b.Item1 + b.Item2; return span; })];
+        return EncryptCtr(clear, iv, spans);
+    }
 
-    private static byte[] EncryptCtr(byte[] clear, byte[] iv, (int Clear, int Protected)[] runs)
+    // cbc1: the protected whole blocks of every subsample, one CBC chain from the IV.
+    private static byte[] EncryptCbc1(byte[] clear, byte[] iv, (int Clear, int Protected)[] runs)
     {
         using Aes aes = Aes.Create();
         aes.Key = Key;
+        List<int> starts = [];
+        int at = 0;
+        foreach ((int c, int p) in runs)
+        {
+            at += c;
+            for (int block = 0; block < p / 16; block++) starts.Add(at + 16 * block);
+            at += p;
+        }
+        byte[] result = [.. clear];
+        byte[] plain = [.. starts.SelectMany(s => result.AsSpan(s, 16).ToArray())];
+        byte[] cipher = aes.EncryptCbc(plain, iv, PaddingMode.None);
+        for (int n = 0; n < starts.Count; n++) cipher.AsSpan(16 * n, 16).CopyTo(result.AsSpan(starts[n]));
+        return result;
+    }
+
+    private static byte[] Signal(int length) => [.. Enumerable.Range(0, length).Select(i => (byte)(i * 37 + 11))];
+
+    private static byte[] EncryptCtr(byte[] clear, byte[] iv, (int Clear, int Protected)[] runs, byte[]? key = null)
+    {
+        using Aes aes = Aes.Create();
+        aes.Key = key ?? Key;
         byte[] counter = new byte[16];
         iv.CopyTo(counter, 0);
         byte[] result = [.. clear];
@@ -339,6 +494,8 @@ public class Mp4EncryptionTests
     }
 
     private static byte[] TencCenc(int ivSize) => FullBox("tenc", 0, 0, [0, 0, 1, (byte)ivSize], Kid);
+
+    private static byte[] TencPattern(int crypt, int skip, int ivSize) => FullBox("tenc", 1, 0, [0, (byte)(crypt << 4 | skip), 1, (byte)ivSize], Kid);
 
     private static byte[] TencCbcs(int crypt, int skip) => FullBox("tenc", 1, 0, [0, (byte)(crypt << 4 | skip), 1, 0], Kid, [16], ConstantIv);
 

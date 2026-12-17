@@ -93,7 +93,7 @@ The decoder is tested against the official Opus test vectors through `OpusPacket
 ## Limitations
 
 - Ambisonic channel mappings (families 2 and 3) throw `NotSupportedException`.
-- Encrypted Opus in MP4 (Common Encryption, `cenc` or `cbcs`) plays with your key: `Mp4OpusDecoder.Open(stream, keys)`; see
+- Encrypted Opus in MP4 (Common Encryption: `cenc`, `cens`, `cbc1` or `cbcs`) plays with your key: `Mp4OpusDecoder.Open(stream, keys)`; see
   [AAC](AAC.md#encrypted-m4a-files).
 - In-band forward error correction is not decoded: a lost packet is concealed instead.
 - `R128_TRACK_GAIN` and `R128_ALBUM_GAIN` are exposed as comment fields but not applied (the header's output gain is).

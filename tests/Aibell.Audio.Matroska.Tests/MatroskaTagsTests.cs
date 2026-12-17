@@ -81,6 +81,47 @@ public class MatroskaTagsTests
     }
 
     [Test]
+    public void Decoder_CarriesTheTagsOfTheFile()
+    {
+        using IAudioDecoder decoder = MatroskaDecoder.Open(File.OpenRead(Fixture("xiph-containers/tagged_vorbis.mka")));
+        AudioTags tags = ((IAudioTagSource)decoder).Tags;
+        Assert.That((tags.Title, tags.Artist, tags.TrackNumber, tags.Year), Is.EqualTo(("Tagged Title", "Tagged Artist", 3, 2001)));
+
+        using IAudioDecoder covered = MatroskaDecoder.Open(File.OpenRead(Fixture("matroska-codecs/cover_vorbis.mka")));
+        Assert.That(((IAudioTagSource)covered).Tags.FrontCover, Is.Not.Null);
+
+        using IAudioDecoder untagged = MatroskaDecoder.Open(File.OpenRead(Fixture("xiph-containers/opus_6ch.mka")));
+        Assert.That(((IAudioTagSource)untagged).Tags, Is.SameAs(AudioTags.Empty));
+    }
+
+    [Test]
+    public void Decoder_TakesTheTagsAimedAtItsTrack()
+    {
+        byte[] file = Build([(30, 99, [("TITLE", "Another Track")]), (30, 77, [("TITLE", "The Song")])]);
+        using IAudioDecoder decoder = MatroskaDecoder.Open(new MemoryStream(file));
+        Assert.That(((IAudioTagSource)decoder).Tags.Title, Is.EqualTo("The Song"));
+    }
+
+    [Test]
+    public void Decoder_FillsGapsFromTheCodecsOwnTags()
+    {
+        // Track 3 of multitrack.mka is generated/fixture.flac copied unchanged: its Vorbis comments are in the FLAC private data.
+        using IAudioDecoder decoder = MatroskaDecoder.Open(File.OpenRead(Fixture("matroska-codecs/multitrack.mka")), 3);
+        Assert.That(((IAudioTagSource)decoder).Tags.Title, Is.EqualTo("Fixture Tone"));
+    }
+
+    [Test]
+    public void Decoder_IgnoresDamagedTags()
+    {
+        byte[] file = Build([(30, 77, [("TITLE", "The Song")])]);
+        // Cut the file inside its Tags element, which comes after the clusters.
+        int tags = file.AsSpan().LastIndexOf(new byte[] { 0x12, 0x54, 0xC3, 0x67 });
+        using IAudioDecoder decoder = MatroskaDecoder.Open(new MemoryStream(file[..(tags + 8)]));
+        Assert.That(((IAudioTagSource)decoder).Tags.Title, Is.Null);
+        Assert.That(decoder.TotalFrames, Is.GreaterThan(0));
+    }
+
+    [Test]
     public void WithoutATitleTag_TheSegmentTitleIsUsed()
     {
         // The Tags element comes after the clusters and there is no SeekHead: the walk over the top level finds it.
