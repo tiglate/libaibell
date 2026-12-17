@@ -23,6 +23,15 @@
           "Aibell.Audio.Core": "[1.4.0, )"
         }
       },
+      "aibell.audio.caf": {
+        "type": "Project",
+        "dependencies": {
+          "Aibell.Audio.Aac": "[1.4.0, )",
+          "Aibell.Audio.Alac": "[1.4.0, )",
+          "Aibell.Audio.Core": "[1.4.0, )",
+          "Aibell.Audio.Mp3": "[1.4.0, )"
+        }
+      },
       "aibell.audio.cdda": {
         "type": "Project",
         "dependencies": {
@@ -38,6 +47,7 @@
           "Aibell.Audio.Aac": "[1.4.0, )",
           "Aibell.Audio.Aiff": "[1.4.0, )",
           "Aibell.Audio.Alac": "[1.4.0, )",
+          "Aibell.Audio.Caf": "[1.4.0, )",
           "Aibell.Audio.Core": "[1.4.0, )",
           "Aibell.Audio.Dsd": "[1.4.0, )",
           "Aibell.Audio.Flac": "[1.4.0, )",

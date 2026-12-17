@@ -57,6 +57,16 @@ public class AudioDecodersTests
         AssertPlays(decoder);
     }
 
+    [TestCase("caf/s16le_stereo_44k.caf")]
+    [TestCase("caf/ima4_stereo_44k.caf")]
+    [TestCase("caf/mp3_stereo_44k.caf")]
+    public void Open_PlaysCafFilesOfEveryCodec(string path)
+    {
+        using IAudioDecoder decoder = AudioDecoders.Open(Fixture(path));
+        Assert.That((decoder.SampleRate, decoder.Channels), Is.EqualTo((44100, 2)));
+        AssertPlays(decoder);
+    }
+
     [TestCase("gsm/sine_8k.gsm")]
     [TestCase("gsm/tone_8k.mov")]
     public void Open_PlaysGsmFiles(string path)

@@ -3,6 +3,7 @@
   <Project Path="src/Aibell.Audio.Aac/Aibell.Audio.Aac.csproj" />
   <Project Path="src/Aibell.Audio.Aiff/Aibell.Audio.Aiff.csproj" />
   <Project Path="src/Aibell.Audio.Alac/Aibell.Audio.Alac.csproj" />
+  <Project Path="src/Aibell.Audio.Caf/Aibell.Audio.Caf.csproj" />
   <Project Path="src/Aibell.Audio.Cdda/Aibell.Audio.Cdda.csproj" />
   <Project Path="src/Aibell.Audio.Decoders/Aibell.Audio.Decoders.csproj" />
   <Project Path="src/Aibell.Audio.Dsd/Aibell.Audio.Dsd.csproj" />
@@ -23,6 +24,7 @@
   <Project Path="tests/Aibell.Audio.Aac.Tests/Aibell.Audio.Aac.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Aiff.Tests/Aibell.Audio.Aiff.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Alac.Tests/Aibell.Audio.Alac.Tests.csproj" />
+  <Project Path="tests/Aibell.Audio.Caf.Tests/Aibell.Audio.Caf.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Cdda.Tests/Aibell.Audio.Cdda.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Decoders.Tests/Aibell.Audio.Decoders.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Dsd.Tests/Aibell.Audio.Dsd.Tests.csproj" />

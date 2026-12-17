@@ -38,6 +38,8 @@
       href: SPC.md
 - name: Containers and archives
   items:
+    - name: CAF
+      href: CAF.md
     - name: Matroska / WebM
       href: Matroska.md
     - name: Ogg

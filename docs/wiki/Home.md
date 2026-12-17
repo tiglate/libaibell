@@ -26,6 +26,7 @@ works and what is not supported yet.
 | 🔵 | [GSM 06.10](GSM-610.md) | `.gsm` `.wav` `.aifc` `.mov` | `Aibell.Audio.Core` | exact |
 | 🟠 | [MIDI](MIDI.md) | `.mid` `.midi` `.rmi` | `Aibell.Audio.Midi` | yes¹ |
 | 🟠 | [SPC](SPC.md) | `.spc` `.rsn` | `Aibell.Audio.Spc` | exact |
+| 🟣 | [CAF](CAF.md) | `.caf` | `Aibell.Audio.Caf` | exact |
 | 🟣 | [Matroska / WebM](Matroska.md) | `.mka` `.mkv` `.webm` | `Aibell.Audio.Matroska` | exact |
 | 🟣 | [Ogg](Ogg.md) | `.ogg` `.oga` `.opus` | `Aibell.Audio.Ogg` | by page |
 | 🟣 | [RAR](RAR.md) | `.rar` `.rsn` | `Aibell.Archive.Rar` | — |
@@ -54,7 +55,7 @@ flowchart TD
     MP4 -->|alac| ALAC[AlacDecoder.Open]
     MP4 -->|Opus| MO[Mp4OpusDecoder.Open]
     MP4 -->|agsm| G[GsmDecoders.OpenMp4]
-    B -->|Caf| CAF[AlacDecoder.Open]
+    B -->|Caf| CAF[CafDecoder.Open]
     B -->|Asf| WMA[WmaDecoder.Open]
     B -->|Tta| TTA[TtaDecoder.Open]
     B -->|Dsf / Dff| DSD[DsfDecoder / DffDecoder.Open]
@@ -91,6 +92,7 @@ if (decoder is IAudioTagSource { Tags: { IsEmpty: false } tags })
 | MP3, TTA, ADTS AAC | ID3v2 (2.2–2.4) at the start, then APEv2 and ID3v1 at the end (seekable streams only); for MP3, the LAME header's ReplayGain fields |
 | AAC, ALAC and Opus in MP4 | the iTunes item list (`ilst`), with `covr` cover art, `----` ReplayGain items and Sound Check (`iTunNORM`) |
 | WAV | `id3 ` chunk, then `LIST/INFO` |
+| CAF | the `info` chunk (with ALAC and AAC, also what their decoder reads) |
 | AIFF / AIFF-C | `ID3 ` chunk, then `NAME`, `AUTH`, `(c) `, `ANNO` / `COMT` |
 | DSF / DSDIFF | ID3v2 metadata chunk (DSF), `ID3 ` chunk then `DIIN` and `COMT` (DSDIFF) |
 | WMA / ASF | Content Description, Extended Content Description (`WM/AlbumTitle`, `WM/Picture`…) and the Metadata Library |

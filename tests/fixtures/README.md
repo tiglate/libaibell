@@ -223,3 +223,18 @@ StreamMuxConfig every 20 elements), `ms_22k_stereo_smc1.latm` (the same with it 
 `aac-he/`) and `config_40.latm` (channel configuration 0 with a program config element, from `aac-pce/`). Each must decode exactly like its
 ADTS source. The syntax FFmpeg does not write (audioMuxVersion 1, several sub-frames, fixed frame lengths, other data, length escapes, junk
 and damage) is built by `LoasAacDecoderTests` from the same access units.
+
+## CAF fixtures
+
+`caf/` is made by `generate-caf.sh`: FFmpeg writes CAF files from synthetic signals made in the script (a stereo tone with noise at
+44.1 kHz, a 24-bit 5.1 one at 48 kHz, a 32-bit stereo one at 48 kHz and a 24-bit one stored as floats).
+- Linear PCM (`s16be_`, `s16le_`, `s32be_`, `f32le_`, `f64be_`, and `s24le_6ch_48k.caf`, whose `chan` chunk is FFmpeg's 5.1 tag): the
+  decoder must reproduce the signal bit for bit (`<signal>.pcm.gz`, interleaved little-endian 32-bit integers holding the samples shifted up
+  to 32 bits).
+- μ-law, A-law and IMA4 (`ulaw_`, `alaw_`, `ima4_stereo_44k.caf`): FFmpeg also writes the same encoding to AIFF-C (`.aifc`), which the
+  AIFF decoder must decode identically.
+- MPEG audio (`mp2_`, `mp3_stereo_44k.caf`): the same frames are also copied out bare (`.mp2`, `.mp3`), which the MPEG audio decoder must
+  decode identically.
+
+FFmpeg cannot write AAC into CAF, so the CAF tests build AAC files in memory from the frames of `aac/ms_22k_stereo.aac`, with a magic
+cookie and packet table written from the specification; they must decode like the ADTS file.

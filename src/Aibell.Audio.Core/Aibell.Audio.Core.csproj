@@ -4,5 +4,9 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Aibell.Audio.Core.Tests" />
+    <InternalsVisibleTo Include="Aibell.Audio.Alac" />
+    <InternalsVisibleTo Include="Aibell.Audio.Aiff" />
+    <InternalsVisibleTo Include="Aibell.Audio.Caf" />
+    <InternalsVisibleTo Include="Aibell.Audio.Caf.Tests" />
   </ItemGroup>
 </Project>

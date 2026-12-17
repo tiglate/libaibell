@@ -2,6 +2,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Aibell.Audio.Aac.Tests" />
     <InternalsVisibleTo Include="Aibell.Playback.Core.Tests" />
+    <InternalsVisibleTo Include="Aibell.Audio.Caf" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Aibell.Audio.Core/Aibell.Audio.Core.csproj" />
