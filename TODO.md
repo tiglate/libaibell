@@ -39,9 +39,8 @@ Nothing open. CAF files of other codecs (PCM, G.711, IMA4, AAC, MPEG audio) are 
 
 ## CAF — `Aibell.Audio.Caf`
 
-- [ ] 🎵 Opus and FLAC in CAF are refused: the CAF specification does not define their format IDs or magic cookies. (MACE is in the
-      blocked table at the end.)
-- [ ] 🏷️ Markers and regions (`mark`, `regn`, `strg`), the instrument chunk (`inst`) and the MIDI chunk are not read.
+Nothing open. FLAC and Opus in CAF are played (as FFmpeg lays them out, which Apple does not document), and markers, regions, instruments
+and MIDI data are read (`CafTrack`). MACE is in the blocked table at the end.
 
 ## DSD — `Aibell.Audio.Dsd`
 
@@ -196,7 +195,7 @@ made without prototyping. Duplicate entries are merged: the MP4 `ilst` tags shar
 | 29 | ✅ ~~Sostenuto, portamento and tuning RPNs~~ (soft pedal and NRPN still open) | MIDI | M | ★★ | No available source gives the soft pedal's effect or the GS/XG NRPN tables |
 | 30 | ✅ ~~Chained streams that change sample rate or channel count~~ | Vorbis | M | ★★ | Converted to the first link's format |
 | 31 | ✅ ~~DoP and native 1-bit output~~ | DSD | M | ★★ | `DopDecoder`, `DsdDecoder.ReadDsd` |
-| 32 | ✅ ~~CAF container~~ (ALAC, then every common codec in `Aibell.Audio.Caf`) | ALAC / CAF | M | ★★ | MACE has no specification; Opus and FLAC are not in the CAF specification |
+| 32 | ✅ ~~CAF container~~ (ALAC, then every common codec in `Aibell.Audio.Caf`) | ALAC / CAF | M | ★★ | MACE has no specification; FLAC and Opus, which the CAF specification leaves out, follow FFmpeg's layout |
 | 33 | ✅ ~~CD-Text, ISRC and the media catalog number~~ (raw P–W sub-channel still open) | CDDA | M | ★★ | Uses the same OS plumbing as #23 |
 | 35 | ✅ ~~LATM/LOAS~~ (`LoasAacDecoder`; live streams and MPEG-TS inspection still open) | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
 | 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |

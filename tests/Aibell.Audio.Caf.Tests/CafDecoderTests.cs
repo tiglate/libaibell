@@ -40,7 +40,7 @@ public class CafDecoderTests
     [TestCase("s24le_6ch_48k", "s24_6ch_48k", 48000, 6)]
     public void LinearPcm_ReproducesTheSourceBitForBit(string name, string source, int rate, int channels)
     {
-        using IAudioDecoder decoder = CafDecoder.Open(File.OpenRead(Path("caf/" + name + ".caf")));
+        using CafTrack decoder = CafDecoder.Open(File.OpenRead(Path("caf/" + name + ".caf")));
         float[] reference = Reference(source);
         Assert.Multiple(() =>
         {
@@ -54,9 +54,9 @@ public class CafDecoderTests
     public void FFmpegs51Layout_GivesTheWaveMask()
     {
         // FFmpeg writes the tag MPEG_5_1_A (L R C LFE Ls Rs): WAVE order already, with the surrounds at the back.
-        using IAudioDecoder decoder = CafDecoder.Open(File.OpenRead(Path("caf/s24le_6ch_48k.caf")));
+        using CafTrack decoder = CafDecoder.Open(File.OpenRead(Path("caf/s24le_6ch_48k.caf")));
         Assert.That(decoder.ChannelMask, Is.EqualTo(0x3F));
-        using IAudioDecoder stereo = CafDecoder.Open(File.OpenRead(Path("caf/s16le_stereo_44k.caf")));
+        using CafTrack stereo = CafDecoder.Open(File.OpenRead(Path("caf/s16le_stereo_44k.caf")));
         Assert.That(stereo.ChannelMask, Is.EqualTo(0x3));
     }
 
@@ -65,7 +65,7 @@ public class CafDecoderTests
     [TestCase("ima4")]
     public void CompandedAndAdpcmAudio_DecodesAsInAiffC(string codec)
     {
-        using IAudioDecoder caf = CafDecoder.Open(File.OpenRead(Path($"caf/{codec}_stereo_44k.caf")));
+        using CafTrack caf = CafDecoder.Open(File.OpenRead(Path($"caf/{codec}_stereo_44k.caf")));
         using AiffDecoder aiff = AiffDecoder.Open(File.OpenRead(Path($"caf/{codec}_stereo_44k.aifc")));
         float[] decoded = DecodeAll(caf);
         Assert.That(decoded, Is.EqualTo(DecodeAll(aiff)));
@@ -93,7 +93,7 @@ public class CafDecoderTests
         BinaryPrimitives.WriteInt64BigEndian(original.AsSpan(pakt + 8), frames - 676);
         BinaryPrimitives.WriteInt32BigEndian(original.AsSpan(pakt + 16), 576);
         BinaryPrimitives.WriteInt32BigEndian(original.AsSpan(pakt + 20), 100);
-        using IAudioDecoder trimmed = CafDecoder.Open(new MemoryStream(original));
+        using CafTrack trimmed = CafDecoder.Open(new MemoryStream(original));
         Assert.That(trimmed.TotalFrames, Is.EqualTo(frames - 676));
         Assert.That(DecodeAll(trimmed), Is.EqualTo(expected[(576 * 2)..^(100 * 2)]));
     }
@@ -102,7 +102,7 @@ public class CafDecoderTests
     [TestCase("mp3")]
     public void MpegAudio_DecodesAsTheBareStream(string codec)
     {
-        using IAudioDecoder caf = CafDecoder.Open(File.OpenRead(Path($"caf/{codec}_stereo_44k.caf")));
+        using CafTrack caf = CafDecoder.Open(File.OpenRead(Path($"caf/{codec}_stereo_44k.caf")));
         using Mp3Decoder bare = Mp3Decoder.Open(File.OpenRead(Path($"caf/{codec}_stereo_44k.{codec}")));
         Assert.That(caf.TotalFrames, Is.EqualTo(bare.TotalFrames));
         Assert.That(DecodeAll(caf), Is.EqualTo(DecodeAll(bare)));
@@ -111,8 +111,10 @@ public class CafDecoderTests
     [Test]
     public void AppleLossless_IsHandedToTheAlacDecoder()
     {
-        using IAudioDecoder decoder = CafDecoder.Open(File.OpenRead(Path("alac/s16_mono_8k.caf")));
-        Assert.That(decoder, Is.TypeOf<AlacDecoder>());
+        using CafTrack caf = CafDecoder.Open(File.OpenRead(Path("alac/s16_mono_8k.caf")));
+        using AlacDecoder alac = AlacDecoder.Open(File.OpenRead(Path("alac/s16_mono_8k.caf")));
+        Assert.That(caf.TotalFrames, Is.EqualTo(alac.TotalFrames));
+        Assert.That(DecodeAll(caf), Is.EqualTo(DecodeAll(alac)));
     }
 
     // ---- AAC, built from the frames of an ADTS file --------------------------------------------------------------------------------------
@@ -166,11 +168,11 @@ public class CafDecoderTests
         {
             expected = DecodeAll(adts);
         }
-        using (IAudioDecoder whole = CafDecoder.Open(new MemoryStream(AacCaf(EsdsContents(config), packets, 0, 0))))
+        using (CafTrack whole = CafDecoder.Open(new MemoryStream(AacCaf(EsdsContents(config), packets, 0, 0))))
         {
             Assert.That(DecodeAll(whole), Is.EqualTo(expected));
         }
-        using IAudioDecoder trimmed = CafDecoder.Open(new MemoryStream(AacCaf(EsdsContents(config), packets, 1024, 300)));
+        using CafTrack trimmed = CafDecoder.Open(new MemoryStream(AacCaf(EsdsContents(config), packets, 1024, 300)));
         Assert.That(trimmed.TotalFrames, Is.EqualTo(packets.Count * 1024L - 1324));
         Assert.That(DecodeAll(trimmed), Is.EqualTo(expected[(1024 * 2)..^(300 * 2)]));
     }
@@ -183,7 +185,7 @@ public class CafDecoderTests
         byte[] box = [0, 0, 0, (byte)(8 + contents.Length), .. "esds"u8.ToArray(), .. contents];
         foreach (byte[] cookie in new[] { contents[4..], box })
         {
-            using IAudioDecoder decoder = CafDecoder.Open(new MemoryStream(AacCaf(cookie, packets, 0, 0)));
+            using CafTrack decoder = CafDecoder.Open(new MemoryStream(AacCaf(cookie, packets, 0, 0)));
             Assert.That((decoder.SampleRate, decoder.Channels), Is.EqualTo((22050, 2)));
             Assert.That(DecodeAll(decoder), Has.Length.EqualTo(packets.Count * 1024 * 2));
         }
@@ -206,7 +208,7 @@ public class CafDecoderTests
     }
 
     // The stored channel each output channel comes from, read off the first frame.
-    private static int[] Sources(IAudioDecoder decoder)
+    private static int[] Sources(CafTrack decoder)
     {
         float[] frame = new float[decoder.Channels];
         Assert.That(decoder.Read(frame, 1), Is.EqualTo(1));
@@ -224,7 +226,7 @@ public class CafDecoderTests
     public void LayoutTags_PutTheChannelsInWaveOrder(uint tag, int mask, int[] sources)
     {
         int channels = (int)(tag & 0xFFFF);
-        using IAudioDecoder decoder = CafDecoder.Open(Pcm16(channels, 100, b => b.Layout(tag)).ToStream());
+        using CafTrack decoder = CafDecoder.Open(Pcm16(channels, 100, b => b.Layout(tag)).ToStream());
         Assert.That(decoder.ChannelMask, Is.EqualTo(mask));
         Assert.That(Sources(decoder), Is.EqualTo(sources));
     }
@@ -233,7 +235,7 @@ public class CafDecoderTests
     public void ChannelBitmap_IsInWaveOrderAlready()
     {
         // L R C LFE Lsd Rsd: the side surrounds of WAVE 5.1.
-        using IAudioDecoder decoder = CafDecoder.Open(Pcm16(6, 100, b => b.Layout(Tag, 0x60F)).ToStream());
+        using CafTrack decoder = CafDecoder.Open(Pcm16(6, 100, b => b.Layout(Tag, 0x60F)).ToStream());
         Assert.That(decoder.ChannelMask, Is.EqualTo(0x60F));
         Assert.That(Sources(decoder), Is.EqualTo(new[] { 0, 1, 2, 3, 4, 5 }));
     }
@@ -242,7 +244,7 @@ public class CafDecoderTests
     public void ChannelDescriptions_GiveEachChannelItsSpeaker()
     {
         // Stored as LFE, right, left, centre.
-        using IAudioDecoder decoder = CafDecoder.Open(Pcm16(4, 100, b => b.Layout(0, 0, 4, 2, 1, 3)).ToStream());
+        using CafTrack decoder = CafDecoder.Open(Pcm16(4, 100, b => b.Layout(0, 0, 4, 2, 1, 3)).ToStream());
         Assert.That(decoder.ChannelMask, Is.EqualTo(0xF));
         Assert.That(Sources(decoder), Is.EqualTo(new[] { 2, 1, 3, 0 }));
     }
@@ -262,7 +264,7 @@ public class CafDecoderTests
         ];
         foreach ((uint tag, uint bitmap, int[] labels) in layouts)
         {
-            using IAudioDecoder decoder = CafDecoder.Open(Pcm16(4, 100, b => b.Layout(tag, bitmap, labels)).ToStream());
+            using CafTrack decoder = CafDecoder.Open(Pcm16(4, 100, b => b.Layout(tag, bitmap, labels)).ToStream());
             Assert.That(decoder.ChannelMask, Is.Zero, $"tag {tag:X}");
             Assert.That(Sources(decoder), Is.EqualTo(new[] { 0, 1, 2, 3 }), $"tag {tag:X}");
         }
@@ -271,7 +273,7 @@ public class CafDecoderTests
     [Test]
     public void PrimingAndRemainderFrames_AreTrimmed_AndSeekingCountsFromThePresentation()
     {
-        using IAudioDecoder decoder = CafDecoder.Open(Pcm16(1, 10_000, b => b.PacketTable(0, 9_000, 600, 400)).ToStream());
+        using CafTrack decoder = CafDecoder.Open(Pcm16(1, 10_000, b => b.PacketTable(0, 9_000, 600, 400)).ToStream());
         Assert.That(decoder.TotalFrames, Is.EqualTo(9_000));
         float[] all = DecodeAll(decoder);
         Assert.That(all, Has.Length.EqualTo(9_000));
@@ -290,7 +292,7 @@ public class CafDecoderTests
     public void SampleLayouts_AreReadHighAligned(int bytes, int bits, uint flags, byte[] sample, float expected)
     {
         byte[] file = new CafBuilder().Desc("lpcm", 8000, flags, bytes, 1, 1, bits).Data(sample).ToArray();
-        using IAudioDecoder decoder = CafDecoder.Open(new MemoryStream(file));
+        using CafTrack decoder = CafDecoder.Open(new MemoryStream(file));
         float[] value = new float[1];
         Assert.That(decoder.Read(value, 1), Is.EqualTo(1));
         Assert.That(value[0], Is.EqualTo(expected));
@@ -299,9 +301,9 @@ public class CafDecoderTests
     [Test]
     public void Seeking_IsSampleExact()
     {
-        using IAudioDecoder reference = CafDecoder.Open(File.OpenRead(Path("caf/s16be_stereo_44k.caf")));
+        using CafTrack reference = CafDecoder.Open(File.OpenRead(Path("caf/s16be_stereo_44k.caf")));
         float[] all = DecodeAll(reference);
-        using IAudioDecoder decoder = CafDecoder.Open(File.OpenRead(Path("caf/s16be_stereo_44k.caf")));
+        using CafTrack decoder = CafDecoder.Open(File.OpenRead(Path("caf/s16be_stereo_44k.caf")));
         float[] block = new float[2 * 300];
         foreach (long target in new long[] { 0, 1, 4095, 4096, 10_000, decoder.TotalFrames - 10 })
         {
@@ -315,9 +317,9 @@ public class CafDecoderTests
     [Test]
     public void Ima4Seeking_LandsOnTheTargetFrame()
     {
-        using IAudioDecoder reference = CafDecoder.Open(File.OpenRead(Path("caf/ima4_stereo_44k.caf")));
+        using CafTrack reference = CafDecoder.Open(File.OpenRead(Path("caf/ima4_stereo_44k.caf")));
         float[] all = DecodeAll(reference);
-        using IAudioDecoder decoder = CafDecoder.Open(File.OpenRead(Path("caf/ima4_stereo_44k.caf")));
+        using CafTrack decoder = CafDecoder.Open(File.OpenRead(Path("caf/ima4_stereo_44k.caf")));
         float[] block = new float[2 * 200];
         foreach (long target in new long[] { 0, 63, 64, 5000, 12_345 })
         {
@@ -333,7 +335,7 @@ public class CafDecoderTests
     public void InformationStrings_BecomeTags()
     {
         byte[] file = Pcm16(2, 10, b => b.Info(("title", "Loop"), ("artist", "Nobody"), ("track number", "3/9"))).ToArray();
-        using IAudioDecoder decoder = CafDecoder.Open(new MemoryStream(file));
+        using CafTrack decoder = CafDecoder.Open(new MemoryStream(file));
         AudioTags tags = ((IAudioTagSource)decoder).Tags;
         Assert.Multiple(() =>
         {
@@ -348,14 +350,14 @@ public class CafDecoderTests
     {
         byte[] audio = new byte[4 * 50 + 3];
         byte[] file = new CafBuilder().Desc("lpcm", 44100, 0, 4, 1, 2, 16).Data(audio, unknownSize: true).ToArray();
-        using IAudioDecoder decoder = CafDecoder.Open(new MemoryStream(file));
+        using CafTrack decoder = CafDecoder.Open(new MemoryStream(file));
         Assert.That(decoder.TotalFrames, Is.EqualTo(50));
     }
 
     [Test]
     public void UnsupportedFormatsAndStreams_AreRefused()
     {
-        foreach (string format in new[] { "opus", "MAC3", "flac", "ac-3" })
+        foreach (string format in new[] { "MAC3", "MAC6", "ac-3" })
         {
             byte[] file = new CafBuilder().Desc(format, 48000, 0, 0, 960, 2, 0).Data(new byte[100]).ToArray();
             Assert.Throws<NotSupportedException>(() => CafDecoder.Open(new MemoryStream(file)), format);
@@ -398,7 +400,7 @@ public class CafDecoderTests
         {
             file = File.OpenRead(Path("caf/" + name + ".caf"));
         }
-        using IAudioDecoder decoder = CafDecoder.Open(file);
+        using CafTrack decoder = CafDecoder.Open(file);
         float[] block = new float[2 * 512];
         decoder.Read(block, 512);
         long before = GC.GetAllocatedBytesForCurrentThread();

@@ -100,4 +100,4 @@ The decoder is tested against the official Opus test vectors through `OpusPacket
 
 ## See also
 
-[Ogg](Ogg.md) · [Matroska](Matroska.md) (A_OPUS) · [Vorbis](Vorbis.md) · [Home](Home.md)
+[Ogg](Ogg.md) · [Matroska](Matroska.md) (A_OPUS) · [CAF](CAF.md) · [Vorbis](Vorbis.md) · [Home](Home.md)

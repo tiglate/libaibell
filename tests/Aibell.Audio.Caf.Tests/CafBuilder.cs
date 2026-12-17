@@ -65,6 +65,27 @@ internal sealed class CafBuilder
 
     public byte[] ToArray() => [.. bytes];
 
+    /// <summary>The chunks of a CAF file, after its 8-byte header.</summary>
+    public static List<(string Type, byte[] Body)> Chunks(byte[] caf)
+    {
+        List<(string, byte[])> chunks = [];
+        for (int at = 8; at + 12 <= caf.Length;)
+        {
+            int size = (int)BinaryPrimitives.ReadInt64BigEndian(caf.AsSpan(at + 4));
+            chunks.Add((Encoding.ASCII.GetString(caf, at, 4), caf.AsSpan(at + 12, size).ToArray()));
+            at += 12 + size;
+        }
+        return chunks;
+    }
+
+    /// <summary>A CAF file of these chunks.</summary>
+    public static byte[] Join(IEnumerable<(string Type, byte[] Body)> chunks)
+    {
+        CafBuilder builder = new();
+        foreach ((string type, byte[] body) in chunks) builder.Chunk(type, body);
+        return builder.ToArray();
+    }
+
     public MemoryStream ToStream() => new(ToArray());
 
     private static byte[] Varint(long value)
