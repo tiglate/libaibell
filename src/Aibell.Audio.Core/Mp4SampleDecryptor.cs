@@ -41,8 +41,9 @@ public sealed class Mp4SampleDecryptor : IPacketDecryptor, IDisposable
     private readonly int[] subsampleCounts;
     private readonly int[] clearBytes;
     private readonly int[] protectedBytes;
-    private readonly byte[] input = new byte[ChunkBlocks * BlockSize];
-    private readonly byte[] output = new byte[ChunkBlocks * BlockSize];
+    // One block more than a chunk: the chaining block goes first.
+    private readonly byte[] input = new byte[(ChunkBlocks + 1) * BlockSize];
+    private readonly byte[] output = new byte[(ChunkBlocks + 1) * BlockSize];
     private readonly byte[] chain = new byte[BlockSize];
     private bool disposed;
 
@@ -74,11 +75,10 @@ public sealed class Mp4SampleDecryptor : IPacketDecryptor, IDisposable
                 }
                 Aes aes = Aes.Create();
                 ciphers[used] = aes;
-                aes.Key = key;
-                // ECB is the block primitive CBC is built on here, so that decrypting allocates nothing.
-                aes.Mode = CipherMode.ECB;
+                aes.Mode = CipherMode.CBC;
                 aes.Padding = PaddingMode.None;
-                transforms[used] = aes.CreateDecryptor();
+                // The IV is set per sample by DecryptChained, which feeds the chaining block in first.
+                transforms[used] = aes.CreateDecryptor(key, new byte[BlockSize]);
             }
         }
         catch
@@ -164,20 +164,19 @@ public sealed class Mp4SampleDecryptor : IPacketDecryptor, IDisposable
         }
     }
 
+    // CBC from `chain`, which ends as the last ciphertext block. The CBC transform carries its own chaining state, so the chaining block
+    // is decrypted first (its output thrown away) to make it the previous block: any IV, with no new transform and no allocation.
     private void DecryptChained(ICryptoTransform transform, Span<byte> data)
     {
         for (int done = 0; done < data.Length;)
         {
-            int length = Math.Min(input.Length, data.Length - done);
+            int length = Math.Min(input.Length - BlockSize, data.Length - done);
             Span<byte> part = data.Slice(done, length);
-            part.CopyTo(input);
-            transform.TransformBlock(input, 0, length, output, 0);
-            for (int i = 0; i < length; i++)
-            {
-                byte previous = i < BlockSize ? chain[i] : input[i - BlockSize];
-                part[i] = (byte)(output[i] ^ previous);
-            }
-            input.AsSpan(length - BlockSize, BlockSize).CopyTo(chain);
+            chain.CopyTo(input, 0);
+            part.CopyTo(input.AsSpan(BlockSize));
+            transform.TransformBlock(input, 0, BlockSize + length, output, 0);
+            output.AsSpan(BlockSize, length).CopyTo(part);
+            input.AsSpan(length, BlockSize).CopyTo(chain);
             done += length;
         }
     }
