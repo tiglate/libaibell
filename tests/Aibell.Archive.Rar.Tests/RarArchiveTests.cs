@@ -64,17 +64,18 @@ public class RarArchiveTests
     }
 
     [TestCase("r4_encrypted")]
-    public void Extract_EncryptedEntry_IsRefused(string archive)
+    [TestCase("r5_encrypted")]
+    public void Extract_EncryptedEntry_WithoutAPassword_Throws(string archive)
     {
         RarArchive rar = Open(archive);
 
-        Assert.Throws<NotSupportedException>(() => rar.Extract(rar.Entries.First(e => !e.IsDirectory)));
+        Assert.Throws<RarPasswordException>(() => rar.Extract(rar.Entries.First(e => !e.IsDirectory)));
     }
 
     [Test]
-    public void Open_EncryptedHeaders_IsRefused()
+    public void Open_EncryptedHeaders_WithoutAPassword_Throws()
     {
-        Assert.Throws<NotSupportedException>(() => Open("r5_encrypted_headers"));
+        Assert.Throws<RarPasswordException>(() => Open("r5_encrypted_headers"));
     }
 
     [Test]

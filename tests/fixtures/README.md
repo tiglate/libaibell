@@ -8,18 +8,22 @@ Fixtures in this directory are synthetic and safe to redistribute. Do not commit
   `generate-rar.sh` (writing the 3/4 format needs RAR 6.x or older; set `RAR`). They test `Aibell.Archive.Rar` and the RSN track handling.
   `r5_volumes*.partN.rar` are RAR 5 volume sets (RAR 7 writes no RAR 3/4 volumes; those tests cut single archives in two themselves, and
   `songs4_volumes.rsn` with `songs4_volumes.r00` is `songs4.rsn` cut the same way by `generate-rar.sh`, which UnRAR extracts), and
-  `r4_encrypted`, `r5_encrypted` and `r5_encrypted_headers` check that encryption is refused.
+  `r4_encrypted`, `r5_encrypted` and `r5_encrypted_headers` are encrypted with the password `test`.
 - `rar-sokolow/` is not generated here: it holds the `.rar` and `.cbr` files of Stephan Sokolow's
   [RAR Test Files](https://github.com/ssokolow/rar-test-files) (`build/` at commit `16b785c2b1b504e99fc307676e5369a26d3ce060`), with
   their inputs in `rar-sokolow/source`. They are dedicated to the public domain under CC0 (`rar-sokolow/LICENSE.md`, `LICENSE.cc0`).
   RAR 3.93 for DOS wrote the `rar3` archives and RAR 6.0.2 the `rar5` ones, each plain, solid, locked (`-k`), with a recovery record
   (`-rr`) and, for RAR 3 only, with authenticity verification (`-av`, which current RAR no longer writes). The self-extracting
   executables of that set are left out. Update the set by copying the files again from a newer commit.
-- `rar-rarfile/` is not generated here either: three archives from the test files of Marko Kreen's
+- `rar-rarfile/` is not generated here either: six archives from the test files of Marko Kreen's
   [rarfile](https://github.com/markokr/rarfile) (`test/files/` at commit `d2f7df6fc843dae356fd6b0a85971dc36fd6e757`), under the ISC
   licence in `rar-rarfile/LICENSE`. `rar15-comment.rar` (RAR 1.5, one file compressed with the RAR 1.5 algorithm) and
   `rar202-comment-nopsw.rar` (RAR 2.0, stored) carry archive and file comments inside their headers; `rar2-unix-owner.rar` (RAR 2.0
-  compression) carries an old Unix-owner block. No current RAR writes these formats.
+  compression) carries an old Unix-owner block. No current RAR writes these formats. `rar5-symlink-win.rar` holds Windows symbolic links
+  and a junction, `rar5-dups.rar` a file followed by eight copies of it, and `rar3-symlink-unix.rar` RAR 3 Unix symbolic links.
+- `rar5-links/` holds RAR 5 archives of links and copies written by `generate-rar5-links.sh` with RAR 5.0 or later: `links.rar` has Unix
+  symbolic links (to a file, to a directory and to nothing), a hard link and two copies of an identical file stored once
+  (`-ol -oh -oi1:1`), and `links_solid.rar` the same in a solid archive. The files they refer to are in `rar5-links/source`.
 - `rar13/` holds RAR 1.4 archives written by `generate-rar13.py`, since no program that still runs writes the format: a compressed stream
   of literals and static-mode matches built to drive the decoder's adaptive tables through their limits (`literals.rar`, and
   `encrypted.rar` with the password `secret`), a solid pair, stored files with a directory and an archive comment, a stored encrypted
@@ -28,10 +32,20 @@ Fixtures in this directory are synthetic and safe to redistribute. Do not commit
 - `rar20/` holds archives in the RAR 1.5-4.x format compressed with the RAR 2.x algorithm, written by `generate-rar20.py`, since current
   RAR no longer writes it: `lz.rar` (an LZ stream using every kind of symbol, matches on both sides of each length threshold and more
   than 256 KiB of output, plus a small file marked with unpack version 26), `audio.rar` (audio blocks of one to four channels, table
-  changes in the middle of a channel cycle, including changes of the channel count, LZ blocks in between) and `solid.rar` (six solid
+  changes in the middle of a channel cycle, including changes of the channel count, LZ blocks in between, and tables that keep the
+  previous code lengths across those changes) and `solid.rar` (six solid
   files: LZ files, the first ending with the second's tables, then audio files that go on from one file to the next). Their sources are
-  in `rar20/source`. The script models the decoder to turn tokens into bytes; UnRAR checks each file's CRC
+  in `rar20/source`. `encrypted.rar` (password `secret`) holds the LZ file and a stored file under the RAR 2.x block cipher, and a stored
+  file marked with unpack version 15 under the RAR 1.5 cipher. The script models the decoder to turn tokens into bytes; UnRAR checks each file's CRC
   (`unrar t 'tests/fixtures/rar20/*.rar'`), so a model that read the format differently would be rejected.
+- `rar5-encrypted/` holds RAR 5 archives encrypted with the password `secret`, written by `generate-rar5-encrypted.sh` with RAR 5.0 or
+  later: stored files padded to whole AES blocks (`stored.rar`), a solid archive (`solid.rar`), a stored volume set with encrypted
+  headers whose large file is cut across four volumes (`volumes.part1.rar` on), and BLAKE2sp checksums keyed with the password
+  (`blake2.rar`) and unencrypted (`blake2_plain.rar`). Their sources are in `rar5-encrypted/source`.
+- `rar3-aes/` holds RAR 2.9-4.x archives encrypted with AES-128, written by `generate-rar3-aes.py` (RAR 7 no longer writes the format;
+  the script uses openssl for AES): `long.rar` has two files with long passwords, which make RAR's key derivation change its own hash
+  input, and `headers.rar` has encrypted headers (password `headers`). The passwords are listed in the script. UnRAR extracts both,
+  which is what checks the script; a variant without the hash-input change is rejected. Their sources are in `rar3-aes/source`.
 - `artwork/` contains original geometric PNG covers. Regenerate them with
   `python3 tests/fixtures/generate-artwork.py`. Artwork tests embed them only in
   disposable media copies; application artwork reading never writes audio tags.

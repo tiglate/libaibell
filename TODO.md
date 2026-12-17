@@ -150,13 +150,12 @@ here. Items are grouped by library and tagged by kind:
 
 ## RAR — `Aibell.Archive.Rar`
 
-- [ ] 🎵 Encrypted entries and headers are refused, except files encrypted with the RAR 1.3/1.4 cipher (`Extract(entry, password)`).
-- [ ] 🎵 The RAR 1.5 and 2.x ciphers are refused.
+- [ ] 🧰 The RAR 1.3, 1.5 and 2.x ciphers take the password one byte per character (Latin-1): a password with characters outside ASCII
+      may not match the bytes the archiver used, which depended on its system.
+- [ ] 🧰 The only RAR 2.9–4.x archive with encrypted headers among the fixtures is written by `generate-rar3-aes.py` (RAR 7 no longer
+      writes the format); archives made by RAR were checked against UnRAR locally, but no volume set with encrypted headers has been read.
 - [ ] 🧰 The RAR 2.x test archives are generated (`generate-rar20.py`), checked by UnRAR; the only archive written by RAR itself is a 4-byte
-      file. A table change that keeps the previous code lengths while switching between LZ and audio, or changing the channel count, has
-      met no test data.
-- [ ] 🎵 RAR 5 symbolic links, junctions, hard links and file copies (the redirection record) are not read: extracting one fails as a damaged
-      stored file. File copies have no data of their own, and links are not exposed as such.
+      file.
 - [ ] 🧰 A few paths of the RAR 1.3-1.5 decoder have met no test data: the long-distance table chosen at the highest distance mean, the
       short-match codes lengthened by the toggle, and the reserved rank 256.
 - [ ] 🎵 RAR 3.x custom filter programs (RarVM bytecode other than the standard filters) are refused.
@@ -217,7 +216,7 @@ made without prototyping. Duplicate entries are merged: GSM in WAV and AIFF, and
 | 35 | ✅ ~~LATM/LOAS~~ (`LoasAacDecoder`; live streams and MPEG-TS inspection still open) | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
 | 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
 | 37 | ✅ ~~Tagging live files and files with data after the Segment~~ | Matroska | M | ★ | |
-| 48 | Encrypted entries and headers (AES in RAR 3.x–5.0, the RAR 1.5 and 2.x ciphers) (RAR 1.3/1.4 cipher done) | RAR | M | ★ | The password goes to `Extract(entry, password)`, as for RAR 1.3/1.4; RAR writes encrypted test archives |
+| 48 | ✅ ~~Encrypted entries and headers (AES in RAR 3.x–5.0, the RAR 1.5 and 2.x ciphers)~~ | RAR | M | ★ | The password goes to `Extract(entry, password)`, or to `Open` for encrypted headers; BLAKE2sp checksums are verified too |
 | 38 | Streaming extraction and higher size limits | RAR | M–L | ★ | `.rsn` sets are tiny, so the current limits rarely matter |
 | 39 | macOS support | CDDA | L | ★★ | IOKit from C# is a lot of OS plumbing |
 | 40 | ✅ ~~Secure rip: re-reads, offset correction and AccurateRip~~ (`CdSecureRip`, `AccurateRipVerifier`, `AccurateRipLookup`) | CDDA | L | ★★ | Results are not submitted |

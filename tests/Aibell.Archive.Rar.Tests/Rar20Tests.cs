@@ -99,21 +99,38 @@ public class Rar20Tests
         }
     }
 
-    [Test]
-    public void Extract_Encrypted_IsRefused()
+    [TestCase("lz.bin")]
+    [TestCase("stored20.txt")]
+    [TestCase("stored15.txt")]
+    public void Extract_OldCiphers_WithThePassword(string name)
     {
-        // The RAR 2.x cipher is not supported: mark the first file of solid.rar as encrypted and fix its header checksum.
-        byte[] bytes = Bytes("solid.rar");
-        const int Header = 7 + 13;
-        bytes[Header + 3] |= 0x04;
-        int size = bytes[Header + 5] | bytes[Header + 6] << 8;
-        ushort crc = (ushort)RarCrc32.Compute(bytes.AsSpan(Header + 2, size - 2));
-        bytes[Header] = (byte)crc;
-        bytes[Header + 1] = (byte)(crc >> 8);
-        RarArchive rar = RarArchive.Parse(bytes);
+        // The RAR 2.x block cipher (a compressed and a stored file) and the RAR 1.5 cipher (a stored file marked with unpack version 15).
+        RarArchive rar = RarArchive.Parse(Bytes("encrypted.rar"));
+        RarEntry entry = rar.Entries.Single(e => e.Name == name);
 
-        Assert.That(rar.Entries[0].IsEncrypted, Is.True);
-        Assert.That(() => rar.Extract(rar.Entries[0], "password"), Throws.TypeOf<NotSupportedException>());
+        Assert.That(entry.IsEncrypted, Is.True);
+        Assert.That(rar.Extract(entry, "secret"), Is.EqualTo(Source(name)));
+    }
+
+    [TestCase("lz.bin", null)]
+    [TestCase("lz.bin", "Secret")]
+    [TestCase("stored20.txt", "Secret")]
+    [TestCase("stored15.txt", "Secret")]
+    public void Extract_OldCiphers_WithoutTheRightPassword_Throws(string name, string? password)
+    {
+        RarArchive rar = RarArchive.Parse(Bytes("encrypted.rar"));
+
+        Assert.Throws<RarPasswordException>(() => rar.Extract(rar.Entries.Single(e => e.Name == name), password));
+    }
+
+    [Test]
+    public void Extract_StoredBlockCipherFile_IsCutToItsSize()
+    {
+        RarArchive rar = RarArchive.Parse(Bytes("encrypted.rar"));
+        RarEntry entry = rar.Entries.Single(e => e.Name == "stored20.txt");
+
+        Assert.That(entry.PackedSize, Is.EqualTo((entry.Size + 15) & ~15L));
+        Assert.That(rar.Extract(entry, "secret"), Has.Length.EqualTo(entry.Size));
     }
 
     [TestCase("lz.rar")]

@@ -1,8 +1,8 @@
 namespace Aibell.Archive.Rar;
 
 /// <summary>
-/// An encrypted RAR entry was extracted without a password, or with a wrong one. It is deliberately not a
-/// <see cref="NotSupportedException"/>: the entry can be extracted with the right password.
+/// An encrypted RAR entry was extracted, or an archive with encrypted headers opened, without a password or with a wrong one. It is
+/// deliberately not a <see cref="NotSupportedException"/>: the entry or archive can be read with the right password.
 /// </summary>
 public sealed class RarPasswordException : Exception
 {

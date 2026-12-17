@@ -79,12 +79,13 @@ public class Rar13Tests
     }
 
     [Test]
-    public void Extract_LaterEncryption_WithAPassword_IsStillRefused()
+    public void Extract_LaterEncryption_UsesItsOwnCipher()
     {
         string path = Path.Combine(AppContext.BaseDirectory, "fixtures", "rar", "r4_encrypted.rar");
         RarArchive rar = RarArchive.Parse(File.ReadAllBytes(path));
+        RarEntry entry = rar.Entries.First(e => e.Name == "text.txt");
 
-        Assert.Throws<NotSupportedException>(() => rar.Extract(rar.Entries.First(e => !e.IsDirectory), "test"));
+        Assert.That(rar.Extract(entry, "test"), Is.EqualTo(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "rar", "source", "text.txt"))));
     }
 
     [Test]

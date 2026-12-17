@@ -56,7 +56,7 @@ but managed code.
 | [SPC](docs/wiki/SPC.md) | `Aibell.Audio.Spc` | 🟣 emulation | SNES SPC700 + S-DSP, ID666 tags, voice muting, `.rsn` sets, any output rate through `AudioResampler` |
 | [Matroska / WebM](docs/wiki/Matroska.md) | `Aibell.Audio.Matroska` | 🔵 container | nine codec families, track selection, chapters, tags and cover art, read **and write**; WebM encryption with your key |
 | [Ogg](docs/wiki/Ogg.md) | `Aibell.Audio.Ogg` | 🔵 container | page and packet readers, bisection seeking |
-| [RAR](docs/wiki/RAR.md) | `Aibell.Archive.Rar` | 🔵 archive | RAR 1.3–4.x and RAR 5, solid and multi-volume |
+| [RAR](docs/wiki/RAR.md) | `Aibell.Archive.Rar` | 🔵 archive | RAR 1.3–4.x and RAR 5, solid, multi-volume and encrypted |
 
 🟢 PCM / lossless · 🟠 lossy · 🟣 synthesized · 🔵 container / archive
 

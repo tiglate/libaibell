@@ -43,6 +43,16 @@ public sealed class RarEntry
     /// <summary>True for a RAR 5 file compressed with algorithm version 1, whose code tables have 80 distance slots instead of 64.</summary>
     internal bool HasLargeDistanceTable { get; set; }
 
+    /// <summary>What the entry stands for when it is a link or a copy rather than an ordinary file or directory.</summary>
+    public RarLinkKind LinkKind { get; internal set; }
+
+    /// <summary>
+    /// The target of a link or copy as the archive stores it, with <c>/</c> separators: a path relative to the link for a symbolic link, the
+    /// name of an earlier entry for a hard link or file copy. Null for other entries, and for the symbolic links of archives before RAR 5,
+    /// whose target is their data (see <see cref="RarArchive.Extract(RarEntry)"/>).
+    /// </summary>
+    public string? LinkTarget { get; internal set; }
+
     /// <summary>True for a file whose data is encrypted: extracting it needs a password (see <see cref="RarArchive.Extract(RarEntry, string?)"/>).</summary>
     public bool IsEncrypted { get; internal set; }
 
@@ -62,14 +72,24 @@ public sealed class RarEntry
     internal List<byte[]>? Parts { get; set; }
 
     internal long DictionarySize { get; set; }
+
+    /// <summary>The BLAKE2sp hash of the unpacked data a RAR 5 header stores instead of a CRC-32 (<c>rar -htb</c>), when it has one.</summary>
+    internal byte[]? Blake2 { get; set; }
+
+    /// <summary>The encryption parameters of an encrypted RAR 5 or RAR 3.x/4.x file.</summary>
+    internal RarCryptInfo? Crypt { get; set; }
+
+    /// <summary>The type number of a RAR 5 redirection this library does not know (0 when there is none).</summary>
+    internal int UnknownLinkType { get; set; }
 }
 
 /// <summary>
 /// Reads RAR archives (the 1.3/1.4 format, the 1.5-4.x format and RAR 5.0) in memory: stored files and files compressed with the RAR 1.3-1.5,
-/// 2.x (including its audio mode), 3.x/4.x and 5.0 algorithms (and RAR 7.0's version 1), including solid archives and multi-volume sets (a file split over volumes is joined
-/// back; see <see cref="VolumeName"/>). An instance is not thread-safe (it keeps the decoder state of the solid chain). Files encrypted with the
-/// RAR 1.3/1.4 cipher are extracted with a password; other encrypted entries and encrypted headers are refused with
-/// <see cref="NotSupportedException"/>. Damaged data raises <see cref="InvalidDataException"/>.
+/// 2.x (including its audio mode), 3.x/4.x and 5.0 algorithms (and RAR 7.0's version 1), including solid archives and multi-volume sets (a
+/// file split over volumes is joined back; see <see cref="VolumeName"/>), links and file copies (see <see cref="RarEntry.LinkKind"/>), and
+/// every RAR cipher: encrypted files are extracted with <see cref="Extract(RarEntry, string?)"/>, and archives with encrypted headers are
+/// opened with <see cref="Open(Stream, Func{int, Stream?}?, string?)"/>. CRC-32 and BLAKE2sp checksums are verified. An instance is not
+/// thread-safe (it keeps the decoder state of the solid chain). Damaged data raises <see cref="InvalidDataException"/>.
 /// </summary>
 /// <example>
 /// <code language="csharp">
@@ -108,6 +128,10 @@ public sealed class RarArchive
     private Rar20Decoder? decoder20;
     private int decoderNext = -1;
     private int windowSize;
+    private Dictionary<string, List<int>>? filesByName;
+    private string? archivePassword;
+    private readonly Dictionary<(string Password, string Salt, int Exponent), Rar5Keys> rar5Keys = [];
+    private readonly Dictionary<(string Password, string Salt), (byte[] Key, byte[] Iv)> rar3Keys = [];
 
     private RarArchive(byte[] data) => this.data = data;
 
@@ -127,7 +151,8 @@ public sealed class RarArchive
     /// <param name="stream">The first volume. It is read to its end and not disposed.</param>
     /// <returns>The archive, with its entries listed.</returns>
     /// <exception cref="InvalidDataException">The data is not a RAR archive, is damaged, or is larger than <see cref="MaxArchiveBytes"/>.</exception>
-    /// <exception cref="NotSupportedException">The headers are encrypted.</exception>
+    /// <exception cref="RarPasswordException">The headers are encrypted (see <see cref="Open(Stream, Func{int, Stream?}?, string?)"/>).</exception>
+    /// <exception cref="NotSupportedException">The archive holds a RAR 5 file of unknown size.</exception>
     public static RarArchive Open(Stream stream) =>
         Open(stream, stream is FileStream { Name: { } name } && Path.IsPathRooted(name) ? index => OpenVolumeFile(name, index) : null);
 
@@ -140,12 +165,34 @@ public sealed class RarArchive
     /// <returns>The archive, with its entries listed.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     /// <exception cref="InvalidDataException">The data is not a RAR archive, is damaged, or is larger than <see cref="MaxArchiveBytes"/>.</exception>
-    /// <exception cref="NotSupportedException">The headers are encrypted.</exception>
-    public static RarArchive Open(Stream stream, Func<int, Stream?>? openVolume)
+    /// <exception cref="RarPasswordException">The headers are encrypted (see <see cref="Open(Stream, Func{int, Stream?}?, string?)"/>).</exception>
+    /// <exception cref="NotSupportedException">The archive holds a RAR 5 file of unknown size.</exception>
+    public static RarArchive Open(Stream stream, Func<int, Stream?>? openVolume) => Open(stream, openVolume, null);
+
+    /// <summary>
+    /// Reads an archive whose headers may be encrypted (RAR 5 archives made with <c>rar -hp</c>), with the password that decrypts them.
+    /// The password is also the default for <see cref="Extract(RarEntry)"/>: the files of such an archive are encrypted with it too.
+    /// </summary>
+    /// <param name="stream">The first volume. It is read to its end and not disposed.</param>
+    /// <param name="openVolume">Opens a later volume by index (see <see cref="Open(Stream, Func{int, Stream?}?)"/>); null to read the first volume only.</param>
+    /// <param name="password">The password; null when there is none. It is not needed to list an archive whose headers are not encrypted.</param>
+    /// <returns>The archive, with its entries listed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The data is not a RAR archive, is damaged, or is larger than <see cref="MaxArchiveBytes"/>.</exception>
+    /// <exception cref="RarPasswordException">The headers are encrypted and <paramref name="password"/> is null or wrong.</exception>
+    /// <exception cref="NotSupportedException">The headers use an encryption version this library does not know, or the archive holds a RAR 5 file of unknown size.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using FileStream file = File.OpenRead("secret.rar");
+    /// RarArchive archive = RarArchive.Open(file, null, "password");
+    /// byte[] data = archive.Extract(archive.Entries[0]);
+    /// </code>
+    /// </example>
+    public static RarArchive Open(Stream stream, Func<int, Stream?>? openVolume, string? password)
     {
         ArgumentNullException.ThrowIfNull(stream);
         long total = 0;
-        var archive = new RarArchive(ReadAll(stream, ref total));
+        var archive = new RarArchive(ReadAll(stream, ref total)) { archivePassword = password };
         archive.ReadHeaders(index =>
         {
             using Stream? next = openVolume?.Invoke(index);
@@ -159,11 +206,25 @@ public sealed class RarArchive
     /// <returns>The archive, with its entries listed.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="bytes"/> is null.</exception>
     /// <exception cref="InvalidDataException">The data is not a RAR archive or is damaged.</exception>
-    /// <exception cref="NotSupportedException">The headers are encrypted.</exception>
-    public static RarArchive Parse(byte[] bytes)
+    /// <exception cref="RarPasswordException">The headers are encrypted (see <see cref="Parse(byte[], string?)"/>).</exception>
+    /// <exception cref="NotSupportedException">The archive holds a RAR 5 file of unknown size.</exception>
+    public static RarArchive Parse(byte[] bytes) => Parse(bytes, null);
+
+    /// <summary>
+    /// Reads a single-volume archive that is already in memory, with the password of its encrypted headers; the array is not changed, and is
+    /// copied only when the headers are encrypted. The password is also the default for <see cref="Extract(RarEntry)"/>.
+    /// </summary>
+    /// <param name="bytes">The whole archive.</param>
+    /// <param name="password">The password; null when there is none.</param>
+    /// <returns>The archive, with its entries listed.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="bytes"/> is null.</exception>
+    /// <exception cref="InvalidDataException">The data is not a RAR archive or is damaged.</exception>
+    /// <exception cref="RarPasswordException">The headers are encrypted and <paramref name="password"/> is null or wrong.</exception>
+    /// <exception cref="NotSupportedException">The headers use an encryption version this library does not know, or the archive holds a RAR 5 file of unknown size.</exception>
+    public static RarArchive Parse(byte[] bytes, string? password)
     {
         ArgumentNullException.ThrowIfNull(bytes);
-        var archive = new RarArchive(bytes);
+        var archive = new RarArchive(bytes) { archivePassword = password };
         archive.ReadHeaders(_ => null);
         return archive;
     }
@@ -347,9 +408,27 @@ public sealed class RarArchive
     // Reads the headers of one volume; true when the archive goes on in another.
     private bool ReadRar4(int position)
     {
-        bool sawMain = false, volumeSet = false;
+        bool sawMain = false, volumeSet = false, encryptedHeaders = false;
+        Span<byte> first = stackalloc byte[16];
         while (position + 7 <= data.Length)
         {
+            // With encrypted headers (RAR 3.x/4.x -hp) every header after the archive header is preceded by a salt of its own and stored as
+            // whole AES blocks: decrypt it in place (in this volume's own copy) and go on as for a plain header after the padding.
+            int padding = 0;
+            if (encryptedHeaders)
+            {
+                const int SaltSize = 8;
+                if (position + SaltSize + 16 > data.Length) break;
+                (byte[] key, byte[] iv) = Rar3KeysFor(archivePassword!, data.AsSpan(position, SaltSize));
+                position += SaltSize;
+                data.AsSpan(position, 16).CopyTo(first);
+                RarCrypto.DecryptCbc(first, key, iv);
+                int logical = first[5] | first[6] << 8;
+                int physical = (logical + 15) & ~15;
+                if (logical < 7 || position + physical > data.Length) throw WrongHeaderPassword();
+                RarCrypto.DecryptCbc(data.AsSpan(position, physical), key, iv);
+                padding = physical - logical;
+            }
             int crc = U16(position);
             int type = data[position + 2];
             int flags = U16(position + 3);
@@ -362,24 +441,32 @@ public sealed class RarArchive
                 addSize = U32(position + 7);
             }
             if ((RarCrc32.Compute(data.AsSpan(position + 2, CheckedLength4(position, type, flags, headerSize, addSize) - 2)) & 0xFFFF) != crc)
+            {
+                if (encryptedHeaders) throw WrongHeaderPassword();
                 throw new InvalidDataException("A RAR header checksum is wrong.");
+            }
 
             switch (type)
             {
                 case 0x73:
-                    if ((flags & 0x80) != 0) throw new NotSupportedException("RAR archives with encrypted headers are not supported.");
+                    if ((flags & 0x80) != 0)
+                    {
+                        if (archivePassword is null) throw new RarPasswordException("The RAR archive's headers are encrypted: opening it needs a password.");
+                        encryptedHeaders = true;
+                        data = data.ToArray();
+                    }
                     sawMain = true;
                     volumeSet = (flags & 0x01) != 0;
                     break;
                 case 0x74:
                     if (!sawMain) throw new InvalidDataException("A RAR file header precedes the archive header.");
-                    position += headerSize + (int)Math.Min(ReadFileHeader4(position, flags, headerSize), int.MaxValue / 2);
+                    position += headerSize + padding + (int)Math.Min(ReadFileHeader4(position, flags, headerSize, padding), int.MaxValue / 2);
                     continue;
                 case 0x7B:
                     // The end of the volume: flag 1 says another volume follows.
                     return (flags & 0x01) != 0;
             }
-            position += headerSize + (int)Math.Min(addSize, int.MaxValue / 2);
+            position += headerSize + padding + (int)Math.Min(addSize, int.MaxValue / 2);
         }
         // An old volume without an end header goes on while its last file does.
         return volumeSet && pending is not null;
@@ -406,7 +493,7 @@ public sealed class RarArchive
     }
 
     // Reads a file header; the size of the data after it.
-    private long ReadFileHeader4(int position, int flags, int headerSize)
+    private long ReadFileHeader4(int position, int flags, int headerSize, int padding)
     {
         int p = position + 7;
         if (headerSize < 32) throw new InvalidDataException("A RAR file header is too short.");
@@ -428,7 +515,16 @@ public sealed class RarArchive
         }
         if (p + nameSize > position + headerSize) throw new InvalidDataException("A RAR file name is damaged.");
         string name = DecodeName(data.AsSpan(p, nameSize), (flags & 0x200) != 0);
-        _ = hostOs;
+        // An encrypted file of RAR 3.x on can have an 8-byte salt after its name.
+        RarCryptInfo? crypt = null;
+        if ((flags & 0x04) != 0)
+        {
+            int saltAt = p + nameSize;
+            if ((flags & 0x400) != 0 && saltAt + 8 > position + headerSize) throw new InvalidDataException("A RAR file header is damaged.");
+            crypt = new RarCryptInfo { Salt = (flags & 0x400) != 0 ? data.AsSpan(saltAt, 8).ToArray() : [] };
+        }
+        const int UnixHost = 3, FileTypeMask = 0xF000, SymbolicLink = 0xA000;
+        bool symbolicLink = hostOs == UnixHost && (U32(position + 7 + 21) & FileTypeMask) == SymbolicLink;
 
         var entry = new RarEntry
         {
@@ -439,12 +535,14 @@ public sealed class RarArchive
             IsDirectory = (flags & 0xE0) == 0xE0,
             Modified = DosTime(dosTime),
             Crc32 = fileCrc,
-            DataOffset = position + headerSize,
+            DataOffset = position + headerSize + padding,
             IsStored = method == 0x30,
             ContinuesSolid = (flags & 0x10) != 0,
             UnpackVersion = version,
             IsEncrypted = (flags & 0x04) != 0,
-            DictionarySize = (flags & 0xE0) == 0xE0 ? 0 : 0x10000L << (flags >> 5 & 7)
+            DictionarySize = (flags & 0xE0) == 0xE0 ? 0 : 0x10000L << (flags >> 5 & 7),
+            LinkKind = symbolicLink ? RarLinkKind.UnixSymbolicLink : RarLinkKind.None,
+            Crypt = crypt
         };
         if (packSize < 0 || unpSize < 0 || entry.DataOffset + packSize > data.Length) throw new InvalidDataException("A RAR file is truncated.");
         AddPart(entry, (flags & 0x01) != 0, (flags & 0x02) != 0);
@@ -470,6 +568,7 @@ public sealed class RarArchive
             if (splitAfter) return;
             pending.Crc32 = entry.Crc32;
             pending.Checksum16 = entry.Checksum16;
+            pending.Blake2 = entry.Blake2;
             pending.IsEncrypted |= entry.IsEncrypted;
             byte[] joined = new byte[pending.Parts.Sum(p => (long)p.Length) is var length and <= int.MaxValue ? (int)length
                 : throw new NotSupportedException("The RAR file is too large to unpack in memory.")];
@@ -495,6 +594,7 @@ public sealed class RarArchive
             entry.IsSplit = true;
             entry.Crc32 = null;
             entry.Checksum16 = null;
+            entry.Blake2 = null;
             pending = entry;
         }
         entries.Add(entry);
@@ -608,8 +708,29 @@ public sealed class RarArchive
     // Reads the headers of one volume; true when the archive goes on in another.
     private bool ReadRar5(int position)
     {
+        Rar5Keys? headerKeys = null;
+        bool headerCheck = false;
+        Span<byte> first = stackalloc byte[16];
         while (position + 7 <= data.Length)
         {
+            // With encrypted headers each header is preceded by its IV and stored as whole AES blocks: decrypt it in place (in this
+            // volume's own copy) and go on as for a plain header, then skip the padding to the end of the last block.
+            int physicalEnd = 0;
+            if (headerKeys is not null)
+            {
+                if (position + 32 > data.Length) throw new InvalidDataException("A RAR header is damaged or truncated.");
+                byte[] iv = data.AsSpan(position, 16).ToArray();
+                position += 16;
+                data.AsSpan(position, 16).CopyTo(first);
+                RarCrypto.DecryptCbc(first, headerKeys.Key, iv);
+                int q = 4;
+                int logical = ReadVintFrom(first, ref q);
+                long length = ((4L + (q - 4) + logical + 15) & ~15L);
+                if (logical < 2 || position + length > data.Length)
+                    throw headerCheck ? new InvalidDataException("A RAR header is damaged or truncated.") : WrongHeaderPassword();
+                RarCrypto.DecryptCbc(data.AsSpan(position, (int)length), headerKeys.Key, iv);
+                physicalEnd = position + (int)length;
+            }
             uint crc = U32(position);
             int p = position + 4;
             int sizeStart = p;
@@ -617,7 +738,11 @@ public sealed class RarArchive
             int bodyStart = p;
             long headerEnd = (long)bodyStart + size;
             if (size < 2 || headerEnd > data.Length) throw new InvalidDataException("A RAR header is damaged or truncated.");
-            if (RarCrc32.Compute(data.AsSpan(sizeStart, (int)(headerEnd - sizeStart))) != crc) throw new InvalidDataException("A RAR header checksum is wrong.");
+            if (RarCrc32.Compute(data.AsSpan(sizeStart, (int)(headerEnd - sizeStart))) != crc)
+            {
+                if (headerKeys is not null && !headerCheck) throw WrongHeaderPassword();
+                throw new InvalidDataException("A RAR header checksum is wrong.");
+            }
             int end = (int)headerEnd;
             int type = ReadVint(ref p, end);
             int flags = ReadVint(ref p, end);
@@ -627,22 +752,44 @@ public sealed class RarArchive
             switch (type)
             {
                 case 4:
-                    throw new NotSupportedException("RAR archives with encrypted headers are not supported.");
+                    if (headerKeys is not null) throw new InvalidDataException("A RAR volume has two encryption headers.");
+                    if (archivePassword is null) throw new RarPasswordException("The RAR archive's headers are encrypted: opening it needs a password.");
+                    RarCryptInfo crypt = ReadCryptRecord5(p, end, hasIv: false);
+                    headerKeys = Rar5KeysFor(archivePassword, crypt);
+                    if (RarCrypto.CheckRejects(crypt.Check, headerKeys)) throw WrongHeaderPassword();
+                    headerCheck = crypt.Check is not null;
+                    // The headers are decrypted where they are, so this volume needs a copy of its own (Parse must not change its array).
+                    data = data.ToArray();
+                    break;
                 case 5:
                     // The end of the volume: flag 1 says another volume follows.
                     return (ReadVint(ref p, end) & 0x01) != 0;
                 case 2:
-                    ReadFileHeader5(p, end - extraSize, flags, dataSize, end);
+                    ReadFileHeader5(p, end - extraSize, end, flags, dataSize, Math.Max(end, physicalEnd));
                     break;
             }
-            long next = headerEnd + dataSize;
+            long next = Math.Max(headerEnd, physicalEnd) + dataSize;
             if (next > data.Length) throw new InvalidDataException("A RAR file is truncated.");
             position = (int)next;
         }
         return false;
     }
 
-    private void ReadFileHeader5(int p, int end, int headerFlags, long dataSize, int dataStart)
+    private static RarPasswordException WrongHeaderPassword() => new("The password of the RAR archive's headers is wrong, or they are damaged.");
+
+    private static int ReadVintFrom(ReadOnlySpan<byte> bytes, ref int p)
+    {
+        long value = 0;
+        for (int shift = 0; shift < 35 && p < bytes.Length; shift += 7)
+        {
+            byte b = bytes[p++];
+            value |= (long)(b & 0x7F) << shift;
+            if ((b & 0x80) == 0) return value <= int.MaxValue ? (int)value : -1;
+        }
+        return -1;
+    }
+
+    private void ReadFileHeader5(int p, int end, int headerEnd, int headerFlags, long dataSize, int dataStart)
     {
         int fileFlags = ReadVint(ref p, end);
         long unpackedSize = ReadVint64(ref p, end);
@@ -695,41 +842,121 @@ public sealed class RarArchive
         };
         if ((fileFlags & 0x08) != 0) throw new NotSupportedException("RAR files of unknown size are not supported.");
         if (dataSize < 0 || (long)dataStart + dataSize > data.Length) throw new InvalidDataException("A RAR file is truncated.");
-        entry.IsEncrypted = HasRecord5(end, dataStart, 0x01);
+        ReadExtra5(entry, end, headerEnd);
         AddPart(entry, (headerFlags & 0x08) != 0, (headerFlags & 0x10) != 0);
     }
 
-    // Whether the extra area of a RAR 5 header (from extraStart to end) holds a record of the type (1: the file is encrypted).
-    private bool HasRecord5(int extraStart, int end, int wanted)
+    // Reads the extra records of a RAR 5 file header (from extraStart to end) that matter here: encryption (1) and redirection (5).
+    private void ReadExtra5(RarEntry entry, int extraStart, int end)
     {
         int p = extraStart;
         while (p < end)
         {
             int size = ReadVint(ref p, end);
             int recordEnd = p + size;
-            if (size < 1 || recordEnd > end) return false;
-            if (ReadVint(ref p, recordEnd) == wanted) return true;
+            if (size < 1 || recordEnd > end) return;
+            int type = ReadVint(ref p, recordEnd);
+            if (type == 0x01)
+            {
+                entry.IsEncrypted = true;
+                entry.Crypt = ReadCryptRecord5(p, recordEnd, hasIv: true);
+            }
+            else if (type == 0x02)
+            {
+                // A file hash: type 0 is BLAKE2sp, 32 bytes.
+                if (ReadVint(ref p, recordEnd) == 0 && p + Blake2sp.Size <= recordEnd) entry.Blake2 = data.AsSpan(p, Blake2sp.Size).ToArray();
+            }
+            else if (type == 0x05)
+            {
+                int kind = ReadVint(ref p, recordEnd);
+                ReadVint(ref p, recordEnd); // flags: 1 when the target is a directory
+                int length = ReadVint(ref p, recordEnd);
+                if (length > recordEnd - p) throw new InvalidDataException("A RAR link target is damaged.");
+                entry.LinkKind = kind switch
+                {
+                    1 => RarLinkKind.UnixSymbolicLink,
+                    2 => RarLinkKind.WindowsSymbolicLink,
+                    3 => RarLinkKind.Junction,
+                    4 => RarLinkKind.HardLink,
+                    5 => RarLinkKind.FileCopy,
+                    _ => RarLinkKind.None
+                };
+                entry.UnknownLinkType = entry.LinkKind == RarLinkKind.None ? kind : 0;
+                entry.LinkTarget = Encoding.UTF8.GetString(data, p, length).Replace('\\', '/');
+            }
             p = recordEnd;
         }
-        return false;
+    }
+
+    // A RAR 5 encryption record (in a file header) or archive encryption header: version 0, flags (1: a password check follows, 2: keyed
+    // checksums), the key derivation exponent, the 16-byte salt, the 16-byte IV of a file, then the 12-byte check. Encryption that cannot
+    // be decrypted is refused here for the headers, and when the file is extracted for a file.
+    private RarCryptInfo ReadCryptRecord5(int p, int end, bool hasIv)
+    {
+        int version = ReadVint(ref p, end);
+        if (version != 0) return Unsupported($"This RAR 5 encryption version ({version}) is not supported.");
+        int flags = ReadVint(ref p, end);
+        int size = 1 + 16 + (hasIv ? 16 : 0) + ((flags & 1) != 0 ? 12 : 0);
+        if (p + size > end) throw new InvalidDataException("A RAR encryption record is damaged.");
+        int exponent = data[p];
+        if (exponent > RarCrypto.MaxRar5Exponent) return Unsupported("The RAR 5 key derivation count is too large.");
+        p++;
+        byte[] salt = data.AsSpan(p, 16).ToArray();
+        p += 16;
+        byte[]? iv = null;
+        if (hasIv)
+        {
+            iv = data.AsSpan(p, 16).ToArray();
+            p += 16;
+        }
+        return new RarCryptInfo
+        {
+            Exponent = exponent,
+            Salt = salt,
+            Iv = iv,
+            Check = (flags & 1) != 0 ? data.AsSpan(p, 12).ToArray() : null,
+            KeyedChecksums = (flags & 2) != 0
+        };
+
+        RarCryptInfo Unsupported(string reason) => hasIv ? new RarCryptInfo { Unsupported = reason } : throw new NotSupportedException(reason);
+    }
+
+    private (byte[] Key, byte[] Iv) Rar3KeysFor(string password, ReadOnlySpan<byte> salt)
+    {
+        var id = (password, Convert.ToHexString(salt));
+        if (!rar3Keys.TryGetValue(id, out (byte[] Key, byte[] Iv) keys)) rar3Keys[id] = keys = RarCrypto.DeriveRar3(password, salt);
+        return keys;
+    }
+
+    private Rar5Keys Rar5KeysFor(string password, RarCryptInfo crypt)
+    {
+        var id = (password, Convert.ToHexString(crypt.Salt!), crypt.Exponent);
+        if (!rar5Keys.TryGetValue(id, out Rar5Keys? keys)) rar5Keys[id] = keys = RarCrypto.DeriveRar5(password, crypt.Salt, crypt.Exponent);
+        return keys;
     }
 
     // --- Extraction -----------------------------------------------------------------------------------------------------------
 
-    /// <summary>Unpacks one entry. Files of a solid archive are decoded from the first file of their chain unless the previous file was just decoded.</summary>
+    /// <summary>
+    /// Unpacks one entry. Files of a solid archive are decoded from the first file of their chain unless the previous file was just decoded.
+    /// A RAR 5 hard link or file copy gives the data of the file it names, a Unix symbolic link its target as UTF-8 bytes, and a Windows
+    /// symbolic link or junction no bytes (see <see cref="RarEntry.LinkKind"/>); nothing is written to disk.
+    /// </summary>
     /// <param name="entry">An entry of this archive's <see cref="Entries"/>.</param>
     /// <returns>The unpacked bytes.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
     /// <exception cref="ArgumentException">The entry belongs to another archive.</exception>
-    /// <exception cref="RarPasswordException">The entry is encrypted with the RAR 1.3/1.4 cipher (see <see cref="Extract(RarEntry, string?)"/>).</exception>
-    /// <exception cref="NotSupportedException">The entry is encrypted with another cipher, uses a compression version this library does not decode, or is larger than <see cref="MaxEntryBytes"/>.</exception>
+    /// <exception cref="RarPasswordException">The entry is encrypted and the archive was opened without its password (see <see cref="Extract(RarEntry, string?)"/>).</exception>
+    /// <exception cref="NotSupportedException">The entry uses an encryption or compression version this library does not decode, or is larger than <see cref="MaxEntryBytes"/>.</exception>
     /// <exception cref="InvalidDataException">The data is damaged, its checksum does not match, or it goes on in a volume that is missing.</exception>
     public byte[] Extract(RarEntry entry) => Extract(entry, null);
 
     /// <summary>
-    /// Unpacks one entry, decrypting it with <paramref name="password"/> when it is encrypted. Only the RAR 1.3/1.4 cipher is supported; its
-    /// password is taken one byte per character (Latin-1), and it has no check value, so a wrong password shows only as data that fails its
-    /// checksum. The files of a solid chain decoded before this one use the same password.
+    /// Unpacks one entry, decrypting it with <paramref name="password"/> when it is encrypted: AES-256 in RAR 5 (the password as UTF-8), AES-128 in
+    /// RAR 2.9-4.x (the password as UTF-16), and the older ciphers of RAR 1.3, 1.5 and 2.x (the password one byte per character,
+    /// Latin-1). A RAR 5 file usually stores a password check, so a wrong password is caught before decoding; the others show it only as data
+    /// that fails its checksum. The files of a solid chain decoded before this one use the same password. With a null password, the one given
+    /// to <see cref="Open(Stream, Func{int, Stream?}?, string?)"/> is used.
     /// </summary>
     /// <param name="entry">An entry of this archive's <see cref="Entries"/>.</param>
     /// <param name="password">The password; null when there is none. It is ignored for entries that are not encrypted.</param>
@@ -737,11 +964,11 @@ public sealed class RarArchive
     /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
     /// <exception cref="ArgumentException">The entry belongs to another archive.</exception>
     /// <exception cref="RarPasswordException">The entry is encrypted and <paramref name="password"/> is null, or the password is wrong (or the data damaged).</exception>
-    /// <exception cref="NotSupportedException">The entry is encrypted with another cipher than RAR 1.3/1.4's, uses a compression version this library does not decode, or is larger than <see cref="MaxEntryBytes"/>.</exception>
+    /// <exception cref="NotSupportedException">The entry uses an encryption or compression version this library does not decode, or is larger than <see cref="MaxEntryBytes"/>.</exception>
     /// <exception cref="InvalidDataException">The data is damaged, its checksum does not match, or it goes on in a volume that is missing.</exception>
     /// <example>
     /// <code language="csharp">
-    /// RarArchive archive = RarArchive.Open(File.OpenRead("OLD.RAR"));
+    /// RarArchive archive = RarArchive.Open(File.OpenRead("secret.rar"));
     /// RarEntry entry = archive.Entries[0];
     /// byte[] data = entry.IsEncrypted ? archive.Extract(entry, "password") : archive.Extract(entry);
     /// </code>
@@ -751,6 +978,8 @@ public sealed class RarArchive
         ArgumentNullException.ThrowIfNull(entry);
         if (entry.Index >= entries.Count || !ReferenceEquals(entries[entry.Index], entry)) throw new ArgumentException("The entry belongs to another archive.", nameof(entry));
         if (entry.IsDirectory) return [];
+        password ??= archivePassword;
+        if (entry.IsRar5 && entry.LinkKind != RarLinkKind.None || entry.UnknownLinkType != 0) return ExtractLink(entry, password);
         CheckPassword(entry, password);
         if (entry.IsSplit) throw new InvalidDataException($"The rest of '{entry.Name}' is in a volume of the RAR set that is missing.");
         if (entry.Size > MaxEntryBytes) throw new NotSupportedException("The RAR file is too large to unpack in memory.");
@@ -760,7 +989,10 @@ public sealed class RarArchive
         {
             if (entry.IsStored)
             {
-                if (entry.PackedSize != entry.Size) throw new InvalidDataException("A stored RAR file has two different sizes.");
+                // Block ciphers pad the stored data to whole blocks; the file is the start of it.
+                bool padded = entry.IsEncrypted && CipherOf(entry) is RarCipher.Aes or RarCipher.Rar20;
+                if (padded ? entry.PackedSize < entry.Size || entry.PackedSize - entry.Size >= 16 : entry.PackedSize != entry.Size)
+                    throw new InvalidDataException("A stored RAR file has two different sizes.");
                 (byte[] bytes, int offset) = Payload(entry, password);
                 result = bytes.AsSpan(offset, (int)entry.Size).ToArray();
             }
@@ -771,8 +1003,9 @@ public sealed class RarArchive
             throw new RarPasswordException($"The password of '{entry.Name}' is wrong, or its data is damaged.", e);
         }
 
-        bool matches = entry.Crc32 is not { } crc || RarCrc32.Compute(result) == crc;
+        bool matches = entry.Crc32 is not { } crc || ExpectedCrc(entry, RarCrc32.Compute(result), password) == crc;
         matches &= entry.Checksum16 is not { } sum || Checksum16(result) == sum;
+        matches &= entry.Blake2 is not { } hash || ExpectedBlake2(entry, result, password).SequenceEqual(hash);
         if (!matches)
         {
             if (entry.IsEncrypted) throw new RarPasswordException($"The password of '{entry.Name}' is wrong, or its data is damaged.");
@@ -781,23 +1014,133 @@ public sealed class RarArchive
         return result;
     }
 
-    private static void CheckPassword(RarEntry entry, string? password)
+    // A RAR 5 link or copy has no data of its own: a symbolic link's data is its target, and a hard link or copy has the data of the earlier
+    // entry it names.
+    private byte[] ExtractLink(RarEntry entry, string? password)
     {
-        if (!entry.IsEncrypted) return;
-        if (!UsesRar13Cipher(entry)) throw new NotSupportedException("Encrypted RAR entries are supported only with the RAR 1.3/1.4 cipher.");
-        if (password is null) throw new RarPasswordException($"'{entry.Name}' is encrypted: extracting it needs a password.");
+        byte[] result;
+        switch (entry.LinkKind)
+        {
+            case RarLinkKind.UnixSymbolicLink:
+                result = Encoding.UTF8.GetBytes(entry.LinkTarget!);
+                break;
+            case RarLinkKind.WindowsSymbolicLink or RarLinkKind.Junction:
+                result = [];
+                break;
+            case RarLinkKind.HardLink or RarLinkKind.FileCopy:
+                // Follow a chain of copies in a loop (each step goes to an earlier entry, so it ends) to the file that holds the data.
+                RarEntry source = entry;
+                while (source.IsRar5 && source.LinkKind is RarLinkKind.HardLink or RarLinkKind.FileCopy)
+                {
+                    source = FindEarlierFile(source) ?? throw new InvalidDataException(
+                        $"'{source.Name}' refers to '{source.LinkTarget}', which is not an earlier file of the archive.");
+                }
+                result = Extract(source, password);
+                break;
+            default:
+                throw new NotSupportedException($"'{entry.Name}' is a RAR link of an unknown type ({entry.UnknownLinkType}).");
+        }
+        // The entry's CRC is that of the data it stores, which is none. A copy's size is that of the file it stands for; a link's size is
+        // not checked, since RAR does not rely on it.
+        if (entry.LinkKind is RarLinkKind.HardLink or RarLinkKind.FileCopy && result.Length != entry.Size)
+            throw new InvalidDataException($"The size of '{entry.Name}' does not match what it refers to.");
+        return result;
     }
 
-    // The RAR 1.3/1.4 container, and files of the later container marked with the RAR 1.3 algorithm, use the first RAR cipher.
-    private static bool UsesRar13Cipher(RarEntry entry) => entry.IsRar13 || !entry.IsRar5 && entry.UnpackVersion == 13;
+    // The latest file before a hard link or copy whose name is its target. Names are indexed on first use, so long chains stay linear.
+    private RarEntry? FindEarlierFile(RarEntry link)
+    {
+        if (filesByName is null)
+        {
+            filesByName = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+            foreach (RarEntry e in entries)
+            {
+                if (e.IsDirectory) continue;
+                if (!filesByName.TryGetValue(e.Name, out List<int>? indices)) filesByName[e.Name] = indices = [];
+                indices.Add(e.Index);
+            }
+        }
+        if (link.LinkTarget is null || !filesByName.TryGetValue(link.LinkTarget, out List<int>? candidates)) return null;
+        for (int i = candidates.Count - 1; i >= 0; i--)
+        {
+            if (candidates[i] < link.Index) return entries[candidates[i]];
+        }
+        return null;
+    }
+
+    private enum RarCipher
+    {
+        Rar13,
+        Rar15,
+        Rar20,
+        Aes,
+    }
+
+    // Which cipher encrypts a file: RAR 5 uses AES-256; in the older containers the unpack version chooses, RAR 1.3 (and every file of a
+    // RAR 1.3/1.4 archive) the first byte cipher, 1.5 the second, 2.x the block cipher and 2.9 on AES-128.
+    private static RarCipher CipherOf(RarEntry entry) => entry switch
+    {
+        { IsRar5: true } => RarCipher.Aes,
+        { IsRar13: true } or { UnpackVersion: 13 } => RarCipher.Rar13,
+        { UnpackVersion: 15 } => RarCipher.Rar15,
+        { UnpackVersion: 20 or 26 } => RarCipher.Rar20,
+        _ => RarCipher.Aes,
+    };
+
+    private void CheckPassword(RarEntry entry, string? password)
+    {
+        if (!entry.IsEncrypted) return;
+        if (password is null) throw new RarPasswordException($"'{entry.Name}' is encrypted: extracting it needs a password.");
+        if (entry.Crypt?.Unsupported is { } reason) throw new NotSupportedException(reason);
+        if (entry.IsRar5)
+        {
+            if (entry.Crypt is null) throw new InvalidDataException($"The encryption record of '{entry.Name}' is missing.");
+            if (RarCrypto.CheckRejects(entry.Crypt.Check, Rar5KeysFor(password, entry.Crypt)))
+                throw new RarPasswordException($"The password of '{entry.Name}' is wrong.");
+        }
+    }
+
+    // The CRC-32 the header stores for data whose CRC-32 is crc: RAR 5 can key it with the password.
+    private uint ExpectedCrc(RarEntry entry, uint crc, string? password) =>
+        entry is { IsEncrypted: true, Crypt: { KeyedChecksums: true } crypt } && password is not null
+            ? RarCrypto.KeyedCrc(crc, Rar5KeysFor(password, crypt).HashKey)
+            : crc;
+
+    // The BLAKE2sp hash the header stores for the data: RAR 5 keys it with the password (HMAC-SHA256 of the hash) when it keys the CRC.
+    private byte[] ExpectedBlake2(RarEntry entry, ReadOnlySpan<byte> result, string? password)
+    {
+        var digest = new byte[Blake2sp.Size];
+        Blake2sp.Hash(result, digest);
+        if (entry is { IsEncrypted: true, Crypt: { KeyedChecksums: true } crypt } && password is not null)
+            return System.Security.Cryptography.HMACSHA256.HashData(Rar5KeysFor(password, crypt).HashKey, digest);
+        return digest;
+    }
 
     // The packed bytes of an entry, decrypted into a copy when it is encrypted.
-    private static (byte[] Bytes, int Offset) Payload(RarEntry entry, string? password)
+    private (byte[] Bytes, int Offset) Payload(RarEntry entry, string? password)
     {
         if (!entry.IsEncrypted) return (entry.Data, entry.DataOffset);
         CheckPassword(entry, password);
         byte[] copy = entry.Data.AsSpan(entry.DataOffset, (int)entry.PackedSize).ToArray();
-        Rar13Decrypt(copy, password!);
+        switch (CipherOf(entry))
+        {
+            case RarCipher.Rar13:
+                Rar13Decrypt(copy, password!);
+                break;
+            case RarCipher.Rar15:
+                RarCrypto.DecryptRar15(copy, password!);
+                break;
+            case RarCipher.Rar20:
+                new Rar20Cipher(password!).Decrypt(copy);
+                break;
+            case RarCipher.Aes when entry.IsRar5:
+                RarCrypto.DecryptCbc(copy, Rar5KeysFor(password!, entry.Crypt!).Key, entry.Crypt!.Iv);
+                break;
+            default:
+                (byte[] key, byte[] iv) = Rar3KeysFor(password!, entry.Crypt?.Salt ?? []);
+                RarCrypto.DecryptCbc(copy, key, iv);
+                break;
+        }
         return (copy, 0);
     }
 

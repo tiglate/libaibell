@@ -141,11 +141,11 @@ public class RarVolumeTests
         Assert.That(RarArchive.VolumeName(first, index), Is.EqualTo(expected));
 
     [Test]
-    public void Rar5EncryptedFile_IsRefused()
+    public void Rar5EncryptedFile_WithoutAPassword_Throws()
     {
         RarArchive rar = RarArchive.Open(File.OpenRead(Path.Combine(Fixtures, "r5_encrypted.rar")));
 
-        Assert.That(() => rar.Extract(rar.Entries.First(e => !e.IsDirectory)), Throws.InstanceOf<NotSupportedException>().With.Message.Contains("Encrypted"));
+        Assert.That(() => rar.Extract(rar.Entries.First(e => !e.IsDirectory)), Throws.TypeOf<RarPasswordException>());
     }
 
     // Two volumes of a RAR 4 archive, split in the middle of its largest file's packed data. The main header says volume (0x01), first
