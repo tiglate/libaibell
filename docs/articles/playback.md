@@ -514,8 +514,9 @@ All of them take the same thing the sinks above take: interleaved float frames a
 
 ## Streams whose format changes
 
-A chained Ogg Vorbis file can change sample rate or channel count from one link to the next. By default the decoder converts every link
-to the first one's format, so the loops above need nothing more. A player that would rather reopen its device at each change asks for
+A chained Ogg Vorbis file can change sample rate or channel count from one link to the next, and a LOAS/LATM broadcast can change its AAC
+configuration (stereo to 5.1 when a film starts). By default the decoder converts every part to the first one's format, so the loops above
+need nothing more. A player that would rather reopen its device at each change asks for
 the links in their own format before it starts reading, and treats a `Read` that returns 0 with a new `FormatVersion` as a change rather
 than the end:
 

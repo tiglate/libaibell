@@ -282,18 +282,103 @@ public sealed class LoasAacDecoderTests
         Assert.That(decoded, Has.Length.EqualTo((units.Count - 1) * 1024 * 2));
     }
 
+    // FFmpeg's remuxes one after another: each starts with its own StreamMuxConfig, so the stream changes its configuration three times
+    // (22.05 kHz stereo; 4.0; HE-AAC v2, 44.1 kHz stereo; 22.05 kHz stereo again, sent in every element).
+    private static readonly string[] Chain = ["ms_22k_stereo", "config_40", "noise_44k_ps", "ms_22k_stereo_smc1"];
+
+    private static byte[] Chained() => [.. Chain.SelectMany(name => File.ReadAllBytes(Fixture("latm", name + ".latm")))];
+
+    private static (int Rate, int Channels, float[] Samples) Alone(string name)
+    {
+        using LoasAacDecoder decoder = LoasAacDecoder.Open(File.OpenRead(Fixture("latm", name + ".latm")));
+        return (decoder.SampleRate, decoder.Channels, DecodeAll(decoder));
+    }
+
+    [Test]
+    public void ChangingConfigurations_FollowedPlayEachStretchInItsOwnFormat()
+    {
+        (int Rate, int Channels, float[] Samples)[] alone = [.. Chain.Select(Alone)];
+        using LoasAacDecoder decoder = LoasAacDecoder.Open(new MemoryStream(Chained()));
+        Assert.That(decoder.Configurations, Is.EqualTo(4));
+        Assert.That(((IAudioDecoder)decoder).FollowFormatChanges(), Is.True);
+        Assert.That(decoder.TotalFrames, Is.EqualTo(alone.Sum(a => a.Samples.Length / a.Channels)));
+        // Read returns 0 once at each change of format, with the properties already describing what follows; each stretch plays exactly as it
+        // does alone, from a fresh decoder.
+        for (int i = 0; i < alone.Length; i++)
+        {
+            Assert.That((decoder.SampleRate, decoder.Channels, decoder.FormatVersion), Is.EqualTo((alone[i].Rate, alone[i].Channels, i)), $"stretch {i}");
+            Assert.That(DecodeAll(decoder, 777), Is.EqualTo(alone[i].Samples), $"stretch {i}");
+        }
+        Assert.That(DecodeAll(decoder), Is.Empty);
+
+        // Seeking into the third stretch, and back to the first.
+        long third = (alone[0].Samples.Length / alone[0].Channels) + (alone[1].Samples.Length / alone[1].Channels);
+        Assert.That(decoder.Seek(third + 3000), Is.True);
+        Assert.That((decoder.SampleRate, decoder.Channels), Is.EqualTo((alone[2].Rate, alone[2].Channels)));
+        using LoasAacDecoder reference = LoasAacDecoder.Open(File.OpenRead(Fixture("latm", "noise_44k_ps.latm")));
+        Assert.That(reference.Seek(3000), Is.True);
+        float[] expected = new float[500 * 2], got = new float[500 * 2];
+        Assert.That(decoder.Read(got, 500), Is.EqualTo(reference.Read(expected, 500)));
+        Assert.That(got, Is.EqualTo(expected));
+        int version = decoder.FormatVersion;
+        Assert.That(decoder.Seek(5), Is.True);
+        Assert.That((decoder.SampleRate, decoder.Channels, decoder.FormatVersion), Is.EqualTo((alone[0].Rate, alone[0].Channels, version + 1)));
+        Assert.That(decoder.Seek(decoder.TotalFrames + 1), Is.False);
+    }
+
+    [Test]
+    public void ChangingConfigurations_AreConvertedToTheFirstFormat_ByDefault()
+    {
+        (int Rate, int Channels, float[] Samples)[] alone = [.. Chain.Select(Alone)];
+        using LoasAacDecoder decoder = LoasAacDecoder.Open(new MemoryStream(Chained()));
+        Assert.That((decoder.SampleRate, decoder.Channels, decoder.FormatVersion), Is.EqualTo((alone[0].Rate, alone[0].Channels, 0)));
+        float[] all = DecodeAll(decoder, 1000);
+        Assert.That(all.Length / 2, Is.EqualTo(decoder.TotalFrames));
+        Assert.That(decoder.FormatVersion, Is.Zero);
+        // The first and last stretches have the output's format and play untouched; the others are converted to it.
+        Assert.That(all[..alone[0].Samples.Length], Is.EqualTo(alone[0].Samples));
+        Assert.That(all[^alone[3].Samples.Length..], Is.EqualTo(alone[3].Samples));
+        long converted = decoder.TotalFrames - (alone[0].Samples.Length + alone[3].Samples.Length) / 2;
+        long noise = (long)Math.Ceiling(alone[2].Samples.Length / 2 * (double)alone[0].Rate / alone[2].Rate);
+        long four = (long)Math.Ceiling(alone[1].Samples.Length / 4 * (double)alone[0].Rate / alone[1].Rate);
+        Assert.That(converted, Is.EqualTo(noise + four));
+        Assert.That(all.Skip(alone[0].Samples.Length).Take((int)converted * 2).Max(Math.Abs), Is.GreaterThan(0.01f));
+
+        // A seek into the last stretch gives what a continuous read gives.
+        Assert.That(decoder.Seek(decoder.TotalFrames - 2000), Is.True);
+        float[] tail = new float[2000 * 2];
+        Assert.That(decoder.Read(tail, 2000), Is.EqualTo(2000));
+        Assert.That(tail, Is.EqualTo(all[^4000..]));
+        Assert.Throws<InvalidOperationException>(() => ((IAudioDecoder)decoder).FollowFormatChanges());
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ChangingConfigurations_AllocateNothingOnceRunning(bool follow)
+    {
+        using LoasAacDecoder decoder = LoasAacDecoder.Open(new MemoryStream(Chained()));
+        if (follow) ((IAudioDecoder)decoder).FollowFormatChanges();
+        float[] buffer = new float[1000 * 8];
+        // A first pass warms every stretch up; the second, from a seek, crosses every change again.
+        while (decoder.Read(buffer, 1000) > 0 || decoder.Read(buffer, 1000) > 0)
+        {
+        }
+        Assert.That(decoder.Seek(0), Is.True);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        long frames = 0;
+        int got;
+        while ((got = decoder.Read(buffer, 1000)) > 0 || (got = decoder.Read(buffer, 1000)) > 0) frames += got;
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        Assert.That(frames, Is.EqualTo(decoder.TotalFrames));
+    }
+
     [Test]
     public void UnsupportedMultiplexes_AreRefused()
     {
         Assert.Throws<NotSupportedException>(() => LoasAacDecoder.Open(new MemoryStream(Stream(new Mux(Programs: 1), "aac", "ms_22k_stereo.aac"))));
         Assert.Throws<NotSupportedException>(() => LoasAacDecoder.Open(new MemoryStream(Stream(new Mux(Version: 1, VersionA: 1), "aac", "ms_22k_stereo.aac"))));
         Assert.Throws<NotSupportedException>(() => LoasAacDecoder.Open(new MemoryStream(Stream(new Mux(FrameLengthType: 3, FixedLength: 20), "aac", "ms_22k_stereo.aac"))));
-        // A configuration that changes part-way (another sampling rate index).
-        (List<byte[]> units, byte[] config) = Units("aac", "ms_22k_stereo.aac");
-        byte[] other = [config[0], (byte)(config[1] ^ 0x80)];
-        byte[] changing = [.. Frame(new Mux(), config, [units[0]], true), .. Frame(new Mux(), other, [units[1]], true)];
-        Assert.Throws<NotSupportedException>(() => LoasAacDecoder.Open(new MemoryStream(changing)));
-        Assert.Throws<NotSupportedException>(() => LoasAacDecoder.Open(new NonSeekable(changing)));
+        Assert.Throws<NotSupportedException>(() => LoasAacDecoder.Open(new NonSeekable(File.ReadAllBytes(Fixture("latm", "ms_22k_stereo.latm")))));
         Assert.Throws<InvalidDataException>(() => LoasAacDecoder.Open(new MemoryStream(File.ReadAllBytes(Fixture("aac", "ms_22k_stereo.aac")))));
     }
 

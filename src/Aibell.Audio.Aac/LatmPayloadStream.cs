@@ -2,7 +2,8 @@ namespace Aibell.Audio.Aac;
 
 /// <summary>
 /// A read-only view of a LOAS file in which its access units, which LATM places at any bit, lie one after another on byte boundaries: packet
-/// <c>i</c> starts at <see cref="Starts"/>[i]. The MP4 packet decoder reads them from here as from an MP4 file. Reads allocate nothing.
+/// <c>i</c> starts at <see cref="Starts"/>[i]. The MP4 packet decoder reads them from here as from an MP4 file. Reads allocate nothing. The file
+/// is not disposed with the view: several views (one for each configuration of the stream) read the same file.
 /// </summary>
 internal sealed class LatmPayloadStream(Stream inner, long[] sourceBits, int[] sizes) : Stream
 {
@@ -91,9 +92,4 @@ internal sealed class LatmPayloadStream(Stream inner, long[] sourceBits, int[] s
 
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing) inner.Dispose();
-        base.Dispose(disposing);
-    }
 }

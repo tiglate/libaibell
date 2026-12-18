@@ -40,7 +40,7 @@ Every format implements `IAudioDecoder` (`src/Aibell.Audio.Core/IAudioDecoder.cs
 - `SampleRate`, `Channels`, `ChannelMask` (WAVE speaker mask) and `TotalFrames` (−1 when unknown).
 - `Read(Span<float>, frames)` returns interleaved float in −1…+1, always in **WAVE channel order**, and 0 at the end.
 - `Seek(frame)` is expected to be sample-exact and returns false when it can't seek there.
-- `FollowFormatChanges()` / `FormatVersion` are default members (false / 0). A decoder whose format can change part way (chained Vorbis)
+- `FollowFormatChanges()` / `FormatVersion` are default members (false / 0). A decoder whose format can change part way (chained Vorbis, LOAS with a changing AAC configuration)
   converts to its first format unless the caller opts in before the first `Read`; then `Read` returns 0 once at each change, with the
   properties and `FormatVersion` already updated. Wrappers that are pure pass-throughs forward both; ones that assume a fixed format don't.
 

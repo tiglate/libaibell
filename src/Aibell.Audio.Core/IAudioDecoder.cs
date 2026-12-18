@@ -49,7 +49,7 @@ public interface IAudioDecoder : IDisposable
 
     /// <summary>
     /// Asks the decoder to play a stream whose format changes part way (a chained Ogg Vorbis stream whose links differ in sample rate or channel
-    /// count) in each part's own format, instead of converting it to the format it starts with. Call it before the first <see cref="Read"/> or
+    /// count, or a LOAS/LATM broadcast that changes its AAC configuration) in each part's own format, instead of converting it to the format it starts with. Call it before the first <see cref="Read"/> or
     /// <see cref="Seek"/>. Once it has returned true, <see cref="Read"/> never mixes two formats in one call: at a change it returns 0 once, with
     /// <see cref="SampleRate"/>, <see cref="Channels"/>, <see cref="ChannelMask"/> and <see cref="FormatVersion"/> already describing what follows,
     /// so a 0 with <see cref="FormatVersion"/> unchanged is the end of the stream. <see cref="TotalFrames"/> and <see cref="Seek"/> count each part in
@@ -62,7 +62,7 @@ public interface IAudioDecoder : IDisposable
 
     /// <summary>
     /// Counts the format changes so far, when <see cref="FollowFormatChanges"/> has returned true: it starts at 0 and grows by one each time
-    /// <see cref="SampleRate"/> or <see cref="Channels"/> changes. Always 0 for a decoder that does not follow changes.
+    /// <see cref="SampleRate"/>, <see cref="Channels"/> or <see cref="ChannelMask"/> changes. Always 0 for a decoder that does not follow changes.
     /// </summary>
     int FormatVersion => 0;
 

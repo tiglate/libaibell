@@ -4,7 +4,8 @@ namespace Aibell.Audio.Aac;
 /// Reads LATM multiplex elements (ISO/IEC 14496-3 subclause 1.7.3, AudioMuxElement() with in-band configuration, Tables 1.41 to 1.45): the
 /// StreamMuxConfig() kept from one element to the next (useSameStreamMux), and where each element's access units lie. One program of one
 /// layer with all streams on the same time framing is read, with payloads of variable (frameLengthType 0) or fixed (1) length, as carried by
-/// DVB and MPEG-TS; several programs or layers, CELP and HVXC payloads and the reserved audioMuxVersionA 1 are refused.
+/// DVB and MPEG-TS; several programs or layers, CELP and HVXC payloads and the reserved audioMuxVersionA 1 are refused. A configuration whose
+/// AudioSpecificConfig differs from the one before it starts a new <see cref="ConfigVersion"/>.
 /// </summary>
 internal sealed class LatmParser
 {
@@ -25,6 +26,9 @@ internal sealed class LatmParser
 
     /// <summary>The bit length of <see cref="ConfigBytes"/>.</summary>
     public int ConfigBits { get; private set; }
+
+    /// <summary>How many AudioSpecificConfigs the stream has given so far: 0 before the first, and one more each time it changes.</summary>
+    public int ConfigVersion { get; private set; }
 
     /// <summary>
     /// Reads one AudioMuxElement(1) (<paramref name="element"/>, as LOAS frames it) and adds where its access units lie to
@@ -136,12 +140,11 @@ internal sealed class LatmParser
         if (reader.ReadFlag()) reader.Skip(8); // crcCheckSum (not checked)
         if (reader.Overrun) throw new InvalidDataException("A LATM configuration is cut off.");
 
-        // A configuration changes the format only when its AudioSpecificConfig does; the first one is kept and later ones must match it.
+        // A configuration changes the format only when its AudioSpecificConfig does: a repeated one leaves the version as it is.
         int byteCount = (used + 7) / 8;
         byte[] configBytes = bits[..Math.Min(byteCount, bits.Length)];
         if (used % 8 != 0) configBytes[^1] &= (byte)(0xFF << (8 - used % 8));
-        if (configured && (used != ConfigBits || !configBytes.AsSpan().SequenceEqual(ConfigBytes)))
-            throw new NotSupportedException("The LATM stream changes its audio configuration.");
+        if (!configured || used != ConfigBits || !configBytes.AsSpan().SequenceEqual(ConfigBytes)) ConfigVersion++;
 
         configured = true;
         subFrames = newSubFrames;
