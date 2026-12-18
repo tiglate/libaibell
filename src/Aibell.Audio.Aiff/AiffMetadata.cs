@@ -19,11 +19,19 @@ namespace Aibell.Audio.Aiff;
 public sealed record AiffInstrument(int BaseNote, int Detune, int LowNote, int HighNote, int LowVelocity, int HighVelocity, int Gain,
     AudioLoop? SustainLoop, AudioLoop? ReleaseLoop);
 
-// The metadata chunks of an AIFF or AIFF-C file (AIFF 1.3: NAME, AUTH, "(c) ", ANNO, COMT, MARK, INST) and the "ID3 " chunk most taggers
+/// <summary>An Application Specific chunk <c>APPL</c> (AIFF 1.3, section 11): data that only the named application understands.</summary>
+/// <param name="Signature">The application's four-character signature, such as <c>pdos</c> or <c>stoc</c>.</param>
+/// <param name="Data">The data after the signature.</param>
+public sealed record AiffApplicationData(string Signature, ReadOnlyMemory<byte> Data);
+
+// The metadata chunks of an AIFF or AIFF-C file (AIFF 1.3: NAME, AUTH, "(c) ", ANNO, COMT, MARK, INST, APPL, MIDI, AESD) and the "ID3 " chunk most taggers
 // add. Each chunk is untrusted: a short or damaged one is ignored.
 internal sealed class AiffMetadata
 {
     public const int MaxChunkBytes = 16 << 20;
+
+    // A cap on the APPL and MIDI chunks kept, together, so a file of many large chunks cannot exhaust memory.
+    private const long MaxDataBytes = 64 << 20;
 
     private AudioTags id3 = AudioTags.Empty;
     private string? name, author, copyright;
@@ -31,11 +39,14 @@ internal sealed class AiffMetadata
     private readonly List<string> comments = [];
     private readonly List<AudioCuePoint> markers = [];
     private byte[]? instrument;
+    private readonly List<AiffApplicationData> applications = [];
+    private readonly List<ReadOnlyMemory<byte>> midi = [];
+    private long keptBytes;
 
     public static bool Wants(ReadOnlySpan<byte> id) =>
         id.SequenceEqual("NAME"u8) || id.SequenceEqual("AUTH"u8) || id.SequenceEqual("(c) "u8) || id.SequenceEqual("ANNO"u8)
         || id.SequenceEqual("COMT"u8) || id.SequenceEqual("MARK"u8) || id.SequenceEqual("INST"u8) || id.SequenceEqual("ID3 "u8)
-        || id.SequenceEqual("id3 "u8);
+        || id.SequenceEqual("id3 "u8) || id.SequenceEqual("APPL"u8) || id.SequenceEqual("MIDI"u8) || id.SequenceEqual("AESD"u8);
 
     public AudioTags Tags
     {
@@ -49,6 +60,12 @@ internal sealed class AiffMetadata
 
     public IReadOnlyList<AudioCuePoint> Markers => markers;
 
+    public IReadOnlyList<AiffApplicationData> Applications => applications;
+
+    public IReadOnlyList<ReadOnlyMemory<byte>> Midi => midi;
+
+    public ReadOnlyMemory<byte> AesChannelStatus { get; private set; }
+
     public AiffInstrument? Instrument => instrument is null ? null : ReadInstrument(instrument);
 
     public void Add(ReadOnlySpan<byte> id, byte[] data)
@@ -60,6 +77,10 @@ internal sealed class AiffMetadata
         else if (id.SequenceEqual("COMT"u8)) ReadComments(data);
         else if (id.SequenceEqual("MARK"u8) && markers.Count == 0) ReadMarkers(data);
         else if (id.SequenceEqual("INST"u8)) instrument ??= data;
+        // AESD holds the 24 bytes of AES channel status data; a short one is ignored.
+        else if (id.SequenceEqual("AESD"u8)) { if (AesChannelStatus.IsEmpty && data.Length >= 24) AesChannelStatus = data.AsMemory(0, 24); }
+        else if (id.SequenceEqual("APPL"u8)) { if (data.Length >= 4 && Keep(data.Length)) applications.Add(new AiffApplicationData(Encoding.Latin1.GetString(data, 0, 4), data.AsMemory(4))); }
+        else if (id.SequenceEqual("MIDI"u8)) { if (data.Length > 0 && Keep(data.Length)) midi.Add(data); }
         else if (id3.IsEmpty) id3 = Id3Tags.ReadV2(data);
     }
 
@@ -94,6 +115,13 @@ internal sealed class AiffMetadata
         {
             stream.Position = saved;
         }
+    }
+
+    private bool Keep(int bytes)
+    {
+        if (keptBytes + bytes > MaxDataBytes) return false;
+        keptBytes += bytes;
+        return true;
     }
 
     // numMarkers, then per marker: an ID, a position in sample frames and a Pascal string padded to an even length.

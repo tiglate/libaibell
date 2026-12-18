@@ -22,7 +22,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 
 - [ ] 🎵 Other AIFF-C compression types (for example `QDMC`, `Qclp`) are refused. The QCELP codec itself is decoded
       (`Aibell.Audio.Qcelp`), but no public source says how AIFF-C or QuickTime packs `Qclp`.
-- [ ] 🏷️ The `APPL`, `MIDI` and `AESD` chunks are not exposed.
 
 ## MACE — `Aibell.Audio.Core`
 
@@ -147,7 +146,6 @@ estimates are rough and were made without prototyping.
 | # | Feature | Library | Effort | Usefulness | Ready (Y/N) | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Run the Windows reader against a real drive | CDDA | XS | ★★★ | N | Needs a Windows machine with an optical drive; the Linux reader has been run |
-| 3 | `APPL`, `MIDI` and `AESD` chunks | AIFF | XS | ★ | Y |  |
 | 4 | `OpusTags` comments of Opus in Matroska | Opus | XS | ★ | Y | Ogg Opus and Opus in MP4 already expose their tags |
 | 5 | A track number for `MatroskaTags.Read` | Matroska | XS | ★ | Y | Decoders opened on a given track already carry that track's tags |
 | 6 | Metadata Object per-stream attributes and the ASF Marker Object | WMA | XS | ★ | Y |  |

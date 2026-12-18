@@ -73,6 +73,9 @@ target, so it lands on the same samples as playing from the start. The output ma
 | `Tags` | `ID3 `, with gaps filled from `NAME` (title), `AUTH` (artist), `(c) ` (copyright) and `ANNO`, else `COMT` (comment) |
 | `Markers` | `MARK`: ID, position and name of each marker |
 | `Instrument` | `INST`: note and velocity range, gain, and the sustain and release loops resolved through the markers |
+| `Applications` | `APPL`: each application signature and its data |
+| `MidiData` | `MIDI`: the MIDI data of each chunk |
+| `AesChannelStatus` | `AESD`: the 24 bytes of AES3 channel status data |
 
 Chunks after `SSND` are read only when the stream's length is known.
 
@@ -82,7 +85,6 @@ Chunks after `SSND` are read only when the stream's length is known.
 - MACE must be mono or stereo.
 - Other compression types (`QDMC`, `Qclp`, …) throw `NotSupportedException`. QCELP itself is decoded from `.qcp` and 3G2 files
   ([QCELP](QCELP.md)), but no public source describes its AIFF-C packing.
-- `APPL`, `MIDI` and `AESD` chunks are not exposed.
 
 ## See also
 
