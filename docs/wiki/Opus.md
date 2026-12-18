@@ -35,7 +35,7 @@ The Opus codec (RFC 6716) in Ogg (RFC 7845) and MP4, following the reference dec
 | `OpusTags` comments and `METADATA_BLOCK_PICTURE` cover art (`Comments`, Ogg only) | ✅ |
 | Common tags (`Tags`): `OpusTags` in Ogg, the `ilst` item list in MP4, Matroska tags (with their R128 gains) in Matroska | ✅ |
 | R128 track and album gains (converted to ReplayGain's −18 LUFS reference) and the header output gain (`OutputGainDecibels`) | ✅ |
-| Ambisonics (mapping families 2 and 3) | ❌ |
+| Ambisonics (mapping families 2 and 3, Ogg and Matroska; family 2 in MP4 too), in ACN order | ✅ |
 
 ## Quick start
 
@@ -93,7 +93,9 @@ The decoder is tested against the official Opus test vectors through `OpusPacket
 
 ## Limitations
 
-- Ambisonic channel mappings (families 2 and 3) throw `NotSupportedException`.
+- Ambisonic streams (families 2 and 3) come out as their ambisonic components in ACN order with SN3D normalization, plus the non-diegetic
+  stereo pair when there is one (`OggOpusDecoder.Ambisonics` says which); they are not rendered to speakers, and `ChannelMask` is 0. Family 3
+  in MP4 is refused: `dOps` has no room for its demixing matrix.
 - Encrypted Opus in MP4 (Common Encryption: `cenc`, `cens`, `cbc1` or `cbcs`) plays with your key: `Mp4OpusDecoder.Open(stream, keys)`; see
   [AAC](AAC.md#encrypted-m4a-files).
 - In-band forward error correction is not decoded: a lost packet is concealed instead.

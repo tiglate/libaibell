@@ -191,6 +191,14 @@ first audio packets on the setup header's page. `floor0_stereo.f32.gz` is libvor
 and then `gzip -9 -n`. (`oggdec` stops early on such streams; GStreamer decodes them in full.) A real floor-0 recording from 2000
 (libVorbis beta 1/2, 5 min 7 s) was also checked against the same decoder during development: same length, 92 dB SNR. It is not committed.
 
+## Ambisonic Opus
+
+`opus-ambisonics/` holds Ogg Opus files with channel mapping families 2 and 3 (RFC 8486): first-order ambisonics (`family2_foa`,
+`family3_foa`), first order with a non-diegetic stereo pair (`family2_foa_stereo`) and second order (`family3_soa`), each input channel a tone
+of its own. `generate-opus-ambisonics.sh` compiles a small C helper against libopus 1.3 or later (FFmpeg writes family 2 but not family 3,
+which needs libopus's projection API), encodes 20 ms packets, writes the Ogg pages itself, and stores libopus's own multistream or projection
+decode of the same packets as `<name>.f32.gz`, pre-skip and end trimming applied.
+
 ## Opus and Vorbis outside Ogg
 
 `xiph-containers/` holds Ogg Opus and Ogg Vorbis fixtures from `opus/`, `opus-surround/` and `vorbis/` remuxed unchanged by FFmpeg into WebM,

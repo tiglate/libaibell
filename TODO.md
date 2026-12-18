@@ -69,7 +69,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 
 ## Opus — `Aibell.Audio.Opus`
 
-- [ ] 🎵 Channel mapping families 2 and 3 (ambisonics) are refused.
 - [ ] 🎵 In-band forward error correction (recovering a lost packet from the LBRR data of the next one) is not decoded: a lost packet is
       concealed.
 
@@ -153,7 +152,6 @@ estimates are rough and were made without prototyping.
 | 27 | zlib, bzlib and LZO1X content compression | Matroska | M | ★ | N | zlib must inflate into a reused buffer to keep `Read` allocation-free; bzlib and LZO need decoders of their own. zlib alone: Y (RFC 1950/1951); bzlib and LZO1X have no specification |
 | 28 | Content encryption beyond WebM AES-CTR | Matroska | M | ★ | N | Other ciphers, encrypted CodecPrivate, encryption with header stripping. A second tool to check the fixtures would also help. Matroska names the other ciphers but defines no mode for them, and no files use them |
 | 29 | LOAS/LATM: live streams, MPEG-TS inspection, other payloads, changing configurations, StreamMuxConfig CRC | AAC | M | ★ | Y | Only matters for broadcast and MPEG-TS |
-| 30 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Y | Family 2 is easy; family 3 adds a demixing matrix |
 | 31 | Opus in-band forward error correction | Opus | M | ★ | Y | Only matters when packets are lost; they are concealed today |
 | 33 | Tag live files with unknown-size elements other than Clusters, and move more than 64 MiB after the Segment | Matroska | M | ★ | Y |  |
 | 34 | Play ordered editions as their own timeline | Matroska | M | ★ | Y | `MatroskaChapters.Read` already lists them |

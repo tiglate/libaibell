@@ -3,7 +3,7 @@ using Aibell.Audio.Ogg;
 namespace Aibell.Audio.Opus;
 
 /// <summary>
-/// Ogg Opus decoder (RFC 7845 on top of the Opus codec of RFC 6716): mono and stereo streams (channel mapping family 0) and the multistream layouts of families 1 (surround, up to 8 channels, output in WAVE order) and 255 (discrete channels), pre-skip and output gain from the
+/// Ogg Opus decoder (RFC 7845 on top of the Opus codec of RFC 6716): mono and stereo streams (channel mapping family 0) and the multistream layouts of families 1 (surround, up to 8 channels, output in WAVE order) and 255 (discrete channels), the ambisonics of families 2 and 3 (RFC 8486; family 3 through its demixing matrix), pre-skip and output gain from the
 /// identification header, end-of-stream trimming by granule position, concealment of lost pages, chained streams with the same channel count, and seeking by bisecting the pages with an
 /// 80 ms pre-roll. The links of a chained stream are found at open by bisecting the file for each link's end, so <see cref="TotalFrames"/> covers
 /// the chain and a seek goes straight to its link. Output is 48 kHz. Decoding allocates nothing once the stream is open (seeking into a later link of
@@ -86,6 +86,13 @@ public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
     /// it; it can change where a chained stream begins. The R128 gains of <see cref="Tags"/> are relative to it.
     /// </summary>
     public double OutputGainDecibels => 20 * Math.Log10(gain);
+
+    /// <summary>
+    /// The ambisonic layout of a stream with channel mapping family 2 or 3 (RFC 8486), whose channels are ambisonic components in ACN order rather
+    /// than speakers (<see cref="IAudioDecoder.ChannelMask"/> is 0 for them); null for every other stream. Family 3 is mixed through its demixing
+    /// matrix, so both families give the same components.
+    /// </summary>
+    public OpusAmbisonics? Ambisonics => head.Ambisonics;
 
     /// <summary>
     /// The library fields of <see cref="Comments"/>. The ReplayGain values come from <c>R128_TRACK_GAIN</c> and <c>R128_ALBUM_GAIN</c>

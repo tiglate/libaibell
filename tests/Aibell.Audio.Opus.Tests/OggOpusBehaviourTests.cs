@@ -192,7 +192,9 @@ public class OggOpusBehaviourTests
     {
         List<byte[]> audio = Packets("celt_stereo_20ms.opus").Skip(2).ToList();
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, family: 1), audio))), "mapping family 1 without its table");
-        Assert.Throws<NotSupportedException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, family: 2), audio))), "mapping family 2");
+        Assert.Throws<NotSupportedException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, family: 4), audio))), "mapping family 4");
+        Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, family: 2), audio))), "two channels are not ambisonic");
+        Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux([.. Head(4, 312, family: 3), 2, 2, 0, 0], audio))), "a truncated demixing matrix");
         Assert.Throws<NotSupportedException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, version: 16), audio))), "version");
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(3, 312), audio))), "three channels in family 0");
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(0, 312), audio))), "no channels");
@@ -277,7 +279,7 @@ public class OggOpusBehaviourTests
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(tooManyCoupled, packets.Skip(2).ToList()))));
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(head[..24], packets.Skip(2).ToList()))), "truncated table");
         byte[] ambisonics = (byte[])head.Clone();
-        ambisonics[18] = 2;
+        ambisonics[18] = 4; // an unknown family
         Assert.Throws<NotSupportedException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(ambisonics, packets.Skip(2).ToList()))));
         byte[] tooWide = (byte[])head.Clone();
         tooWide[9] = 9;

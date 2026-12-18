@@ -4,7 +4,8 @@ namespace Aibell.Audio.Opus;
 
 /// <summary>
 /// Opus in MP4 (the Opus encapsulation in ISO base media files: an 'Opus' sample entry with a 'dOps' box). The 'dOps' fields are the Ogg Opus
-/// identification header's, big-endian, so mono, stereo and the multistream families 1 and 255 play as in Ogg. The presentation comes from the
+/// identification header's, big-endian, so mono, stereo and the multistream families 1, 2 and 255 play as in Ogg (family 3, whose demixing matrix has no place in
+/// <c>dOps</c>, is refused). The presentation comes from the
 /// edit list when it has a single media edit (its media_time covers the pre-skip, its duration ends the audio); without one, the pre-skip of
 /// 'dOps' is dropped and the media plays to its end. Output is 48 kHz, in the WAVE channel order. Fragmented files play
 /// their fragments' samples after the sample table's; a fragment sample without a duration is measured from its packet's TOC. An encrypted
@@ -119,6 +120,8 @@ public static class Mp4OpusDecoder
                 ReadOnlySpan<byte> dops = entry.AsSpan(position + 8, size - 8);
                 if (dops.Length < 11) throw new InvalidDataException("The 'dOps' box is truncated.");
                 if (dops[0] != 0) throw new NotSupportedException("Unsupported 'dOps' version.");
+                // RFC 8486 defines mapping family 3's demixing matrix for Ogg only; 'dOps' has no place for it.
+                if (dops[10] == 3) throw new NotSupportedException("Opus mapping family 3 in MP4 is not supported.");
                 byte[] head = new byte[8 + dops.Length];
                 "OpusHead"u8.CopyTo(head);
                 head[8] = 1;

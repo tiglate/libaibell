@@ -18,7 +18,7 @@ internal sealed class OpusMultistream
         head = layout;
         decoders = new OpusDecoder[layout.Streams];
         for (int i = 0; i < decoders.Length; i++) decoders[i] = new OpusDecoder(i < layout.Coupled ? 2 : 1);
-        direct = layout.Streams == 1 && layout.Mapping.AsSpan().SequenceEqual(layout.Channels == 2 ? (byte[])[0, 1] : [0]);
+        direct = layout.Demixing is null && layout.Streams == 1 && layout.Mapping.AsSpan().SequenceEqual(layout.Channels == 2 ? (byte[])[0, 1] : [0]);
         waveOrder = layout.Surround ? WaveOrder(layout.Channels) : [.. Enumerable.Range(0, layout.Channels)];
         if (!direct)
         {
@@ -70,11 +70,16 @@ internal sealed class OpusMultistream
     }
 
     // Interleaves the decoded streams into the output channels: channel c takes the stream channel the mapping table names (255 is silence), and
-    // surround layouts are put in WAVE order.
+    // surround layouts are put in WAVE order. Mapping family 3 mixes them through its demixing matrix instead.
     private void Assemble(int frames, float[] pcm)
     {
         int channels = head.Channels;
         int coupled = head.Coupled;
+        if (head.Demixing is { } demixing)
+        {
+            Demix(demixing, frames, pcm);
+            return;
+        }
         for (int c = 0; c < channels; c++)
         {
             int target = waveOrder[c];
@@ -92,6 +97,29 @@ internal sealed class OpusMultistream
         }
     }
 
+    // RFC 8486 section 3.2: S = D X, where X holds the decoded channels (the coupled streams' two channels each, then the mono streams'), and
+    // D, with a row per output channel and a column per decoded channel, is stored column by column.
+    private void Demix(float[] demixing, int frames, float[] pcm)
+    {
+        int channels = head.Channels;
+        int coupled = head.Coupled;
+        int decoded = head.Streams + coupled;
+        pcm.AsSpan(0, frames * channels).Clear();
+        for (int k = 0; k < decoded; k++)
+        {
+            int stream = k < 2 * coupled ? k / 2 : coupled + (k - 2 * coupled);
+            int width = stream < coupled ? 2 : 1;
+            int offset = stream < coupled ? k & 1 : 0;
+            float[] source = streamPcm[stream];
+            for (int c = 0; c < channels; c++)
+            {
+                float gain = demixing[k * channels + c];
+                if (gain == 0f) continue;
+                for (int i = 0; i < frames; i++) pcm[i * channels + c] += gain * source[i * width + offset];
+            }
+        }
+    }
+
     // Vorbis channel order (which Ogg Opus uses for mapping family 1) to WAVE order: where channel c goes.
     private static int[] WaveOrder(int channels) => channels switch
     {
@@ -105,9 +133,18 @@ internal sealed class OpusMultistream
 
 }
 
-/// <summary>The identification header (RFC 7845 section 5.1) with the channel mapping.</summary>
+/// <summary>
+/// The identification header (RFC 7845 section 5.1) with the channel mapping, or for ambisonics (RFC 8486) the order and, for mapping family 3,
+/// the demixing matrix (output channel c of decoded channel k at k × Channels + c).
+/// </summary>
 internal readonly record struct OpusHead(int Channels, int PreSkip, float Gain, int Streams, int Coupled, byte[] Mapping, bool Surround)
 {
+    /// <summary>The ambisonic order and whether a non-diegetic stereo pair follows, for mapping families 2 and 3; null otherwise.</summary>
+    public OpusAmbisonics? Ambisonics { get; init; }
+
+    /// <summary>The demixing matrix of mapping family 3, Q15 values scaled to floats; null for the other families.</summary>
+    public float[]? Demixing { get; init; }
+
     public static bool IsHead(ReadOnlySpan<byte> data) => data.Length >= 8 && data[..8].SequenceEqual("OpusHead"u8);
 
     public static OpusHead Parse(ReadOnlySpan<byte> data)
@@ -124,17 +161,38 @@ internal readonly record struct OpusHead(int Channels, int PreSkip, float Gain, 
             if (channels is not (1 or 2)) throw new InvalidDataException("Opus mapping family 0 carries one or two channels.");
             return new OpusHead(channels, preSkip, gain, 1, channels - 1, channels == 2 ? [0, 1] : [0], false);
         }
-        if (family is not (1 or 255)) throw new NotSupportedException("Opus channel mapping families other than 0, 1 and 255 are not supported.");
+        if (family is not (1 or 2 or 3 or 255)) throw new NotSupportedException($"Opus channel mapping family {family} is not supported.");
         if (channels < 1 || (family == 1 && channels > 8)) throw new InvalidDataException("The Opus channel count does not fit the mapping family.");
-        if (data.Length < 21 + channels) throw new InvalidDataException("The Opus channel mapping table is truncated.");
+        OpusAmbisonics? ambisonics = null;
+        if (family is 2 or 3)
+        {
+            // RFC 8486 section 3.3: (1 + n)² channels of order n up to 14, and two more when a non-diegetic stereo pair follows.
+            int order = (int)Math.Sqrt(channels);
+            while ((order + 1) * (order + 1) <= channels) order++;
+            while (order * order > channels) order--;
+            int rest = channels - order * order;
+            if (order < 1 || order > 15 || rest is not (0 or 2)) throw new InvalidDataException("The Opus channel count is not an ambisonic one.");
+            ambisonics = new OpusAmbisonics(order - 1, rest == 2);
+        }
+        if (data.Length < 21) throw new InvalidDataException("The Opus channel mapping table is truncated.");
         int streams = data[19];
         int coupled = data[20];
         if (streams < 1 || coupled > streams || streams + coupled > 255) throw new InvalidDataException("The Opus stream counts are invalid.");
+        if (family == 3)
+        {
+            // RFC 8486 section 3.2: the mapping is a demixing matrix of signed little-endian Q15 values, one column per decoded channel.
+            int decoded = streams + coupled;
+            if (data.Length < 21 + 2 * decoded * channels) throw new InvalidDataException("The Opus demixing matrix is truncated.");
+            float[] demixing = new float[decoded * channels];
+            for (int i = 0; i < demixing.Length; i++) demixing[i] = (short)(data[21 + 2 * i] | data[22 + 2 * i] << 8) / 32768f;
+            return new OpusHead(channels, preSkip, gain, streams, coupled, [], false) { Ambisonics = ambisonics, Demixing = demixing };
+        }
+        if (data.Length < 21 + channels) throw new InvalidDataException("The Opus channel mapping table is truncated.");
         byte[] mapping = data.Slice(21, channels).ToArray();
         foreach (byte entry in mapping)
         {
             if (entry != 255 && entry >= streams + coupled) throw new InvalidDataException("The Opus channel mapping names a missing stream.");
         }
-        return new OpusHead(channels, preSkip, gain, streams, coupled, mapping, family == 1);
+        return new OpusHead(channels, preSkip, gain, streams, coupled, mapping, family == 1) { Ambisonics = ambisonics };
     }
 }
