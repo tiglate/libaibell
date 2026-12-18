@@ -62,9 +62,8 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 
 ## AAC — `Aibell.Audio.Aac`
 
-- [ ] 🎵 LOAS/LATM is read from seekable files only (`LoasAacDecoder`), for one program of one layer with in-band configuration: no frame
-      reader for live LOAS streams, `AacStreamInspector` does not look inside LATM streams of MPEG-TS, and EPAudioSyncStream,
-      AudioPointerStream and CELP/HVXC payloads are refused. The StreamMuxConfig CRC is not checked.
+- [ ] 🎵 LOAS/LATM is read for one program of one layer with in-band configuration, in LOAS frames: EPAudioSyncStream, AudioPointerStream
+      and CELP/HVXC payloads are refused. The StreamMuxConfig CRC is not checked: no source at hand states the bits it covers.
 - [ ] 🎵 AAC SSR, scalable and error-resilient (ER) object types, and the 960-sample frame length, are refused.
 
 ## WMA — `Aibell.Audio.Wma`
@@ -144,7 +143,7 @@ estimates are rough and were made without prototyping.
 | 26 | Fraunhofer Original File Length (OFL) data | MP3 | M | ★★ | N | Blocked: AES Convention Paper 5830 is not available. Gives gapless playback of Fraunhofer files |
 | 27 | zlib, bzlib and LZO1X content compression | Matroska | M | ★ | N | zlib must inflate into a reused buffer to keep `Read` allocation-free; bzlib and LZO need decoders of their own. zlib alone: Y (RFC 1950/1951); bzlib and LZO1X have no specification |
 | 28 | Content encryption beyond WebM AES-CTR | Matroska | M | ★ | N | Other ciphers, encrypted CodecPrivate, encryption with header stripping. A second tool to check the fixtures would also help. Matroska names the other ciphers but defines no mode for them, and no files use them |
-| 29 | LOAS/LATM: live streams, MPEG-TS inspection, other payloads, StreamMuxConfig CRC | AAC | M | ★ | Y | Only matters for broadcast and MPEG-TS |
+| 29 | LOAS/LATM: other sync layers and payloads, StreamMuxConfig CRC | AAC | M | ☆ | Y | No encoder at hand writes them; the CRC needs a source that states its coverage |
 | 34 | Play ordered editions that link other Segments | Matroska | M | ☆ | Y | Needs a way to find the linked files |
 | 35 | Submit rips to AccurateRip | CDDA | M | ★ | N | Lookup and verification exist; the submission protocol is not published |
 | 36 | Raw P–W sub-channel data (CD+G) | CDDA | M | ★ | Y | Linux and Windows each need their own read call |

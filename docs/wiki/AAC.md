@@ -11,8 +11,8 @@ AAC from ISO/IEC 14496-3, in MP4/M4A files, ADTS streams and MPEG transport stre
 | | |
 | --- | --- |
 | **File decoders** | `Mp4AacDecoder.Open(Stream)` — MP4, M4A, M4B, 3GP, fragmented MP4 · `AdtsAacDecoder.Open(Stream)` — raw `.aac` (ADTS) files · `LoasAacDecoder.Open(Stream)` — LOAS/LATM (`.latm`, `.loas`) files |
-| **Frame decoder** | `AacDecoder` — raw data blocks from ADTS, LATM-free MPEG-TS, Matroska |
-| **Stream helpers** | `AdtsFrameReader`, `TransportStreamDemuxer`, `AacStreamInspector` |
+| **Frame decoder** | `AacDecoder` — raw data blocks from ADTS, LOAS/LATM, MPEG-TS, Matroska |
+| **Stream helpers** | `AdtsFrameReader`, `LoasFrameReader`, `TransportStreamDemuxer`, `AacStreamInspector` |
 | **Profiles** | AAC-LC, AAC Main (with prediction), AAC LTP, HE-AAC (SBR), HE-AAC v2 (parametric stereo) |
 | **Channels** | 1–8 (configurations 1–7 and program config elements) |
 | **Seeking** | exact in MP4, ADTS and LOAS files (the block before the target rebuilds the overlap; PNS noise is seeded per block) |
@@ -109,6 +109,32 @@ converted to the first one's format, as chained Vorbis links are. A player that 
 stretch in its own format instead, with `Read` returning 0 once at each change (see
 [Streams whose format changes](../articles/playback.md#streams-whose-format-changes)).
 
+### Live LOAS streams
+
+`LoasFrameReader` cuts a LOAS stream that arrives in pieces (a DVB capture, the elementary stream of an MPEG-TS whose program map gives
+stream_type 0x11) into access units, with the same calls as `AdtsFrameReader`. Each access unit comes with the AudioSpecificConfig in force
+for it; `ConfigVersion` grows when that changes, and a new `AacDecoder` takes over:
+
+```csharp
+LoasFrameReader frames = new();
+AacDecoder? aac = null;
+int version = 0;
+float[] stereo = new float[2 * 2048];
+// After frames.Advance(...) with the bytes received:
+while (frames.TryRead(out ReadOnlySpan<byte> accessUnit))
+{
+    if (frames.ConfigVersion != version)
+    {
+        version = frames.ConfigVersion;
+        aac = new AacDecoder();
+        aac.Configure(frames.AudioSpecificConfig);
+    }
+    try { aac!.Decode(accessUnit); }
+    catch (AacException) { aac!.Conceal(aac.Channels); }
+    int count = aac.MixToStereo(stereo); // count frames at aac.OutputSampleRate
+}
+```
+
 ## Internet radio (ADTS)
 
 ```mermaid
@@ -166,6 +192,9 @@ if (demuxer.Kind == TransportAudioKind.AacAdts)
 }
 ```
 
+A program map with stream_type 0x11 (`TransportAudioKind.AacLatm`) carries LOAS/LATM instead: feed the elementary stream to a
+`LoasFrameReader` the same way.
+
 ## Inspecting a stream
 
 ```csharp
@@ -173,6 +202,9 @@ AacStreamInfo info = AacStreamInspector.Inspect(head);
 Console.WriteLine(info); // "Adts AAC-LC + SBR (HE-AAC) core 22.05 kHz 2 ch → 44.1 kHz 2 ch"
 if (info.IsDecodable) { /* ... */ }
 ```
+
+For a transport stream that carries LATM, `Latm` is true and the frames were read with `LoasFrameReader`; the configuration then comes
+from the stream's StreamMuxConfig.
 
 ## SBR handling
 
@@ -194,8 +226,8 @@ if (info.IsDecodable) { /* ... */ }
 
 ## Limitations
 
-- LATM/LOAS is read from seekable files only (`LoasAacDecoder`), for one program of one layer; there is no frame reader for live LOAS streams,
-  and `AacStreamInspector` does not look inside LATM streams of MPEG-TS files.
+- LATM/LOAS is read for one program of one layer, in LOAS frames: EPAudioSyncStream, AudioPointerStream, CELP and HVXC payloads are
+  refused, and the StreamMuxConfig CRC is not checked.
 - ADTS frames that hold several raw data blocks and no CRC give no block positions, so `AdtsAacDecoder.Open` parses their blocks to find
   where each ends, which costs about as much as decoding them (protected frames give the positions in their header).
 - Error-resilient, low-delay and USAC/xHE-AAC profiles are not supported.

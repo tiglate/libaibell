@@ -25,10 +25,15 @@ public enum AacContainer
 /// <param name="Sbr">True when SBR (HE-AAC) was seen, false when the frames carry none, null when no frame decoded.</param>
 /// <param name="Problem">Why the stream cannot be played, or null.</param>
 /// <param name="Ps">Parametric stereo (HE-AAC v2) was seen in the inspected frames: ps_data in the SBR payload of a mono core.</param>
+/// <param name="Latm">The transport stream carries the AAC in LOAS/LATM (stream_type 0x11) rather than ADTS: its elementary stream is cut with
+/// <see cref="LoasFrameReader"/>, and <see cref="AacDecoder.Configure(ReadOnlySpan{byte})"/> takes the configuration in band.</param>
 public sealed record AacStreamInfo(
-    AacContainer Container, string Codec, int ObjectType, int SampleRate, int Channels, bool? Sbr, string? Problem, bool Ps = false)
+    AacContainer Container, string Codec, int ObjectType, int SampleRate, int Channels, bool? Sbr, string? Problem, bool Ps = false, bool Latm = false)
 {
-    /// <summary>True when the stream is AAC-LC (or Main), with or without SBR (HE-AAC), that <see cref="AacDecoder"/> can decode.</summary>
+    /// <summary>
+    /// True when the stream is AAC-LC (or Main), with or without SBR (HE-AAC), that <see cref="AacDecoder"/> can decode: from ADTS frames, or
+    /// from the access units of <see cref="LoasFrameReader"/> when <see cref="Latm"/> is set.
+    /// </summary>
     public bool IsDecodable => Container is AacContainer.Adts or AacContainer.MpegTs && Sbr is not null && Problem is null && Codec == "AAC";
 
     /// <summary>The PCM rate the decoder plays: twice the core rate with implicit SBR (ADTS and MPEG-TS are always implicit), else the core rate.</summary>
@@ -49,7 +54,7 @@ public sealed record AacStreamInfo(
             ? string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $" core {SampleRate / 1000.0:0.###} kHz {Channels} ch → {OutputSampleRate / 1000.0:0.###} kHz {OutputChannels} ch")
             : string.Create(System.Globalization.CultureInfo.InvariantCulture, $" {SampleRate / 1000.0:0.###} kHz {Channels} ch");
-        return $"{Container} {kind}{layout}" + (Problem is null ? "" : $" ({Problem})");
+        return $"{Container}{(Latm ? " LATM" : "")} {kind}{layout}" + (Problem is null ? "" : $" ({Problem})");
     }
 }
 
@@ -159,7 +164,59 @@ public static class AacStreamInspector
 
         if (container == AacContainer.MpegTs)
         {
-            TransportStreamDemuxer demuxer = new(Feed, reader.MarkDiscontinuity);
+            LoasFrameReader loas = new();
+            AudioSpecificConfig? latmConfig = null;
+            // LATM access units carry their configuration in band: the first one configures the decoder, and the inspection stops at a change.
+            void FeedLatm(ReadOnlySpan<byte> elementary)
+            {
+                // An empty call (after Complete) still reads what is buffered.
+                do
+                {
+                    if (!Wanted()) return;
+                    Span<byte> room = loas.GetWriteBuffer();
+                    int copy = Math.Min(room.Length, elementary.Length);
+                    elementary[..copy].CopyTo(room);
+                    loas.Advance(copy);
+                    elementary = elementary[copy..];
+                    try
+                    {
+                        while (Wanted() && loas.TryRead(out ReadOnlySpan<byte> unit))
+                        {
+                            if (loas.ConfigVersion != 1) return;
+                            if (latmConfig is null)
+                            {
+                                latmConfig = AudioSpecificConfig.Parse(loas.AudioSpecificConfig);
+                                decoder.Configure(loas.AudioSpecificConfig);
+                            }
+                            decoded++;
+                            try
+                            {
+                                decoder.Decode(unit);
+                            }
+                            catch (AacException exception)
+                            {
+                                problem ??= exception.Message;
+                            }
+                        }
+                    }
+                    catch (Exception exception) when (exception is NotSupportedException or InvalidDataException)
+                    {
+                        problem ??= exception.Message;
+                        return;
+                    }
+                }
+                while (!elementary.IsEmpty);
+            }
+            TransportStreamDemuxer? demuxer = null;
+            demuxer = new TransportStreamDemuxer(bytes =>
+            {
+                if (demuxer!.Kind == TransportAudioKind.AacLatm) FeedLatm(bytes);
+                else Feed(bytes);
+            }, () =>
+            {
+                reader.MarkDiscontinuity();
+                loas.MarkDiscontinuity();
+            });
             demuxer.Push(data);
             demuxer.Complete();
             switch (demuxer.Kind)
@@ -171,7 +228,14 @@ public static class AacStreamInspector
                 case TransportAudioKind.Ac3:
                     return new AacStreamInfo(container, "AC-3", 0, 0, 0, null, null);
                 case TransportAudioKind.AacLatm:
-                    return new AacStreamInfo(container, "AAC", 0, 0, 0, null, "AAC in LATM is not supported");
+                    loas.Complete();
+                    FeedLatm([]);
+                    if (latmConfig is null) return new AacStreamInfo(container, "AAC", 0, 0, 0, null, problem ?? "no LATM access units found", Latm: true);
+                    bool latmSbr = decoder.SbrSignaled || latmConfig.Sbr == true;
+                    AacStatistics latmStatistics = decoder.Statistics;
+                    bool latmPs = latmSbr && (latmStatistics.PsDataFrames > 0 || latmStatistics.PsHeaderlessBeforeActivation > 0 || latmConfig.Ps == true);
+                    int latmChannels = decoder.Channels > 0 ? decoder.Channels : latmConfig.Channels;
+                    return new AacStreamInfo(container, "AAC", latmConfig.CoreObjectType, latmConfig.SampleRate, latmChannels, latmSbr, problem, latmPs, true);
                 default:
                     return new AacStreamInfo(container, "", 0, 0, 0, null, "no readable audio stream");
             }

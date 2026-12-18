@@ -9,7 +9,7 @@ public enum TransportAudioKind
     /// <summary>AAC in ADTS frames (stream_type 0x0F): feed the output to <see cref="AdtsFrameReader"/>.</summary>
     AacAdts,
 
-    /// <summary>AAC in LATM/LOAS (stream_type 0x11), which this library does not parse.</summary>
+    /// <summary>AAC in LATM/LOAS (stream_type 0x11): feed the output to <see cref="LoasFrameReader"/>.</summary>
     AacLatm,
 
     /// <summary>MPEG-1/2 audio (stream_type 0x03 or 0x04): MP3 and its layers.</summary>

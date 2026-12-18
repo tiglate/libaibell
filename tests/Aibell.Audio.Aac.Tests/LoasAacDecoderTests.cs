@@ -372,6 +372,108 @@ public sealed class LoasAacDecoderTests
         Assert.That(frames, Is.EqualTo(decoder.TotalFrames));
     }
 
+    // Everything the live reader gives for `data` written `chunk` bytes at a time: each access unit with its configuration version and bytes.
+    private static List<(byte[] Unit, int Version, byte[] Config)> Live(byte[] data, int chunk, LoasFrameReader? reader = null)
+    {
+        reader ??= new LoasFrameReader();
+        List<(byte[], int, byte[])> units = [];
+        void Drain()
+        {
+            while (reader.TryRead(out ReadOnlySpan<byte> unit)) units.Add((unit.ToArray(), reader.ConfigVersion, reader.AudioSpecificConfig.ToArray()));
+        }
+        for (int at = 0; at < data.Length;)
+        {
+            Span<byte> room = reader.GetWriteBuffer();
+            int count = Math.Min(Math.Min(chunk, room.Length), data.Length - at);
+            data.AsSpan(at, count).CopyTo(room);
+            reader.Advance(count);
+            at += count;
+            Drain();
+        }
+        reader.Complete();
+        Drain();
+        return units;
+    }
+
+    [TestCase("aac", "ms_22k_stereo", "ms_22k_stereo", 1)]
+    [TestCase("aac", "ms_22k_stereo", "ms_22k_stereo_smc1", 333)]
+    [TestCase("aac-he", "noise_44k_ps", "noise_44k_ps", 5000)]
+    [TestCase("aac-pce", "config_40", "config_40", 4096)]
+    public void LiveReader_GivesTheAccessUnitsOfTheSource(string folder, string source, string name, int chunk)
+    {
+        List<byte[]> expected = Units(folder, source + ".aac").Units;
+        LoasFrameReader reader = new();
+        List<(byte[] Unit, int Version, byte[] Config)> units = Live(File.ReadAllBytes(Fixture("latm", name + ".latm")), chunk, reader);
+        Assert.That(units.Select(u => u.Unit), Is.EqualTo(expected));
+        Assert.That(units.Select(u => u.Version), Is.All.EqualTo(1));
+        Assert.That((reader.SkippedBytes, reader.Frames, reader.TakeGap()), Is.EqualTo((0L, (long)expected.Count, false)));
+        if (folder == "aac") Assert.That(units[0].Config, Is.EqualTo(Units(folder, source + ".aac").Config));
+    }
+
+    [Test]
+    public void LiveReader_AccessUnits_DecodeLikeTheAdtsFrames()
+    {
+        byte[] file = File.ReadAllBytes(Fixture("aac", "ms_22k_stereo.aac"));
+        AdtsFrameReader adts = new();
+        file.CopyTo(adts.GetWriteBuffer());
+        adts.Advance(file.Length);
+        adts.Complete();
+        AacDecoder fromAdts = new();
+        List<float> expected = [];
+        float[] stereo = new float[2 * 2048];
+        while (adts.TryRead(out AdtsHeader header, out ReadOnlySpan<byte> payload))
+        {
+            fromAdts.Decode(header, payload);
+            expected.AddRange(stereo.AsSpan(0, fromAdts.MixToStereo(stereo) * 2).ToArray());
+        }
+
+        List<(byte[] Unit, int Version, byte[] Config)> units = Live(File.ReadAllBytes(Fixture("latm", "ms_22k_stereo.latm")), 700);
+        AacDecoder fromLatm = new();
+        Assert.Throws<InvalidOperationException>(() => fromLatm.Decode(units[0].Unit));
+        fromLatm.Configure(units[0].Config);
+        List<float> decoded = [];
+        foreach ((byte[] unit, _, _) in units)
+        {
+            fromLatm.Decode(unit);
+            decoded.AddRange(stereo.AsSpan(0, fromLatm.MixToStereo(stereo) * 2).ToArray());
+        }
+        Assert.That(decoded, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void LiveReader_CountsConfigurationChanges_AndSkipsJunk()
+    {
+        int[] counts = [.. Chain.Select(name => Live(File.ReadAllBytes(Fixture("latm", name + ".latm")), 4096).Count)];
+        byte[] junk = new byte[500];
+        LoasFrameReader reader = new();
+        List<(byte[] Unit, int Version, byte[] Config)> units = Live([.. junk, .. Chained()], 1000, reader);
+        Assert.That(units.GroupBy(u => u.Version).Select(g => (g.Key, g.Count())), Is.EqualTo(counts.Select((c, i) => (i + 1, c))));
+        Assert.That(reader.SkippedBytes, Is.EqualTo(junk.Length));
+        Assert.That(reader.TakeGap(), Is.True);
+        Assert.That(reader.TakeGap(), Is.False);
+
+        // A hole: what was buffered is dropped, and the elements after it, which mostly reuse the configuration already read (FFmpeg repeats
+        // it every 20 elements), play on with it. They are the end of the source's access units.
+        byte[] file = File.ReadAllBytes(Fixture("latm", "ms_22k_stereo.latm"));
+        List<byte[]> all = Units("aac", "ms_22k_stereo.aac").Units;
+        LoasFrameReader holed = new();
+        List<byte[]> seen = [];
+        file.AsSpan(0, 1000).CopyTo(holed.GetWriteBuffer());
+        holed.Advance(1000);
+        while (holed.TryRead(out ReadOnlySpan<byte> unit)) seen.Add(unit.ToArray());
+        holed.MarkDiscontinuity();
+        Assert.That(holed.TakeGap(), Is.True);
+        int resume = file.Length / 3;
+        List<(byte[] Unit, int Version, byte[] Config)> after = Live(file[resume..], 999, holed);
+        Assert.That(seen, Is.Not.Empty);
+        Assert.That(after.Count, Is.GreaterThan(all.Count / 2));
+        Assert.That(after.Select(u => u.Unit), Is.EqualTo(all[^after.Count..]));
+        Assert.That(after.Select(u => u.Version), Is.All.EqualTo(1));
+
+        Assert.Throws<NotSupportedException>(() => Live(Stream(new Mux(Programs: 1), "aac", "ms_22k_stereo.aac"), 4096));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new LoasFrameReader().Advance(-1));
+    }
+
     [Test]
     public void UnsupportedMultiplexes_AreRefused()
     {
