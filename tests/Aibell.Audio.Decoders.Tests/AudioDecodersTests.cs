@@ -79,6 +79,17 @@ public class AudioDecodersTests
         AssertPlays(decoder);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Open_PlaysMaceInQuickTime(bool ftyp)
+    {
+        byte[] packets = new byte[4 * 1000];
+        new Random(1).NextBytes(packets);
+        byte[] movie = Aibell.Audio.Core.Tests.QuickTimeMaceBuilder.Build("MAC3", 2, 22050, packets, true, 4 * 256, ftyp: ftyp);
+        using IAudioDecoder decoder = AudioDecoders.Open(new MemoryStream(movie));
+        Assert.That((decoder.Channels, decoder.SampleRate, decoder.TotalFrames), Is.EqualTo((2, 22050, 6000L)));
+    }
+
     [Test]
     public void Open_PlaysDsdFiles()
     {

@@ -6,9 +6,10 @@ namespace Aibell.Audio.Aiff;
 
 /// <summary>
 /// AIFF and AIFF-C reader: big-endian and little-endian (sowt) signed integer PCM (8 to 32 bits), unsigned 8-bit PCM (raw),
-/// IEEE float (32 and 64 bits), A-law and mu-law, Apple's IMA 4:1 ADPCM (ima4) and GSM 06.10 ('GSM ', see <see cref="Gsm610BlockCodec"/>). Works on
-/// forward-only streams (an unknown data size runs to the end of the stream) and seeks exactly when the stream can seek (GSM from a decoder state saved while decoding, see Gsm610SeekPoints). Format reference: Apple Computer's Audio Interchange File Format
-/// (AIFF) v1.3, AIFF-C (1991), Apple's Sound Manager documentation (ima4), the IMA ADPCM recommended practice and ITU-T G.711.
+/// IEEE float (32 and 64 bits), A-law and mu-law, Apple's IMA 4:1 ADPCM (ima4), MACE 3:1 and 6:1 ('MAC3', 'MAC6') and GSM 06.10 ('GSM ', see
+/// <see cref="Gsm610BlockCodec"/>). Works on forward-only streams (an unknown data size runs to the end of the stream) and seeks exactly when
+/// the stream can seek (GSM and MACE from a decoder state saved while decoding). Format reference: Apple Computer's Audio Interchange File
+/// Format (AIFF) v1.3, AIFF-C (1991), Apple's Sound Manager documentation (ima4), the IMA ADPCM recommended practice and ITU-T G.711.
 /// </summary>
 public sealed class AiffDecoder : IAudioDecoder, IAudioTagSource
 {
@@ -30,6 +31,10 @@ public sealed class AiffDecoder : IAudioDecoder, IAudioTagSource
     private const uint TagMuLawUpper = 0x554C4157;
     private const uint TagIma4 = 0x696D6134;
     private const uint TagGsm = 0x47534D20;
+    private const uint TagMac3 = 0x4D414333;
+    private const uint TagMac3Lower = 0x6D616333;
+    private const uint TagMac6 = 0x4D414336;
+    private const uint TagMac6Lower = 0x6D616336;
 
     private readonly Stream stream;
     private readonly int blockAlign;
@@ -43,7 +48,7 @@ public sealed class AiffDecoder : IAudioDecoder, IAudioTagSource
     private int rawOffset;
     private bool disposed;
 
-    // ima4: blockAlign is one packet per channel and the codec holds the decoded packet.
+    // ima4 and MACE: blockAlign is one packet per channel and the codec holds the decoded packet.
     private readonly BlockCodec? codec;
     private readonly long dataLength;
 
@@ -310,6 +315,19 @@ public sealed class AiffDecoder : IAudioDecoder, IAudioTagSource
             if (known && numSampleFrames is > 0 and < UnknownSize) length = Math.Min(length, (long)numSampleFrames * packet);
             if (known && StreamLength.TryGet(stream, out long remaining)) length = Math.Clamp(length, 0, remaining - dataStart);
             return new AiffDecoder(stream, sampleRate, channels, packet, default, dataStart, length, known, new Ima4Codec(channels));
+        }
+        if (compression is TagMac3 or TagMac3Lower or TagMac6 or TagMac6Lower)
+        {
+            // MACE: numSampleFrames counts blocks of 6 frames, one 2-byte (3:1) or 1-byte (6:1) packet per channel.
+            if (channels > 2) throw new NotSupportedException("MACE of more than two channels is not supported.");
+            bool sixToOne = compression is TagMac6 or TagMac6Lower;
+            int block = (sixToOne ? 1 : 2) * channels;
+            long length = ssndPayloadLength;
+            if (known && numSampleFrames is > 0 and < UnknownSize) length = Math.Min(length, (long)numSampleFrames * block);
+            bool lengthKnown = StreamLength.TryGet(stream, out long end);
+            if (known && lengthKnown) length = Math.Clamp(length, 0, end - dataStart);
+            long blocks = known ? length / block : lengthKnown ? (end - dataStart) / block : -1;
+            return new AiffDecoder(stream, sampleRate, channels, block, default, dataStart, length, known, new MaceCodec(channels, sixToOne, blocks));
         }
         if (compression == TagGsm)
         {

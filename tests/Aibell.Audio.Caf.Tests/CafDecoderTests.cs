@@ -357,7 +357,7 @@ public class CafDecoderTests
     [Test]
     public void UnsupportedFormatsAndStreams_AreRefused()
     {
-        foreach (string format in new[] { "MAC3", "MAC6", "ac-3" })
+        foreach (string format in new[] { "QDMC", "Qclp", "ac-3" })
         {
             byte[] file = new CafBuilder().Desc(format, 48000, 0, 0, 960, 2, 0).Data(new byte[100]).ToArray();
             Assert.Throws<NotSupportedException>(() => CafDecoder.Open(new MemoryStream(file)), format);

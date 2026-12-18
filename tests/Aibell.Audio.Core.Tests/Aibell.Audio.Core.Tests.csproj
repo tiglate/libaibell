@@ -26,4 +26,7 @@
     <None Include="../fixtures/gsm/*" Link="fixtures/gsm/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/mp4-encrypted/gsm-*" Link="fixtures/mp4-encrypted/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Aibell.Audio.Aiff.Tests/FFmpegPcm.cs" Link="Shared/FFmpegPcm.cs" />
+  </ItemGroup>
 </Project>
