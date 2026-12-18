@@ -50,6 +50,22 @@ public class AudioDecodersTests
     }
 
     [Test]
+    public void Open_LoasWhoseConfigurationChanges_CanFollowTheChange()
+    {
+        // Two LOAS files one after the other: 22.05 kHz stereo, then 4.0. The dispatcher's decoder passes FollowFormatChanges through.
+        string folder = Path.Combine(TestContext.CurrentContext.TestDirectory, "fixtures", "latm");
+        byte[] chained = [.. File.ReadAllBytes(Path.Combine(folder, "ms_22k_stereo.latm")), .. File.ReadAllBytes(Path.Combine(folder, "config_40.latm"))];
+        using IAudioDecoder decoder = AudioDecoders.Open(new MemoryStream(chained));
+        Assert.That(decoder.FollowFormatChanges(), Is.True);
+        float[] buffer = new float[1024 * 8];
+        while (decoder.Read(buffer, 1024) > 0)
+        {
+        }
+        Assert.That((decoder.FormatVersion, decoder.Channels), Is.EqualTo((1, 4)));
+        Assert.That(decoder.Read(buffer, 1024), Is.GreaterThan(0));
+    }
+
+    [Test]
     public void Open_PlaysMatroska()
     {
         // MatroskaDecoder.Open returns the decoder of the track's codec.

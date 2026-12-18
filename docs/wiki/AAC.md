@@ -106,8 +106,8 @@ fit, are skipped and counted in `SkippedBytes`. The stream must be seekable.
 A broadcast can change its AudioSpecificConfig part-way: stereo to 5.1 when a film starts, say. Each stretch of one configuration is
 decoded from a fresh decoder, and `Configurations` says how many there are. By default a stretch of another rate or channel count is
 converted to the first one's format, as chained Vorbis links are. A player that calls `FollowFormatChanges()` before reading gets every
-stretch in its own format instead, with `Read` returning 0 once at each change (see
-[Streams whose format changes](../articles/playback.md#streams-whose-format-changes)).
+stretch in its own format instead, with `Read` returning 0 once at each change and `FormatVersion` already describing the stretch that
+follows (the playback guide's "Streams whose format changes" shows the loop).
 
 ### Live LOAS streams
 
