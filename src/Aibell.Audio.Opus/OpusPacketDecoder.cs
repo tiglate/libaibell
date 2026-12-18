@@ -7,7 +7,7 @@ namespace Aibell.Audio.Opus;
 /// <summary>
 /// Decodes single Opus packets (RFC 6716) to 48 kHz interleaved float, for Opus that does not come in an Ogg or MP4 file: RTP (RFC 7587),
 /// WebRTC, or a container of your own. SILK, CELT and hybrid packets, 5 ms redundancy frames, mode transitions, DTX and packet loss concealment
-/// are supported; in-band forward error correction (decoding a lost packet from the LBRR data of the next one) is not.
+/// and in-band forward error correction (<see cref="Recover"/>: decoding a lost packet from the LBRR data of the next one) are supported.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -125,6 +125,36 @@ public sealed class OpusPacketDecoder
             pcm.AsSpan(0, decoded * Channels).CopyTo(destination[(done * Channels)..]);
             done += decoded;
         }
+        return frames;
+    }
+
+    /// <summary>
+    /// Fills in for a lost packet from the in-band forward error correction of the packet after it (RFC 6716 sections 2.1.7 and 4.2.4): a
+    /// SILK or hybrid encoder with FEC enabled re-codes each frame at a lower rate in the next packet. The samples before the last frame's worth
+    /// of the gap are concealed, and that last stretch is decoded from <paramref name="nextPacket"/>'s LBRR data; when it carries none (a CELT
+    /// packet, or FEC was off) the whole gap is concealed as by <see cref="Conceal"/>. Call <see cref="Decode"/> with
+    /// <paramref name="nextPacket"/> afterwards, as usual.
+    /// </summary>
+    /// <param name="nextPacket">The packet received after the lost one, which is not consumed.</param>
+    /// <param name="destination">Receives the interleaved samples.</param>
+    /// <param name="frames">The samples per channel missing: a multiple of 120, at most <see cref="MaxFramesPerPacket"/>.</param>
+    /// <returns><paramref name="frames"/>: the samples per channel written.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frames"/> is out of range or not a multiple of 120.</exception>
+    /// <exception cref="ArgumentException"><paramref name="nextPacket"/> is empty, or <paramref name="destination"/> is too small.</exception>
+    /// <exception cref="InvalidDataException"><paramref name="nextPacket"/> is not valid Opus.</exception>
+    public int Recover(ReadOnlySpan<byte> nextPacket, Span<float> destination, int frames)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(frames, MinConcealFrames);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(frames, MaxFramesPerPacket);
+        if (frames % MinConcealFrames != 0) throw new ArgumentOutOfRangeException(nameof(frames), frames, "Concealment works in 2.5 ms (120-sample) steps.");
+        if (nextPacket.IsEmpty) throw new ArgumentException("The next packet is empty; conceal the gap with Conceal.", nameof(nextPacket));
+        if (destination.Length < frames * Channels) throw new ArgumentException($"The destination needs room for {frames * Channels} samples.", nameof(destination));
+        if (GetFrameCount(nextPacket) < 0) throw new InvalidDataException("This is not a valid Opus packet.");
+        if (nextPacket.Length > packet.Length) packet = new byte[nextPacket.Length];
+        nextPacket.CopyTo(packet);
+        int decoded = decoder.DecodeFec(packet, 0, nextPacket.Length, false, out _, pcm, 0, frames);
+        if (decoded < 0) return Conceal(destination, frames);
+        pcm.AsSpan(0, frames * Channels).CopyTo(destination);
         return frames;
     }
 

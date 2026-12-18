@@ -191,6 +191,14 @@ first audio packets on the setup header's page. `floor0_stereo.f32.gz` is libvor
 and then `gzip -9 -n`. (`oggdec` stops early on such streams; GStreamer decodes them in full.) A real floor-0 recording from 2000
 (libVorbis beta 1/2, 5 min 7 s) was also checked against the same decoder during development: same length, 92 dB SNR. It is not committed.
 
+## Opus in-band FEC
+
+`opus/fec_silk_wb.opus` (SILK-only wideband, mono, 32 kbit/s) and `opus/fec_hybrid_stereo.opus` (hybrid, 40 kbit/s) are encoded by FFmpeg's
+libopus with forward error correction on (`-fec 1 -packet_loss 20`), from a synthetic voiced signal. `generate-opus-fec.sh` compiles a small C
+helper against libopus that drops two packets, the first at or after audio packets 10 and 30 whose successor carries LBRR data for them (found
+by decoding both ways from a copy of the decoder state), lists them in `<name>.lost.txt`, and stores libopus's decode with each recovered by
+`opus_decode(..., decode_fec = 1)` as `<name>.lost.f32.gz` (no pre-skip or end trimming).
+
 ## Ambisonic Opus
 
 `opus-ambisonics/` holds Ogg Opus files with channel mapping families 2 and 3 (RFC 8486): first-order ambisonics (`family2_foa`,

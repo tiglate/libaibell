@@ -55,6 +55,22 @@ internal sealed class OpusMultistream
         return frames;
     }
 
+    // Recovers `frames` lost samples from the forward error correction of the packet that follows them, in every stream.
+    public int DecodeFec(byte[] packetBuffer, int length, int frames, float[] pcm)
+    {
+        if (direct) return decoders[0].DecodeFec(packetBuffer, 0, length, false, out _, pcm, 0, frames);
+        int offset = 0;
+        for (int s = 0; s < decoders.Length; s++)
+        {
+            if (offset >= length) return -1;
+            int decoded = decoders[s].DecodeFec(packetBuffer, offset, length - offset, s < decoders.Length - 1, out int used, streamPcm[s], 0, frames);
+            if (decoded != frames) return -1;
+            offset += used;
+        }
+        Assemble(frames, pcm);
+        return frames;
+    }
+
     // Conceals a lost stretch in every stream.
     public int Conceal(int chunk, float[] pcm)
     {

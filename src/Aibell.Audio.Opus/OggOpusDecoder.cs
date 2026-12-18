@@ -4,7 +4,7 @@ namespace Aibell.Audio.Opus;
 
 /// <summary>
 /// Ogg Opus decoder (RFC 7845 on top of the Opus codec of RFC 6716): mono and stereo streams (channel mapping family 0) and the multistream layouts of families 1 (surround, up to 8 channels, output in WAVE order) and 255 (discrete channels), the ambisonics of families 2 and 3 (RFC 8486; family 3 through its demixing matrix), pre-skip and output gain from the
-/// identification header, end-of-stream trimming by granule position, concealment of lost pages, chained streams with the same channel count, and seeking by bisecting the pages with an
+/// identification header, end-of-stream trimming by granule position, concealment of lost pages (their last packet recovered from the in-band FEC of the packet after them when it has some), chained streams with the same channel count, and seeking by bisecting the pages with an
 /// 80 ms pre-roll. The links of a chained stream are found at open by bisecting the file for each link's end, so <see cref="TotalFrames"/> covers
 /// the chain and a seek goes straight to its link. Output is 48 kHz. Decoding allocates nothing once the stream is open (seeking into a later link of
 /// a chain does).
@@ -419,8 +419,10 @@ public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
     // Produces up to 20 ms of concealment. False when nothing was produced.
     private bool Conceal()
     {
-        int chunk = (int)Math.Min(concealRemaining, ConcealChunk);
-        int frames = multistream.Conceal(chunk, pcm);
+        int frames = -1;
+        // The last stretch of the gap is recovered from the in-band forward error correction of the packet after it, when it has some.
+        if (havePending && concealRemaining <= OpusDecoder.MaxPacketFrames) frames = multistream.DecodeFec(packetBuffer, pendingLength, (int)concealRemaining, pcm);
+        if (frames <= 0) frames = multistream.Conceal((int)Math.Min(concealRemaining, ConcealChunk), pcm);
         if (frames <= 0)
         {
             concealRemaining = 0;

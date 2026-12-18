@@ -238,6 +238,22 @@ public class OggOpusBehaviourTests
         return writer.ToArray();
     }
 
+    // A hybrid packet's LBRR data covers its SILK band only, and the CELT band is concealed, which is not normative: close, not exact.
+    [TestCase("fec_silk_wb", 1, 80)]
+    [TestCase("fec_hybrid_stereo", 2, 50)]
+    public void LostPages_AreRecoveredFromTheInBandFecOfTheNextPacket(string name, int channels, double snrDb)
+    {
+        // One packet per page; the packets the reference lost are left out, which libopus recovered with FEC from the packet after each.
+        List<byte[]> packets = Packets(name + ".opus");
+        List<byte[]> audio = packets.Skip(2).ToList();
+        int preSkip = packets[0][10] | packets[0][11] << 8;
+        using OggOpusDecoder decoder = OggOpusDecoder.Open(new MemoryStream(MuxWithLostPages(packets[0], audio, 1, OpusFecTests.LostPackets(name))));
+        float[] decoded = OpusFixtureTests.DecodeAll(decoder);
+        float[] reference = OpusFixtureTests.Reference(name + ".lost")[(preSkip * channels)..];
+        Assert.That(decoded, Has.Length.EqualTo(reference.Length));
+        Assert.That(OpusFixtureTests.SnrDb(decoded, reference), Is.GreaterThan(snrDb));
+    }
+
     private static List<byte[]> SurroundPackets(string name)
     {
         List<byte[]> packets = [];
