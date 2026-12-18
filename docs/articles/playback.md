@@ -512,6 +512,30 @@ dotnet run -- song.mid naudio      # Windows, through NAudio
 
 All of them take the same thing the sinks above take: interleaved float frames at `decoder.SampleRate`.
 
+## Streams whose format changes
+
+A chained Ogg Vorbis file can change sample rate or channel count from one link to the next. By default the decoder converts every link
+to the first one's format, so the loops above need nothing more. A player that would rather reopen its device at each change asks for
+the links in their own format before it starts reading, and treats a `Read` that returns 0 with a new `FormatVersion` as a change rather
+than the end:
+
+```csharp
+using IAudioDecoder decoder = AudioDecoders.Open(File.OpenRead(path));
+bool follows = decoder.FollowFormatChanges(); // false for every format whose output cannot change
+while (true)
+{
+    float[] buffer = new float[2048 * decoder.Channels];
+    int version = decoder.FormatVersion;
+    // Open the device at decoder.SampleRate and decoder.Channels here.
+    int frames;
+    while ((frames = decoder.Read(buffer, 2048)) > 0)
+    {
+        // Play buffer[..(frames * decoder.Channels)].
+    }
+    if (decoder.FormatVersion == version) break; // the end of the stream
+}
+```
+
 ## See also
 
 - [Getting started](getting-started.md) — opening files and the ownership rules

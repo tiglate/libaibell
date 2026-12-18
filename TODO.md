@@ -73,11 +73,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 - [ ] 🎵 In-band forward error correction (recovering a lost packet from the LBRR data of the next one) is not decoded: a lost packet is
       concealed.
 
-## Vorbis — `Aibell.Audio.Vorbis`
-
-- [ ] 🧰 A chained link with another sample rate or channel count is converted to the first link's format (resampled, and folded through
-      stereo when the channel count differs); it cannot be played in its own format through `IAudioDecoder`.
-
 ## WMA — `Aibell.Audio.Wma`
 
 - [ ] 🎵 WMA Pro, WMA Lossless and WMA Voice are refused.
@@ -160,7 +155,6 @@ estimates are rough and were made without prototyping.
 | 29 | LOAS/LATM: live streams, MPEG-TS inspection, other payloads, changing configurations, StreamMuxConfig CRC | AAC | M | ★ | Y | Only matters for broadcast and MPEG-TS |
 | 30 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Y | Family 2 is easy; family 3 adds a demixing matrix |
 | 31 | Opus in-band forward error correction | Opus | M | ★ | Y | Only matters when packets are lost; they are concealed today |
-| 32 | Play chained links in their own format | Vorbis | M | ★ | Y | Needs a way for `IAudioDecoder` to report a format change; today links are converted to the first one's |
 | 33 | Tag live files with unknown-size elements other than Clusters, and move more than 64 MiB after the Segment | Matroska | M | ★ | Y |  |
 | 34 | Play ordered editions as their own timeline | Matroska | M | ★ | Y | `MatroskaChapters.Read` already lists them |
 | 35 | Submit rips to AccurateRip | CDDA | M | ★ | N | Lookup and verification exist; the submission protocol is not published |

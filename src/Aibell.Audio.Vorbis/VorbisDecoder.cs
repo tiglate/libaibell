@@ -16,6 +16,7 @@ namespace Aibell.Audio.Vorbis;
 /// channels (both sides averaged for mono; front left and right, the rest silent, for more than two). Starting a link allocates. A link whose
 /// rate differs from the first's by more than <see cref="AudioResampler.MaxRatio"/> times ends the stream. A converted link lasts as many
 /// frames as the resampler gives for it (its length times the rate ratio, rounded up), and each converted link is resampled on its own.
+/// <see cref="FollowFormatChanges"/>, called before playback starts, plays every link in its own format instead.
 /// </remarks>
 public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
 {
@@ -39,7 +40,14 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     // The links of a chained stream (null when there is one link, or the stream cannot seek): where each starts and ends, its format and
     // length, and where it starts in the output.
     private readonly LinkInfo[]? links;
-    private readonly long totalFrames;
+    // How many of the links play: a link the converter cannot reach ends the stream unless format changes are followed.
+    private int linkCount;
+    private long totalFrames;
+
+    // Set by FollowFormatChanges: each link plays in its own format, and FormatVersion counts the changes.
+    private bool follow;
+    private int formatVersion;
+    private bool started;
 
     // The link playing: its stream, the page where its audio starts and the end of its pages, for seeking within it.
     private uint linkSerial;
@@ -76,31 +84,64 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
         firstSerial = linkSerial = packets.SerialNumber;
         streamEnd = linkEnd = packets.CanSeek ? packets.Pages.Length : -1;
         this.links = links;
-        if (links is not null)
-        {
-            long position = 0;
-            foreach (LinkInfo link in links)
-            {
-                link.OutputStart = position;
-                link.OutputFrames = OutputFrames(link.Frames, link.SampleRate);
-                position += link.OutputFrames;
-            }
-            totalFrames = position;
-        }
         this.totalFrames = totalFrames;
+        LayOutLinks();
     }
 
-    // A link's length at the output rate: what the resampler gives for it (every input frame has an output frame at or after its time).
-    private long OutputFrames(long frames, int rate) => rate == SampleRate ? frames : (long)(((Int128)frames * SampleRate + rate - 1) / rate);
+    // Places the links in the output: converted links last as long at the first link's rate as the resampler makes them, and followed ones
+    // keep their own length.
+    private void LayOutLinks()
+    {
+        if (links is null) return;
+        long position = 0;
+        int first = firstIdentification.SampleRate;
+        linkCount = 0;
+        foreach (LinkInfo link in links)
+        {
+            int rate = link.SampleRate;
+            if (!follow && ((long)rate * AudioResampler.MaxRatio < first || (long)first * AudioResampler.MaxRatio < rate)) break;
+            link.OutputStart = position;
+            // A link's length at the output rate: what the resampler gives for it (every input frame has an output frame at or after its time).
+            link.OutputFrames = follow || rate == first ? link.Frames : (long)(((Int128)link.Frames * first + rate - 1) / rate);
+            position += link.OutputFrames;
+            linkCount++;
+        }
+        totalFrames = position;
+    }
 
-    /// <inheritdoc />
-    public int SampleRate => firstIdentification.SampleRate;
+    /// <summary>The sample rate of the output: the first link's, or the link playing when format changes are followed.</summary>
+    public int SampleRate => follow ? identification.SampleRate : firstIdentification.SampleRate;
 
-    /// <inheritdoc />
-    public int Channels => firstIdentification.Channels;
+    /// <summary>The channel count of the output: the first link's, or the link playing when format changes are followed.</summary>
+    public int Channels => follow ? identification.Channels : firstIdentification.Channels;
 
-    /// <summary>The length in frames: of the whole chain for a chained stream, with converted links counted at the output rate; -1 when unknown.</summary>
+    /// <summary>
+    /// The length in frames: of the whole chain for a chained stream, with converted links counted at the output rate (or, when format changes are
+    /// followed, each link in its own frames); -1 when unknown.
+    /// </summary>
     public long TotalFrames => totalFrames;
+
+    /// <summary>
+    /// Plays every link of a chained stream in its own sample rate and channel count instead of converting it to the first link's format. At a
+    /// link of another format <see cref="Read"/> returns 0 once, with <see cref="SampleRate"/>, <see cref="Channels"/> and
+    /// <see cref="FormatVersion"/> already describing the link that follows. <see cref="TotalFrames"/> and <see cref="Seek"/> then count each
+    /// link in its own frames, and a link whose rate the converter could not reach plays too.
+    /// </summary>
+    /// <returns>True: Vorbis can follow format changes.</returns>
+    /// <exception cref="InvalidOperationException"><see cref="Read"/> or <see cref="Seek"/> has already been called.</exception>
+    /// <exception cref="ObjectDisposedException">The decoder has been disposed.</exception>
+    public bool FollowFormatChanges()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (follow) return true;
+        if (started) throw new InvalidOperationException("Format changes must be followed from the start, before the first Read or Seek.");
+        follow = true;
+        LayOutLinks();
+        return true;
+    }
+
+    /// <summary>The number of format changes so far: it grows by one each time <see cref="SampleRate"/> or <see cref="Channels"/> changes.</summary>
+    public int FormatVersion => formatVersion;
 
     /// <summary>
     /// The tags of the comment header (Vorbis I section 5), with any <c>METADATA_BLOCK_PICTURE</c> pictures; those of the first link of a chained
@@ -156,7 +197,7 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
             if (OggSeeker.FindLastPage(packets.Pages, packets.SerialNumber, audioStart, length, out OggPageHeader last, out bool foreignAfter))
             {
                 if (!foreignAfter) total = last.Granule;
-                else links = ReadLinks(packets, identification, length);
+                else links = ReadLinks(packets, length);
             }
             packets.SeekToPage(audioStart);
         }
@@ -170,6 +211,7 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     public int Read(Span<float> destination, int frames)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        started = true;
         int channels = Channels;
         int produced = 0;
         while (produced < frames)
@@ -195,6 +237,13 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
             }
             if (pcmStart >= pcmEnd && !DecodeNext())
             {
+                if (follow && pendingLink is not null)
+                {
+                    // A link of another format (one of the same format goes on inside DecodeNext): what came before it is returned
+                    // first, then a call that returns nothing starts it.
+                    if (produced == 0) StartPendingLink();
+                    break;
+                }
                 if (!StartPendingLink()) break;
                 continue;
             }
@@ -212,6 +261,7 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     {
         if (pendingLink is not { } link) return false;
         pendingLink = null;
+        VorbisIdentification previous = identification;
         identification = link.Identification;
         synthesizer = new VorbisSynthesizer(link.Identification, link.Setup);
         decodedEnd = 0;
@@ -229,6 +279,11 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
                 linkEnd = info.Pages.End;
                 break;
             }
+        }
+        if (follow)
+        {
+            if (link.Identification.SampleRate != previous.SampleRate || link.Identification.Channels != previous.Channels) formatVersion++;
+            return true;
         }
         if (link.Identification.SampleRate == SampleRate && link.Identification.Channels == Channels) return true;
         int rate = link.Identification.SampleRate;
@@ -312,9 +367,9 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
         }
     }
 
-    // The links of a chained stream with their formats (read from each link's identification header), up to the first that is not Vorbis or
-    // that the converter could not reach, where playback ends too; null when the chain cannot be mapped.
-    private static LinkInfo[]? ReadLinks(OggPacketReader packets, VorbisIdentification first, long length)
+    // The links of a chained stream with their formats (read from each link's identification header), up to the first that is not Vorbis,
+    // where playback ends too; null when the chain cannot be mapped.
+    private static LinkInfo[]? ReadLinks(OggPacketReader packets, long length)
     {
         OggPageReader pages = packets.Pages;
         // The first link starts at the first page of the followed stream, found again from the start of the data.
@@ -344,7 +399,6 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
             {
                 break;
             }
-            if ((long)format.SampleRate * AudioResampler.MaxRatio < first.SampleRate || (long)first.SampleRate * AudioResampler.MaxRatio < format.SampleRate) break;
             links.Add(new LinkInfo(link, format.SampleRate, format.Channels, Math.Max(0, link.LastGranule)));
         }
         return links.Count == 0 ? null : [.. links];
@@ -354,7 +408,16 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     public bool Seek(long frame)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        started = true;
         if (!packets.CanSeek || frame < 0 || audioStart < 0) return false;
+        (int rate, int channels) = (SampleRate, Channels);
+        bool done = SeekTo(frame);
+        if (SampleRate != rate || Channels != channels) formatVersion++;
+        return done;
+    }
+
+    private bool SeekTo(long frame)
+    {
         pcmStart = pcmEnd = 0;
         ended = false;
         converter?.Dispose();
@@ -371,7 +434,7 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
         int index = 0;
         if (links is not null)
         {
-            while (index + 1 < links.Length && links[index + 1].OutputStart <= frame) index++;
+            while (index + 1 < linkCount && links[index + 1].OutputStart <= frame) index++;
             frame -= links[index].OutputStart;
         }
         if (index == 0)
@@ -387,7 +450,7 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
         }
         LinkInfo link = links![index];
         if (!StartLink(link)) return false;
-        if (link.SampleRate == SampleRate && link.Channels == Channels)
+        if (follow || (link.SampleRate == firstIdentification.SampleRate && link.Channels == firstIdentification.Channels))
         {
             PositionInLink(frame);
             return true;

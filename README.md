@@ -49,7 +49,7 @@ but managed code.
 | [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming, Xing and VBRI headers, ID3v1/v2, APEv2 and Lyrics3 tags, ID3v2 chapters, LAME ReplayGain |
 | [AAC](docs/wiki/AAC.md) | `Aibell.Audio.Aac` | 🟠 lossy | LC, Main, LTP, HE-AAC v1/v2 in MP4 (also encrypted with your key: `cenc`, `cens`, `cbc1`, `cbcs`), ADTS files and streams, LOAS/LATM, MPEG-TS, iTunes tags and cover art |
 | [Opus](docs/wiki/Opus.md) | `Aibell.Audio.Opus` | 🟠 lossy | SILK, CELT, hybrid, surround, in Ogg and MP4 (also encrypted with your key), bare packets (RTP/WebRTC), OpusTags, R128 gains |
-| [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams (other formats converted), comments |
+| [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams (other formats converted, or followed), comments |
 | [WMA](docs/wiki/WMA.md) | `Aibell.Audio.Wma` | 🟠 lossy | WMA 1 and WMA 2–9 Standard in ASF, ASF tags and pictures, per-stream attributes, markers |
 | [GSM 06.10](docs/wiki/GSM-610.md) | `Aibell.Audio.Core` | 🟠 speech | raw `.gsm`, WAV, AIFF-C, QuickTime |
 | [MACE](docs/wiki/MACE.md) | `Aibell.Audio.Core` | 🟠 speech | 3:1 and 6:1 in AIFF-C, CAF and QuickTime |
