@@ -41,7 +41,7 @@ public sealed class TtaDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>False when the seek table's CRC failed: the file plays from the start only.</summary>
     public bool CanSeek => positions is not null;
 
-    /// <summary>The file's tags: a leading ID3v2 tag, with gaps filled from an APEv2 tag and then an ID3v1 tag at the end (clause 4.1).</summary>
+    /// <summary>The file's tags: a leading ID3v2 tag, (clause 4.1), with gaps filled from the tags at the end (<see cref="Id3Tags.ReadFileEnd"/>: an appended ID3v2.4 tag, APEv2, Lyrics3 and ID3v1).</summary>
     public AudioTags Tags { get; private init; } = AudioTags.Empty;
 
     /// <summary>Frames whose CRC failed and played as silence.</summary>

@@ -44,7 +44,7 @@ public sealed class LoasAacDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>The decoder's counters (concealed blocks, SBR and PS events and the like).</summary>
     public AacStatistics Statistics => inner.Statistics;
 
-    /// <summary>A leading ID3v2 tag, with gaps filled from an APEv2 tag and then an ID3v1 tag at the end of the file; usually empty.</summary>
+    /// <summary>A leading ID3v2 tag, with gaps filled from the tags at the end of the file (<see cref="Id3Tags.ReadFileEnd"/>); usually empty.</summary>
     public AudioTags Tags { get; private init; } = AudioTags.Empty;
 
     /// <summary>The bytes skipped while indexing because they belonged to no LOAS frame, or to a frame that could not be read.</summary>

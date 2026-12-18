@@ -63,7 +63,7 @@ using Mp4AacDecoder m4a = Mp4AacDecoder.Open(File.OpenRead("protected.m4a"), key
 `AudioDecoders.Open(stream, keys)` does the same for any MP4 codec, and ALAC, Opus and GSM in MP4 take keys too.
 
 `m4a.Tags` holds the iTunes item list (`ilst`), with the `covr` cover art and the `----` ReplayGain items. `AdtsAacDecoder.Tags` holds
-the ID3v2 tag at the start of an ADTS file, with gaps filled from APEv2 and ID3v1 tags at the end.
+the ID3v2 tag at the start of an ADTS file, with gaps filled from the tags at the end (an appended ID3v2.4 tag, APEv2, Lyrics3, ID3v1).
 
 ## Playing an ADTS file
 
