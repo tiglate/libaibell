@@ -69,7 +69,8 @@ flowchart LR
 ## Seeking
 
 Ogg Opus bisects the pages by granule position and decodes 80 ms before the target so the decoder state has converged; the samples you
-get after `Seek` match a decode from the start. MP4 Opus uses the sample table and the same pre-roll through `PacketTrackDecoder`.
+get after `Seek` match a decode from the start. In a chained stream the links are found when the file is opened, so `TotalFrames` covers
+the whole chain and a seek goes straight to the link it lands in. MP4 Opus uses the sample table and the same pre-roll through `PacketTrackDecoder`.
 
 ## Bare packets
 

@@ -53,8 +53,8 @@ public class VorbisBehaviourTests
         float[] second = VorbisFixtureTests.DecodeAll(OpenFixture("stereo_44k_clicks_q5.ogg"));
         byte[] chained = [.. Bytes("stereo_44k_q3.ogg"), .. Bytes("stereo_44k_clicks_q5.ogg")];
         using VorbisDecoder decoder = VorbisDecoder.Open(new MemoryStream(chained));
-        Assert.That(decoder.TotalFrames, Is.EqualTo(-1), "the length of a chain is not known");
         float[] decoded = VorbisFixtureTests.DecodeAll(decoder);
+        Assert.That(decoder.TotalFrames, Is.EqualTo(decoded.Length / 2), "the length covers every link");
         Assert.That(decoded, Has.Length.EqualTo(first.Length + second.Length));
         Assert.That(decoded[..first.Length], Is.EqualTo(first));
         Assert.That(decoded[first.Length..], Is.EqualTo(second));
@@ -129,6 +129,67 @@ public class VorbisBehaviourTests
         Assert.That(decoder.Seek(target), Is.True);
         Assert.That(decoder.Read(block, 3000), Is.EqualTo(3000));
         Assert.That(block, Is.EqualTo(decoded.AsSpan((int)target * 2, 6000).ToArray()));
+    }
+
+    [Test]
+    public void ChainedStreams_SeekStraightIntoEveryLink()
+    {
+        string[] names = ["stereo_44k_q3.ogg", "mono_22k_q4.ogg", "stereo_44k_clicks_q5.ogg", "surround_48k_q4.ogg", "stereo_44k_q3.ogg"];
+        // The last link repeats the first file under another serial number, as a chain must.
+        byte[] last = Bytes(names[^1]);
+        for (int at = 0; at + 27 < last.Length; at++)
+        {
+            if (!last.AsSpan(at).StartsWith("OggS"u8)) continue;
+            last[at + 14] ^= 0x5A;
+            int segments = last[at + 26];
+            int body = 0;
+            for (int i = 0; i < segments; i++) body += last[at + 27 + i];
+            // The page checksum covers the serial number: recompute it.
+            last[at + 22] = last[at + 23] = last[at + 24] = last[at + 25] = 0;
+            uint crc = OggCrc(last.AsSpan(at, 27 + segments + body));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(last.AsSpan(at + 22), crc);
+            at += 26 + segments + body;
+        }
+        byte[] chained = [.. names[..^1].SelectMany(Bytes), .. last];
+        float[] all;
+        using (VorbisDecoder reference = VorbisDecoder.Open(new MemoryStream(chained))) all = VorbisFixtureTests.DecodeAll(reference);
+        using VorbisDecoder decoder = VorbisDecoder.Open(new MemoryStream(chained));
+        Assert.That(decoder.TotalFrames, Is.EqualTo(all.Length / 2));
+        long[] starts = new long[names.Length];
+        long position = 0;
+        for (int i = 0; i < names.Length; i++)
+        {
+            starts[i] = position;
+            using VorbisDecoder link = OpenFixture(names[i]);
+            position += link.SampleRate == 44100 ? link.TotalFrames : (link.TotalFrames * 44100 + link.SampleRate - 1) / link.SampleRate;
+        }
+        Assert.That(position, Is.EqualTo(all.Length / 2), "each converted link lasts its resampled length");
+        float[] block = new float[2 * 2000];
+        foreach (long start in starts)
+        {
+            foreach (long offset in new long[] { 0, 1, 999, 4321 })
+            {
+                long target = Math.Min(start + offset, all.Length / 2 - 1);
+                Assert.That(decoder.Seek(target), Is.True);
+                int count = (int)Math.Min(2000, all.Length / 2 - target);
+                Assert.That(decoder.Read(block, count), Is.EqualTo(count), $"frame {target}");
+                Assert.That(block.AsSpan(0, count * 2).ToArray(), Is.EqualTo(all.AsSpan((int)target * 2, count * 2).ToArray()), $"frame {target}");
+            }
+        }
+        Assert.That(decoder.Seek(all.Length / 2), Is.True);
+        Assert.That(decoder.Read(block, 10), Is.Zero);
+    }
+
+    // The Ogg page checksum (RFC 3533 section 6): CRC-32, polynomial 0x04C11DB7, no reflection, initial value 0.
+    private static uint OggCrc(ReadOnlySpan<byte> page)
+    {
+        uint crc = 0;
+        foreach (byte b in page)
+        {
+            crc ^= (uint)b << 24;
+            for (int i = 0; i < 8; i++) crc = (crc & 0x80000000) != 0 ? crc << 1 ^ 0x04C11DB7 : crc << 1;
+        }
+        return crc;
     }
 
     [Test]

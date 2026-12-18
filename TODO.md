@@ -77,8 +77,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 
 - [ ] 🧰 A chained link with another sample rate or channel count is converted to the first link's format (resampled, and folded through
       stereo when the channel count differs); it cannot be played in its own format through `IAudioDecoder`.
-- [ ] 🧰 Seeking past the first link of a chained stream decodes forward from the end of the first link: only its pages are searched
-      (Opus and Ogg FLAC do the same).
 
 ## WMA — `Aibell.Audio.Wma`
 
@@ -150,7 +148,6 @@ estimates are rough and were made without prototyping.
 | 16 | VBRI encoder delay | MP3 | S | ★★ | N | Blocked: no source says what the delay counts or from where; OFL data (#26) is the likelier route |
 | 17 | GS master volume, key shift, pan and tune, and other GS/XG parameters | MIDI | S | ★★ | N | Blocked: no published GS parameter table |
 | 18 | Read and write AccurateRip result tags | CDDA | S | ★ | N | Writing is blocked: only the "not in database" wording has been seen. Verification does not need the tags. Reading alone: Y |
-| 19 | Seek past the first link of a chained stream without decoding forward | Vorbis | S | ★ | Y | Opus and Ogg FLAC share the limit |
 | 20 | Non-ASCII passwords for the RAR 1.3, 1.5 and 2.x ciphers | RAR | S | ★ | Y | The bytes depended on the archiver's system, so the caller would have to name a code page |
 | 21 | Classic Mac OS `snd ` resources | MACE | S | ★ | Y | Resource forks off a Mac come as AppleDouble or MacBinary |
 | 22 | Soft pedal (CC 67) and NRPNs | MIDI | S | ★ | N | Blocked: no source gives the soft pedal's effect or the GS/XG NRPN tables |

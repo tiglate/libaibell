@@ -4,7 +4,9 @@ namespace Aibell.Audio.Vorbis;
 
 /// <summary>
 /// Ogg Vorbis I decoder written from the Vorbis I specification and RFC 3533: header parsing, floors 0 and 1, residue 0/1/2, channel coupling, the inverse MDCT with
-/// overlap-add, granule-position based trimming at the start and end, chained streams, and seeking by bisecting the pages by granule position.
+/// overlap-add, granule-position based trimming at the start and end, chained streams, and seeking by bisecting the pages by granule position. The
+/// links of a chained stream are found at open by bisecting the file for each link's end (serial numbers being unique, as RFC 3533 requires), so
+/// <see cref="TotalFrames"/> covers the whole chain and a seek goes straight to the link it lands in.
 /// Both floor types are decoded: floor 1, and floor 0 (the LSP envelope of the encoders before libVorbis 1.0). Decoding allocates nothing once the stream
 /// has played a block of each size.
 /// </summary>
@@ -12,7 +14,8 @@ namespace Aibell.Audio.Vorbis;
 /// The output format is the first link's. A later link of a chained stream with another sample rate or channel count is converted to it: its
 /// rate with <see cref="AudioResampler"/>, its channels folded to stereo with <see cref="ChannelMixer"/> and from there to the first link's
 /// channels (both sides averaged for mono; front left and right, the rest silent, for more than two). Starting a link allocates. A link whose
-/// rate differs from the first's by more than <see cref="AudioResampler.MaxRatio"/> times ends the stream.
+/// rate differs from the first's by more than <see cref="AudioResampler.MaxRatio"/> times ends the stream. A converted link lasts as many
+/// frames as the resampler gives for it (its length times the rate ratio, rounded up), and each converted link is resampled on its own.
 /// </remarks>
 public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
 {
@@ -32,6 +35,26 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     private readonly long audioStart;
     private readonly uint firstSerial;
     private readonly long streamEnd;
+
+    // The links of a chained stream (null when there is one link, or the stream cannot seek): where each starts and ends, its format and
+    // length, and where it starts in the output.
+    private readonly LinkInfo[]? links;
+    private readonly long totalFrames;
+
+    // The link playing: its stream, the page where its audio starts and the end of its pages, for seeking within it.
+    private uint linkSerial;
+    private long linkAudioStart;
+    private long linkEnd;
+
+    private sealed record LinkInfo(OggLink Pages, int SampleRate, int Channels, long Frames)
+    {
+        public long OutputStart { get; set; }
+
+        public long OutputFrames { get; set; }
+    }
+
+    // A damaged file could hold thousands of one-page links; past this many the later ones are reached by decoding forward.
+    private const int MaxLinks = 4096;
     private int pcmStart;
     private int pcmEnd;
     private long decodedEnd;
@@ -42,17 +65,33 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     private bool ended;
     private bool disposed;
 
-    private VorbisDecoder(Stream stream, OggPacketReader packets, VorbisIdentification identification, VorbisSynthesizer synthesizer, long audioStart, long totalFrames)
+    private VorbisDecoder(Stream stream, OggPacketReader packets, VorbisIdentification identification, VorbisSynthesizer synthesizer, long audioStart, long totalFrames,
+        LinkInfo[]? links)
     {
         this.stream = stream;
         this.packets = packets;
         this.identification = firstIdentification = identification;
         this.synthesizer = firstSynthesizer = synthesizer;
-        this.audioStart = audioStart;
-        firstSerial = packets.SerialNumber;
-        TotalFrames = totalFrames;
-        streamEnd = packets.CanSeek ? packets.Pages.Length : -1;
+        this.audioStart = linkAudioStart = audioStart;
+        firstSerial = linkSerial = packets.SerialNumber;
+        streamEnd = linkEnd = packets.CanSeek ? packets.Pages.Length : -1;
+        this.links = links;
+        if (links is not null)
+        {
+            long position = 0;
+            foreach (LinkInfo link in links)
+            {
+                link.OutputStart = position;
+                link.OutputFrames = OutputFrames(link.Frames, link.SampleRate);
+                position += link.OutputFrames;
+            }
+            totalFrames = position;
+        }
+        this.totalFrames = totalFrames;
     }
+
+    // A link's length at the output rate: what the resampler gives for it (every input frame has an output frame at or after its time).
+    private long OutputFrames(long frames, int rate) => rate == SampleRate ? frames : (long)(((Int128)frames * SampleRate + rate - 1) / rate);
 
     /// <inheritdoc />
     public int SampleRate => firstIdentification.SampleRate;
@@ -60,8 +99,8 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
     /// <inheritdoc />
     public int Channels => firstIdentification.Channels;
 
-    /// <inheritdoc />
-    public long TotalFrames { get; }
+    /// <summary>The length in frames: of the whole chain for a chained stream, with converted links counted at the output rate; -1 when unknown.</summary>
+    public long TotalFrames => totalFrames;
 
     /// <summary>
     /// The tags of the comment header (Vorbis I section 5), with any <c>METADATA_BLOCK_PICTURE</c> pictures; those of the first link of a chained
@@ -110,14 +149,19 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
         // replays the end of the headers, which the synthesizer skips (header packets have bit 0 of their first byte set).
         long audioStart = packets.CanSeek ? setupPage : -1;
         long total = -1;
+        LinkInfo[]? links = null;
         if (packets.CanSeek)
         {
             long length = packets.Pages.Length;
-            if (OggSeeker.FindLastPage(packets.Pages, packets.SerialNumber, audioStart, length, out OggPageHeader last, out bool foreignAfter) && !foreignAfter) total = last.Granule;
+            if (OggSeeker.FindLastPage(packets.Pages, packets.SerialNumber, audioStart, length, out OggPageHeader last, out bool foreignAfter))
+            {
+                if (!foreignAfter) total = last.Granule;
+                else links = ReadLinks(packets, identification, length);
+            }
             packets.SeekToPage(audioStart);
         }
         VorbisSynthesizer synthesizer = new(identification, setup);
-        VorbisDecoder decoder = new(stream, packets, identification, synthesizer, audioStart, total) { Comments = comments };
+        VorbisDecoder decoder = new(stream, packets, identification, synthesizer, audioStart, total, links) { Comments = comments };
         decoder.Prime();
         return decoder;
     }
@@ -174,6 +218,18 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
         granuleSynced = false;
         ended = false;
         pcmStart = pcmEnd = 0;
+        linkSerial = packets.SerialNumber;
+        linkAudioStart = -1;
+        linkEnd = streamEnd;
+        if (links is not null)
+        {
+            foreach (LinkInfo info in links)
+            {
+                if (info.Pages.Serial != linkSerial) continue;
+                linkEnd = info.Pages.End;
+                break;
+            }
+        }
         if (link.Identification.SampleRate == SampleRate && link.Identification.Channels == Channels) return true;
         int rate = link.Identification.SampleRate;
         if ((long)rate * AudioResampler.MaxRatio < SampleRate || (long)SampleRate * AudioResampler.MaxRatio < rate)
@@ -182,13 +238,19 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
             ended = true;
             return false;
         }
-        linkMixer = new ChannelMixer(link.Identification.Channels);
-        linkStereo = new float[2 * 1024];
-        IAudioDecoder source = new LinkSource(this, link.Identification.SampleRate);
-        converter = link.Identification.SampleRate == SampleRate ? source : new AudioResampler(source, SampleRate);
+        StartConverter(rate, link.Identification.Channels);
         outputSkip = skipRemaining;
         skipRemaining = 0;
         return true;
+    }
+
+    // Converts the link playing (of this rate and channel count) to the first link's format.
+    private void StartConverter(int rate, int channels)
+    {
+        linkMixer = new ChannelMixer(channels);
+        linkStereo = new float[2 * 1024];
+        IAudioDecoder source = new LinkSource(this, rate);
+        converter = rate == SampleRate ? source : new AudioResampler(source, SampleRate);
     }
 
     // The current link's samples with the first link's channel count, for the converter; 0 at the end of the link.
@@ -238,11 +300,54 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
 
         public int Read(Span<float> destination, int frames) => owner.ReadLink(destination, frames);
 
-        public bool Seek(long frame) => false;
+        public bool Seek(long frame)
+        {
+            if (owner.linkAudioStart < 0 || frame < 0) return false;
+            owner.PositionInLink(frame);
+            return true;
+        }
 
         public void Dispose()
         {
         }
+    }
+
+    // The links of a chained stream with their formats (read from each link's identification header), up to the first that is not Vorbis or
+    // that the converter could not reach, where playback ends too; null when the chain cannot be mapped.
+    private static LinkInfo[]? ReadLinks(OggPacketReader packets, VorbisIdentification first, long length)
+    {
+        OggPageReader pages = packets.Pages;
+        // The first link starts at the first page of the followed stream, found again from the start of the data.
+        if (!pages.Seek(0)) return null;
+        long start = -1;
+        while (pages.ReadPage())
+        {
+            if (pages.Header.IsFirst && pages.Header.Serial == packets.SerialNumber)
+            {
+                start = pages.Header.Offset;
+                break;
+            }
+        }
+        if (start < 0) return null;
+        List<OggLink> found = OggSeeker.FindLinks(pages, start, length, MaxLinks);
+        if (found.Count < 2 || found.Count == MaxLinks) return null;
+        List<LinkInfo> links = [];
+        foreach (OggLink link in found)
+        {
+            if (!pages.Seek(link.Start) || !pages.ReadPage() || !VorbisIdentification.IsIdentification(pages.Body)) break;
+            VorbisIdentification format;
+            try
+            {
+                format = VorbisIdentification.Parse(pages.Body);
+            }
+            catch (InvalidDataException)
+            {
+                break;
+            }
+            if ((long)format.SampleRate * AudioResampler.MaxRatio < first.SampleRate || (long)first.SampleRate * AudioResampler.MaxRatio < format.SampleRate) break;
+            links.Add(new LinkInfo(link, format.SampleRate, format.Channels, Math.Max(0, link.LastGranule)));
+        }
+        return links.Count == 0 ? null : [.. links];
     }
 
     /// <inheritdoc />
@@ -252,35 +357,89 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
         if (!packets.CanSeek || frame < 0 || audioStart < 0) return false;
         pcmStart = pcmEnd = 0;
         ended = false;
-        // Every seek lands in the first link: its decoder comes back.
         converter?.Dispose();
         converter = null;
         pendingLink = null;
         outputSkip = 0;
-        identification = firstIdentification;
-        synthesizer = firstSynthesizer;
         if (TotalFrames >= 0 && frame >= TotalFrames)
         {
+            identification = firstIdentification;
+            synthesizer = firstSynthesizer;
             ended = true;
             return true;
         }
-        synthesizer.Reset();
-        if (frame > 0 && OggSeeker.FindLastPageAtOrBefore(packets.Pages, firstSerial, audioStart, streamEnd, frame, out long offset, out long granule) && granule > 0)
+        int index = 0;
+        if (links is not null)
         {
-            packets.SeekToPage(offset, firstSerial);
+            while (index + 1 < links.Length && links[index + 1].OutputStart <= frame) index++;
+            frame -= links[index].OutputStart;
+        }
+        if (index == 0)
+        {
+            // Without a map of the links, a seek lands in the first link and decodes forward from there.
+            identification = firstIdentification;
+            synthesizer = firstSynthesizer;
+            linkSerial = firstSerial;
+            linkAudioStart = audioStart;
+            linkEnd = links is null ? streamEnd : links[0].Pages.End;
+            PositionInLink(frame);
+            return true;
+        }
+        LinkInfo link = links![index];
+        if (!StartLink(link)) return false;
+        if (link.SampleRate == SampleRate && link.Channels == Channels)
+        {
+            PositionInLink(frame);
+            return true;
+        }
+        StartConverter(link.SampleRate, link.Channels);
+        return converter!.Seek(frame);
+    }
+
+    // Reads the headers of a link that is not the first and prepares to decode it.
+    private bool StartLink(LinkInfo link)
+    {
+        packets.SeekToPage(link.Pages.Start, link.Pages.Serial);
+        try
+        {
+            (VorbisIdentification format, _, VorbisSetup setup, long setupPage) = ReadHeaders(packets);
+            identification = format;
+            synthesizer = new VorbisSynthesizer(format, setup);
+            linkSerial = link.Pages.Serial;
+            linkAudioStart = setupPage;
+            linkEnd = link.Pages.End;
+            return true;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
+        {
+            identification = firstIdentification;
+            synthesizer = firstSynthesizer;
+            ended = true;
+            return false;
+        }
+    }
+
+    // Positions the link playing at its frame `frame`: on the last page that ends before it, else at the link's first audio page.
+    private void PositionInLink(long frame)
+    {
+        pcmStart = pcmEnd = 0;
+        ended = false;
+        synthesizer.Reset();
+        if (frame > 0 && OggSeeker.FindLastPageAtOrBefore(packets.Pages, linkSerial, linkAudioStart, linkEnd, frame, out long offset, out long granule) && granule > 0)
+        {
+            packets.SeekToPage(offset, linkSerial);
             anchored = false;
             seekTarget = frame;
             skipRemaining = 0;
             granuleSynced = true;
             decodedEnd = 0;
-            return true;
+            return;
         }
-        packets.SeekToPage(audioStart, firstSerial);
+        packets.SeekToPage(linkAudioStart, linkSerial);
         anchored = true;
         granuleSynced = false;
         decodedEnd = 0;
         skipRemaining = frame;
-        return true;
     }
 
     /// <summary>Releases the decoder and disposes the stream it reads.</summary>
@@ -336,7 +495,8 @@ public sealed class VorbisDecoder : IAudioDecoder, IAudioTagSource
                     VorbisIdentification next = VorbisIdentification.Parse(packet.Data);
                     if (!packets.ReadPacket(out _) || !packets.ReadPacket(out OggPacket setupPacket)) break;
                     VorbisSetup setup = VorbisSetup.Parse(setupPacket.Data, next.Channels);
-                    if (next.Channels != identification.Channels || next.SampleRate != identification.SampleRate)
+                    // A converted link is resampled on its own, so that its length is the one TotalFrames counts.
+                    if (converter is not null || next.Channels != identification.Channels || next.SampleRate != identification.SampleRate)
                     {
                         pendingLink = (next, setup);
                         return false;

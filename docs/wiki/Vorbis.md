@@ -27,6 +27,8 @@ Ogg Vorbis I, written from the Vorbis I specification and RFC 3533.
 - Chained streams play on. A link with another sample rate or channel count is converted to the first link's format: resampled with
   `AudioResampler` and, when the channel count differs, folded to stereo with `ChannelMixer` and from there to the first link's channels
   (averaged for mono; front left and right, the rest silent, for more).
+- The links of a chained stream are found when the file is opened, by bisecting for each link's end, so `TotalFrames` covers the whole chain
+  and a seek goes straight to the link it lands in.
 - `Comments` holds the comment header's tags, with `METADATA_BLOCK_PICTURE` cover art decoded into `Comments.Pictures`; `Tags` maps
   them to the common `AudioTags` model, ReplayGain included.
 - No allocation once a block of each size has played.
@@ -70,7 +72,6 @@ flowchart LR
 - `REPLAYGAIN_*` values are exposed as comment fields but not applied.
 - A chained link of another format plays converted, never in its own format: `SampleRate` and `Channels` are the first link's. A link
   whose rate is more than 16 times higher or lower than the first link's ends the stream.
-- Seeking searches the first link's pages; a target in a later link is reached by decoding forward from the end of the first.
 - Vorbis in Matroska is supported through [Matroska](Matroska.md); Vorbis in MP4 is not.
 
 ## See also

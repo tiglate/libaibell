@@ -107,7 +107,7 @@ public class OggOpusBehaviourTests
         float[] second = OpusFixtureTests.DecodeAll(OpenFixture("hybrid_stereo_swb.opus"));
         byte[] chained = [.. Bytes("celt_stereo_20ms.opus"), .. Bytes("hybrid_stereo_swb.opus")];
         using OggOpusDecoder decoder = OggOpusDecoder.Open(new MemoryStream(chained));
-        Assert.That(decoder.TotalFrames, Is.EqualTo(-1), "the length of a chain is not known");
+        Assert.That(decoder.TotalFrames, Is.EqualTo((first.Length + second.Length) / 2), "the links are measured when the file is opened");
         float[] decoded = OpusFixtureTests.DecodeAll(decoder);
         Assert.That(decoded, Has.Length.EqualTo(first.Length + second.Length));
         Assert.That(decoded[..first.Length], Is.EqualTo(first));
@@ -120,6 +120,16 @@ public class OggOpusBehaviourTests
         float[] block = new float[2 * 500];
         Assert.That(decoder.Read(block, 500), Is.EqualTo(500));
         Assert.That(block, Is.EqualTo(decoded.AsSpan(2000, 1000).ToArray()));
+        // A seek into the second link goes straight there, and back again.
+        int inSecond = first.Length / 2 + 3000;
+        Assert.That(decoder.Seek(inSecond), Is.True);
+        Assert.That(decoder.Read(block, 500), Is.EqualTo(500));
+        Assert.That(block, Is.EqualTo(decoded.AsSpan(2 * inSecond, 1000).ToArray()));
+        Assert.That(decoder.Seek(first.Length / 2), Is.True);
+        Assert.That(OpusFixtureTests.DecodeAll(decoder), Is.EqualTo(decoded[first.Length..]));
+        Assert.That(decoder.Seek(10), Is.True);
+        Assert.That(decoder.Read(block, 500), Is.EqualTo(500));
+        Assert.That(block, Is.EqualTo(decoded.AsSpan(20, 1000).ToArray()));
     }
 
     [Test]

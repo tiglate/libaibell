@@ -5,7 +5,9 @@ namespace Aibell.Audio.Opus;
 /// <summary>
 /// Ogg Opus decoder (RFC 7845 on top of the Opus codec of RFC 6716): mono and stereo streams (channel mapping family 0) and the multistream layouts of families 1 (surround, up to 8 channels, output in WAVE order) and 255 (discrete channels), pre-skip and output gain from the
 /// identification header, end-of-stream trimming by granule position, concealment of lost pages, chained streams with the same channel count, and seeking by bisecting the pages with an
-/// 80 ms pre-roll. Output is 48 kHz. Decoding allocates nothing once the stream is open.
+/// 80 ms pre-roll. The links of a chained stream are found at open by bisecting the file for each link's end, so <see cref="TotalFrames"/> covers
+/// the chain and a seek goes straight to its link. Output is 48 kHz. Decoding allocates nothing once the stream is open (seeking into a later link of
+/// a chain does).
 /// </summary>
 public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
 {
@@ -40,8 +42,16 @@ public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
     private bool pendingEnd;
     private long concealRemaining;
 
-    private OggOpusDecoder(Stream stream, OggPacketReader packets, OpusHead head, long audioStart, long totalFrames)
+    // The links of a chained stream (null for one link): where each starts and ends, its header and length, and where it starts in the output.
+    private readonly (OggLink Pages, OpusHead Head, long Frames, long OutputStart)[]? links;
+
+    // A damaged file could hold thousands of one-page links; past this many the later ones are reached by decoding forward.
+    private const int MaxLinks = 4096;
+
+    private OggOpusDecoder(Stream stream, OggPacketReader packets, OpusHead head, long audioStart, long totalFrames,
+        (OggLink Pages, OpusHead Head, long Frames, long OutputStart)[]? links = null)
     {
+        this.links = links;
         this.stream = stream;
         this.packets = packets;
         this.head = head;
@@ -133,11 +143,56 @@ public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
         if (packets.CanSeek)
         {
             long length = packets.Pages.Length;
-            if (OggSeeker.FindLastPage(packets.Pages, packets.SerialNumber, audioStart, length, out OggPageHeader last, out bool foreignAfter) && !foreignAfter)
-                total = Math.Max(0, last.Granule - head.PreSkip);
+            (OggLink, OpusHead, long, long)[]? links = null;
+            if (OggSeeker.FindLastPage(packets.Pages, packets.SerialNumber, audioStart, length, out OggPageHeader last, out bool foreignAfter))
+            {
+                if (!foreignAfter) total = Math.Max(0, last.Granule - head.PreSkip);
+                else if ((links = ReadLinks(packets, head, length)) is not null) total = links[^1].Item4 + links[^1].Item3;
+            }
             packets.SeekToPage(audioStart);
+            return new OggOpusDecoder(stream, packets, head, audioStart, total, links) { Comments = comments };
         }
         return new OggOpusDecoder(stream, packets, head, audioStart, total) { Comments = comments };
+    }
+
+    // The links of a chained stream, up to the first that is not Opus or has another channel count (where playback ends too); null when the
+    // chain cannot be mapped.
+    private static (OggLink, OpusHead, long, long)[]? ReadLinks(OggPacketReader packets, OpusHead first, long length)
+    {
+        OggPageReader pages = packets.Pages;
+        if (!pages.Seek(0)) return null;
+        long start = -1;
+        while (pages.ReadPage())
+        {
+            if (pages.Header.IsFirst && pages.Header.Serial == packets.SerialNumber)
+            {
+                start = pages.Header.Offset;
+                break;
+            }
+        }
+        if (start < 0) return null;
+        List<OggLink> found = OggSeeker.FindLinks(pages, start, length, MaxLinks);
+        if (found.Count < 2 || found.Count == MaxLinks) return null;
+        List<(OggLink, OpusHead, long, long)> links = [];
+        long position = 0;
+        foreach (OggLink link in found)
+        {
+            if (!pages.Seek(link.Start) || !pages.ReadPage() || !OpusHead.IsHead(pages.Body)) break;
+            OpusHead head;
+            try
+            {
+                head = OpusHead.Parse(pages.Body);
+            }
+            catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
+            {
+                break;
+            }
+            if (head.Channels != first.Channels) break;
+            long frames = Math.Max(0, link.LastGranule - head.PreSkip);
+            links.Add((link, head, frames, position));
+            position += frames;
+        }
+        return links.Count == 0 ? null : [.. links];
     }
 
     /// <inheritdoc />
@@ -174,25 +229,60 @@ public sealed class OggOpusDecoder : IAudioDecoder, IAudioTagSource
             ended = true;
             return true;
         }
-        head = firstHead;
-        gain = firstHead.Gain;
-        multistream = firstMultistream;
-        multistream.Reset();
-        long target = frame + head.PreSkip;
-        if (OggSeeker.FindLastPageAtOrBefore(packets.Pages, firstSerial, audioStart, streamEnd, target - PreRollFrames, out long offset, out long granule) && granule > 0)
+        int index = 0;
+        if (links is not null)
         {
-            packets.SeekToPage(offset, firstSerial);
+            while (index + 1 < links.Length && links[index + 1].OutputStart <= frame) index++;
+            frame -= links[index].OutputStart;
+        }
+        if (index == 0)
+        {
+            head = firstHead;
+            gain = firstHead.Gain;
+            multistream = firstMultistream;
+            multistream.Reset();
+            PositionInLink(firstSerial, audioStart, links is null ? streamEnd : links[0].Pages.End, frame);
+            return true;
+        }
+        // A later link: its headers are read again, and its decoder made anew.
+        OggLink link = links![index].Pages;
+        packets.SeekToPage(link.Start, link.Serial);
+        // The identification packet is parsed before the comment packet is read, which reuses the packet buffer.
+        if (!packets.ReadPacket(out OggPacket idPacket) || !OpusHead.IsHead(idPacket.Data))
+        {
+            ended = true;
+            return false;
+        }
+        head = OpusHead.Parse(idPacket.Data);
+        if (!packets.ReadPacket(out _))
+        {
+            ended = true;
+            return false;
+        }
+        gain = head.Gain;
+        multistream = new OpusMultistream(head);
+        PositionInLink(link.Serial, packets.Pages.Position, link.End, frame);
+        return true;
+    }
+
+    // Positions at frame `frame` of the link playing (pre-skip excluded): on the last page at least 80 ms before it, else at the link's first
+    // audio page.
+    private void PositionInLink(uint serial, long start, long end, long frame)
+    {
+        long target = frame + head.PreSkip;
+        if (OggSeeker.FindLastPageAtOrBefore(packets.Pages, serial, start, end, target - PreRollFrames, out long offset, out long granule) && granule > 0)
+        {
+            packets.SeekToPage(offset, serial);
             anchored = false;
             seekTarget = target;
             skipRemaining = 0;
             decodedEnd = 0;
-            return true;
+            return;
         }
-        packets.SeekToPage(audioStart, firstSerial);
+        packets.SeekToPage(start, serial);
         anchored = true;
         decodedEnd = 0;
         skipRemaining = target;
-        return true;
     }
 
     /// <summary>Releases the decoder and disposes the stream it reads.</summary>

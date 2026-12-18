@@ -15,7 +15,7 @@ codec or tool — the decoders use it for you.
 | `OggPageHeader` | the fields of a page: flags, granule, serial, sequence, sizes, offset |
 | `OggPacketReader` | joins pages of one logical stream into packets, skipping other streams, and follows chained links |
 | `OggPacket` | a packet: `Data`, `PageGranule`, `BeginOfStream`, `EndOfStream`, `LostBefore`, `PageOffset` |
-| `OggSeeker` | bisection helpers to find the page at or before a granule, and the last page |
+| `OggSeeker` | bisection helpers to find the page at or before a granule, the last page, and the links of a chained stream |
 
 ## Layering
 
