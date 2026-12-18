@@ -159,10 +159,12 @@ public sealed class AdtsAacDecoderTests
         Assert.That(DecodeAll(adts), Has.Length.EqualTo(adts.TotalFrames * adts.Channels));
     }
 
-    [Test]
-    public void Read_AllocatesNothingOnceRunning()
+    // HE-AAC v2 too: its parametric stereo tables were spans built on every access in unoptimized code, about 10 MB a pass.
+    [TestCase("aac", "long_sweep_44k_stereo.aac")]
+    [TestCase("aac-he", "noise_44k_ps.aac")]
+    public void Read_AllocatesNothingOnceRunning(string folder, string name)
     {
-        using AdtsAacDecoder decoder = AdtsAacDecoder.Open(File.OpenRead(Fixture("aac", "long_sweep_44k_stereo.aac")));
+        using AdtsAacDecoder decoder = AdtsAacDecoder.Open(File.OpenRead(Fixture(folder, name)));
         float[] buffer = new float[4096 * decoder.Channels];
         decoder.Read(buffer, 4096);
         Assert.That(Allocations.Least(() => decoder.Read(buffer, 4096)), Is.Zero);

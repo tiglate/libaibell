@@ -45,13 +45,13 @@ internal sealed class PsFrame
     public const int Slots = 32;
 
     /// <summary>nr_iid_par_tab and nr_icc_par_tab for modes 0-5 (Tables 8.24/8.27).</summary>
-    public static ReadOnlySpan<int> ParameterCount => [10, 20, 34, 10, 20, 34];
+    public static readonly int[] ParameterCount = [10, 20, 34, 10, 20, 34];
 
     /// <summary>nr_ipdopd_par_tab for iid_mode 0-5 (Table 8.24).</summary>
-    public static ReadOnlySpan<int> PhaseCount => [5, 11, 17, 5, 11, 17];
+    public static readonly int[] PhaseCount = [5, 11, 17, 5, 11, 17];
 
     /// <summary>num_env_tab[frame_class][num_env_idx] (Table 8.29).</summary>
-    public static ReadOnlySpan<int> EnvelopeCount => [0, 1, 2, 4, 1, 2, 3, 4];
+    public static readonly int[] EnvelopeCount = [0, 1, 2, 4, 1, 2, 3, 4];
 
     /// <summary>True once a valid PS header has activated PS (Errata D15); cleared by the rejection rule and by Reset (P49, P7).</summary>
     public bool Active;
