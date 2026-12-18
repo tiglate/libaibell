@@ -80,7 +80,8 @@ Chunks after `SSND` are read only when the stream's length is known.
 
 - GSM must be mono.
 - MACE must be mono or stereo.
-- Other compression types (`QDMC`, `Qclp`, …) throw `NotSupportedException`.
+- Other compression types (`QDMC`, `Qclp`, …) throw `NotSupportedException`. QCELP itself is decoded from `.qcp` and 3G2 files
+  ([QCELP](QCELP.md)), but no public source describes its AIFF-C packing.
 - `APPL`, `MIDI` and `AESD` chunks are not exposed.
 
 ## See also

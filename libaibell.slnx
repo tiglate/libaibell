@@ -13,6 +13,7 @@
   <Project Path="src/Aibell.Audio.Mp3/Aibell.Audio.Mp3.csproj" />
   <Project Path="src/Aibell.Audio.Ogg/Aibell.Audio.Ogg.csproj" />
   <Project Path="src/Aibell.Audio.Opus/Aibell.Audio.Opus.csproj" />
+  <Project Path="src/Aibell.Audio.Qcelp/Aibell.Audio.Qcelp.csproj" />
   <Project Path="src/Aibell.Audio.Spc/Aibell.Audio.Spc.csproj" />
   <Project Path="src/Aibell.Audio.Tta/Aibell.Audio.Tta.csproj" />
   <Project Path="src/Aibell.Audio.Vorbis/Aibell.Audio.Vorbis.csproj" />
@@ -34,6 +35,7 @@
   <Project Path="tests/Aibell.Audio.Mp3.Tests/Aibell.Audio.Mp3.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Ogg.Tests/Aibell.Audio.Ogg.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Opus.Tests/Aibell.Audio.Opus.Tests.csproj" />
+  <Project Path="tests/Aibell.Audio.Qcelp.Tests/Aibell.Audio.Qcelp.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Spc.Tests/Aibell.Audio.Spc.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Tta.Tests/Aibell.Audio.Tta.Tests.csproj" />
   <Project Path="tests/Aibell.Audio.Vorbis.Tests/Aibell.Audio.Vorbis.Tests.csproj" />

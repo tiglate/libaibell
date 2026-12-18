@@ -159,6 +159,7 @@
           "Aibell.Audio.Midi": "[1.4.0, )",
           "Aibell.Audio.Mp3": "[1.4.0, )",
           "Aibell.Audio.Opus": "[1.4.0, )",
+          "Aibell.Audio.Qcelp": "[1.4.0, )",
           "Aibell.Audio.Spc": "[1.4.0, )",
           "Aibell.Audio.Tta": "[1.4.0, )",
           "Aibell.Audio.Vorbis": "[1.4.0, )",
@@ -217,6 +218,12 @@
         "dependencies": {
           "Aibell.Audio.Core": "[1.4.0, )",
           "Aibell.Audio.Ogg": "[1.4.0, )"
+        }
+      },
+      "aibell.audio.qcelp": {
+        "type": "Project",
+        "dependencies": {
+          "Aibell.Audio.Core": "[1.4.0, )"
         }
       },
       "aibell.audio.spc": {

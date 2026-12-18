@@ -244,3 +244,22 @@ and damage) is built by `LoasAacDecoderTests` from the same access units.
 FFmpeg cannot write AAC into CAF, so the CAF tests build AAC files in memory from the frames of `aac/ms_22k_stereo.aac`, with a magic
 cookie and packet table written from the specification; they must decode like the ADTS file. FFmpeg writes no marker, region, instrument
 or MIDI chunks either: `CafMetadataTests` builds them.
+
+## QCELP fixtures
+
+`qcelp/` holds synthetic QCELP 13K files written by `generate-qcelp.py`. No free encoder writes QCELP (FFmpeg only decodes it), so the script
+draws random transmission codes for every rate, keeps the ones the decoder accepts (the LSP and gain bounds of 3GPP2 C.S0020-0 section
+2.4.8.7.3, pitch lags below 140.5) and packs them as the standard's packet tables lay them out. It reads the tables from
+`src/Aibell.Audio.Qcelp/QcelpTables.g.cs` and is deterministic.
+
+- `mixed.qcp`: variable rate (RFC 3625), 250 frames of Rate 1, 1/2, 1/4 and 1/8 in runs, with three blank frames.
+- `fixed.qcp`: fixed rate, 100 Rate 1 frames in 35-byte packets.
+- `special.qcp`: frames the decoder plays as erasures (erasure packets, reserved bits set, an all-ones Rate 1/8 frame, an invalid fractional
+  lag, LSPs out of bounds, jumping Rate 1/4 gains), then a rate octet with no frame size, which ends the audio.
+- `sqcp.3g2` and `mp4a.3g2`: the frames of `mixed.qcp`, ten to a sample, as an 'sqcp' sample entry and as 'mp4a' with object type 0xE1
+  (3GPP2 C.S0050-B section 8.4.6). Both must decode exactly like `mixed.qcp`.
+
+The tests compare `mixed.qcp` and `fixed.qcp` with FFmpeg's `qcelp` decoder when it is installed, frame by frame (median correlation and SNR),
+not sample for sample: FFmpeg departs from the standard's postfilter and Rate 1/4 and 1/8 rounding (see the QCELP wiki page). It also skips
+blank frames, decodes only the first frame of each 3G2 sample, and decodes some Rate 1/4 frames differently when their LSP frequencies are
+close together. The generator therefore keeps every other frequency at least 0.08 apart.

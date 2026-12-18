@@ -25,6 +25,7 @@ works and what is not supported yet.
 | 🔵 | [WMA](WMA.md) | `.wma` `.asf` | `Aibell.Audio.Wma` | exact |
 | 🔵 | [GSM 06.10](GSM-610.md) | `.gsm` `.wav` `.aifc` `.mov` | `Aibell.Audio.Core` | exact |
 | 🔵 | [MACE](MACE.md) | `.aifc` `.caf` `.mov` | `Aibell.Audio.Core` | exact |
+| 🔵 | [QCELP](QCELP.md) | `.qcp` `.3g2` | `Aibell.Audio.Qcelp` | yes² |
 | 🟠 | [MIDI](MIDI.md) | `.mid` `.midi` `.rmi` | `Aibell.Audio.Midi` | yes¹ |
 | 🟠 | [SPC](SPC.md) | `.spc` `.rsn` | `Aibell.Audio.Spc` | exact |
 | 🟣 | [CAF](CAF.md) | `.caf` | `Aibell.Audio.Caf` | exact |
@@ -35,6 +36,7 @@ works and what is not supported yet.
 🟢 PCM and lossless · 🔵 lossy · 🟠 synthesized · 🟣 container or archive
 
 ¹ Controllers are restored at the target, and notes still held there start again from their attack.
+² From a second of pre-roll: the filter memories are rebuilt, but the first frames can differ slightly from a decode from the start.
 
 ## Which decoder do I need?
 
@@ -57,9 +59,11 @@ flowchart TD
     MP4 -->|Opus| MO[Mp4OpusDecoder.Open]
     MP4 -->|agsm| G[GsmDecoders.OpenMp4]
     MP4 -->|MAC3 / MAC6| M[MaceDecoders.OpenMp4]
+    MP4 -->|sqcp / 0xE1| Q[QcelpDecoder.OpenMp4]
     B -->|Caf| CAF[CafDecoder.Open]
     B -->|Asf| WMA[WmaDecoder.Open]
     B -->|Tta| TTA[TtaDecoder.Open]
+    B -->|Qcp| QCP[QcelpDecoder.Open]
     B -->|Dsf / Dff| DSD[DsfDecoder / DffDecoder.Open]
     B -->|Matroska| MKV[MatroskaDecoder.Open]
     B -->|Midi| MIDI[MidiDecoder.Open]

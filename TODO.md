@@ -26,7 +26,8 @@ PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields
 
 ## AIFF / AIFF-C — `Aibell.Audio.Aiff`
 
-- [ ] 🎵 Other AIFF-C compression types (for example `QDMC`, `Qclp`) are refused.
+- [ ] 🎵 Other AIFF-C compression types (for example `QDMC`, `Qclp`) are refused. The QCELP codec itself is decoded
+      (`Aibell.Audio.Qcelp`), but no public source says how AIFF-C or QuickTime packs `Qclp`.
 - [ ] 🏷️ The `APPL`, `MIDI` and `AESD` chunks are not exposed.
 
 ## FLAC — `Aibell.Audio.Flac`
@@ -219,7 +220,7 @@ Blocked by policy, so not ranked:
 | Feature | Why |
 | --- | --- |
 | WMA Pro, Lossless and Voice | Useful (★★★), but there is no approved public specification |
-| TrueSpeech (WAV), `QDMC` / `Qclp` (AIFF-C) | No published specification |
+| TrueSpeech (WAV), `QDMC` / `Qclp` (AIFF-C) | No published specification (for `Qclp`, of the container packing: the codec is decoded in `.qcp` and 3G2) |
 
 Every item rated ★★★ or more is done. The open items left are blocked on sources (#14, #20) or are large (codecs and
 containers that are not read yet).

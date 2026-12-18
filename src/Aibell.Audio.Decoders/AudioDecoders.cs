@@ -8,6 +8,7 @@ using Aibell.Audio.Matroska;
 using Aibell.Audio.Midi;
 using Aibell.Audio.Mp3;
 using Aibell.Audio.Opus;
+using Aibell.Audio.Qcelp;
 using Aibell.Audio.Spc;
 using Aibell.Audio.Tta;
 using Aibell.Audio.Vorbis;
@@ -18,7 +19,7 @@ namespace Aibell.Audio;
 
 /// <summary>
 /// Opens any file the library decodes with the right decoder. <see cref="AudioSniffer.Detect"/> names the format from its signature (after any
-/// ID3v2 tag); an MP4 file is offered to the AAC, ALAC, Opus, GSM and MACE decoders in turn; a file without a signature is ADTS AAC when
+/// ID3v2 tag); an MP4 file is offered to the AAC, ALAC, Opus, GSM, MACE and QCELP decoders in turn; a file without a signature is ADTS AAC when
 /// <see cref="AdtsAacDecoder.Sniff"/> recognises it, LOAS/LATM AAC when <see cref="LoasAacDecoder.Sniff"/> does, raw GSM when it starts with two
 /// GSM frames, and MP3 otherwise.
 /// </summary>
@@ -85,7 +86,7 @@ public static class AudioDecoders
     /// <returns>A decoder positioned at the first frame.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     /// <exception cref="NotSupportedException">The stream cannot seek, or the file uses a variant its decoder does not implement (an MP4 file
-    /// with no AAC, ALAC, Opus, GSM or MACE track, for example).</exception>
+    /// with no AAC, ALAC, Opus, GSM, MACE or QCELP track, for example).</exception>
     /// <exception cref="InvalidDataException">The file is damaged, or is not in a format the library decodes.</exception>
     /// <exception cref="AudioPasswordException">The file is a protected TTA file.</exception>
     /// <exception cref="AudioKeyException">The file is an encrypted MP4 or WebM/Matroska file.</exception>
@@ -131,6 +132,7 @@ public static class AudioDecoders
                 AudioContainer.Mp4 => OpenMp4(stream, origin, keys),
                 AudioContainer.Asf => WmaDecoder.Open(stream),
                 AudioContainer.Caf => CafDecoder.Open(stream),
+                AudioContainer.Qcp => QcelpDecoder.Open(stream),
                 AudioContainer.Tta => TtaDecoder.Open(stream),
                 AudioContainer.Dsf => DsfDecoder.Open(stream),
                 AudioContainer.Dff => DffDecoder.Open(stream),
@@ -188,11 +190,11 @@ public static class AudioDecoders
         return decoder;
     }
 
-    // An MP4 file may hold AAC, ALAC, Opus, GSM or MACE: each decoder refuses the others with NotSupportedException. A missing key
+    // An MP4 file may hold AAC, ALAC, Opus, GSM, MACE or QCELP: each decoder refuses the others with NotSupportedException. A missing key
     // (AudioKeyException) is not refused: it goes through to the caller.
     private static IAudioDecoder OpenMp4(Stream stream, long origin, AudioDecryptionKeys? keys)
     {
-        Func<Stream, AudioDecryptionKeys?, IAudioDecoder>[] candidates = [Mp4AacDecoder.Open, AlacDecoder.Open, Mp4OpusDecoder.Open, GsmDecoders.OpenMp4, MaceDecoders.OpenMp4];
+        Func<Stream, AudioDecryptionKeys?, IAudioDecoder>[] candidates = [Mp4AacDecoder.Open, AlacDecoder.Open, Mp4OpusDecoder.Open, GsmDecoders.OpenMp4, MaceDecoders.OpenMp4, QcelpDecoder.OpenMp4];
         foreach (Func<Stream, AudioDecryptionKeys?, IAudioDecoder> open in candidates)
         {
             try

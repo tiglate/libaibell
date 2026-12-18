@@ -32,6 +32,8 @@
       href: GSM-610.md
     - name: MACE
       href: MACE.md
+    - name: QCELP
+      href: QCELP.md
 - name: Synthesized
   items:
     - name: MIDI
