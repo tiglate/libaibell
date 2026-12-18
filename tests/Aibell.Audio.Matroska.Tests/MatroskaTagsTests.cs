@@ -133,6 +133,57 @@ public class MatroskaTagsTests
     }
 
     [Test]
+    public void TrackNumber_ChoosesTheTrackTheTagsAndFormatDescribe()
+    {
+        byte[] bytes = File.ReadAllBytes(Fixture("xiph-containers/opus_stereo.webm"));
+        MatroskaTrack track = MatroskaTrack.Read(new MemoryStream(bytes));
+        List<byte[]> frames = [.. track.Offsets.Select((offset, i) => bytes.AsSpan((int)offset, track.Sizes[i]).ToArray())];
+        byte[] file = new MatroskaBuilder
+        {
+            CodecId = track.CodecId,
+            CodecPrivate = track.Private,
+            Frames = frames,
+            SecondTrackCodec = "A_AC3",
+            Tags = [(50, 0, [("TITLE", "The Album")]), (30, 77, [("TITLE", "First")]), (30, 88, [("TITLE", "Second"), ("ARTIST", "Dubber")])],
+        }.Build();
+        using MemoryStream stream = new(file);
+        MatroskaTags first = MatroskaTags.Read(stream, 1);
+        Assert.That(stream.Position, Is.Zero);
+        Assert.That((first.Title, first.Artist, first.Album, first.SampleRate, first.Channels), Is.EqualTo(("First", (string?)null, "The Album", 48000, 2)));
+        Assert.That(MatroskaTags.Read(stream), Is.EqualTo(first));
+        // AC-3 is not decoded: its tags are read, its format is not.
+        MatroskaTags second = MatroskaTags.Read(stream, 2);
+        Assert.That((second.Title, second.Artist, second.Album, second.SampleRate, second.Channels), Is.EqualTo(("Second", "Dubber", "The Album", 0, 0)));
+    }
+
+    [Test]
+    public void TrackNumber_OfAMultitrackFile_GivesThatTracksFormat()
+    {
+        using FileStream file = File.OpenRead(Fixture("matroska-codecs/multitrack.mka"));
+        MatroskaTags flac = MatroskaTags.Read(file, 3);
+        Assert.That((flac.SampleRate, flac.Channels, flac.Duration), Is.EqualTo((48000, 1, TimeSpan.FromSeconds(1))));
+    }
+
+    [Test]
+    public void TrackNumber_ThatIsNoAudioTrack_IsRefused()
+    {
+        using FileStream file = File.OpenRead(Fixture("matroska-codecs/multitrack.mka"));
+        Assert.Throws<ArgumentException>(() => MatroskaTags.Read(file, 9));
+        Assert.Throws<ArgumentOutOfRangeException>(() => MatroskaTags.Read(file, 0));
+    }
+
+    [Test]
+    public void OpusR128Gains_AreReadFromTheSimpleTags()
+    {
+        // Remuxing Ogg Opus to Matroska turns its OpusTags comments into SimpleTags, R128 gains included.
+        byte[] file = Build([(30, 77, [("R128_TRACK_GAIN", "-512"), ("R128_ALBUM_GAIN", "256"), ("REPLAYGAIN_GAIN", "-1 dB")])]);
+        MatroskaTags tags = MatroskaTags.Read(new MemoryStream(file));
+        Assert.That(tags.ReplayGain, Is.EqualTo(ReplayGain.FromR128("-512", "256")));
+        using IAudioDecoder decoder = MatroskaDecoder.Open(new MemoryStream(file));
+        Assert.That(((IAudioTagSource)decoder).Tags.ReplayGain, Is.EqualTo(ReplayGain.FromR128("-512", "256")));
+    }
+
+    [Test]
     public void NotMatroska_IsRefused()
     {
         Assert.Throws<NotSupportedException>(() => MatroskaTags.Read(File.OpenRead(Fixture("opus/long_48k.opus"))));

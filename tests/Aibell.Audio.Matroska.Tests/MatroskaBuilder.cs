@@ -61,6 +61,9 @@ internal sealed class MatroskaBuilder
     /// <summary>The audio track's TrackUID.</summary>
     public long TrackUid { get; init; } = 77;
 
+    /// <summary>An audio track 2 with no frames, of this codec and TrackUID 88, after the first; null for none.</summary>
+    public string? SecondTrackCodec { get; init; }
+
     public byte[] Build()
     {
         List<byte> file = [];
@@ -81,7 +84,9 @@ internal sealed class MatroskaBuilder
         if (CodecDelay != 0) track.Add(Element(0x56AA, BigEndian(CodecDelay)));
         if (StrippedPrefix.Length > 0) track.Add(Element(0x6D80, Element(0x6240, Element(0x5034, Element(0x4254, [3]), Element(0x4255, StrippedPrefix)))));
         if (Encrypted) track.Add(Element(0x6D80, Element(0x6240, Element(0x5035, Element(0x47E1, [5])))));
-        head.AddRange(Element(0x1654AE6B, Element(0xAE, [.. track.SelectMany(t => t)])));
+        byte[] second = SecondTrackCodec is null ? [] : Element(0xAE, Element(0xD7, [2]), Element(0x73C5, BigEndian(88)), Element(0x83, [2]),
+            Element(0x86, System.Text.Encoding.ASCII.GetBytes(SecondTrackCodec)));
+        head.AddRange(Element(0x1654AE6B, Element(0xAE, [.. track.SelectMany(t => t)]), second));
 
         List<byte[]> frames = [.. Frames.Select(f => f.AsSpan().StartsWith(StrippedPrefix) ? f[StrippedPrefix.Length..] : throw new ArgumentException("A frame lacks the prefix."))];
         for (int first = 0; first < frames.Count; first += 20)

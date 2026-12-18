@@ -120,8 +120,8 @@ public static class MatroskaDecoder
     /// <exception cref="InvalidDataException">The file is damaged.</exception>
     public static IReadOnlyList<MatroskaAudioTrack> GetAudioTracks(Stream stream) => MatroskaTrack.ReadAudioTracks(stream);
 
-    /// <summary>Opens the first supported audio track without reading the file's tags (<see cref="MatroskaTags.Read"/> uses it).</summary>
-    internal static IAudioDecoder OpenUntagged(Stream stream) => Open(MatroskaTrack.Read(stream), stream, null);
+    /// <summary>Opens the first supported audio track without reading the file's tags (<see cref="MatroskaTags.Read(Stream, long)"/> uses it).</summary>
+    internal static IAudioDecoder OpenUntagged(Stream stream, long trackNumber = -1) => Open(MatroskaTrack.Read(stream, trackNumber), stream, null);
 
     // The decoder of the track, with the file's tags: those that target the track (or the whole file) and its pictures, then the tags its codec
     // data carries (the Vorbis comments of FLAC's private data, for instance) where they leave gaps. Damaged tags are left out, never thrown.

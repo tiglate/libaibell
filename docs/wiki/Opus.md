@@ -33,7 +33,7 @@ The Opus codec (RFC 6716) in Ogg (RFC 7845) and MP4, following the reference dec
 | Chained Ogg streams with the same channel count | ✅ |
 | Fragmented MP4 | ✅ |
 | `OpusTags` comments and `METADATA_BLOCK_PICTURE` cover art (`Comments`, Ogg only) | ✅ |
-| Common tags (`Tags`): `OpusTags` in Ogg, the `ilst` item list in MP4 | ✅ |
+| Common tags (`Tags`): `OpusTags` in Ogg, the `ilst` item list in MP4, Matroska tags (with their R128 gains) in Matroska | ✅ |
 | R128 track and album gains (converted to ReplayGain's −18 LUFS reference) and the header output gain (`OutputGainDecibels`) | ✅ |
 | Ambisonics (mapping families 2 and 3) | ❌ |
 

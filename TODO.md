@@ -73,8 +73,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 - [ ] 🎵 Channel mapping families 2 and 3 (ambisonics) are refused.
 - [ ] 🎵 In-band forward error correction (recovering a lost packet from the LBRR data of the next one) is not decoded: a lost packet is
       concealed.
-- [ ] 🏷️ The `OpusTags` comments of Opus in Matroska are not read. Ogg Opus exposes them as `OggOpusDecoder.Comments`; Opus in MP4 gives
-      its `ilst` tags.
 
 ## Vorbis — `Aibell.Audio.Vorbis`
 
@@ -110,8 +108,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 - [ ] 🎵 Encrypted tracks play with the caller's keys when they use WebM encryption (`ContentEncAlgo` 5, AES-CTR); other ciphers,
       encrypted CodecPrivate, and encryption combined with header stripping are refused. No second tool has decrypted the fixtures (FFmpeg
       cannot decrypt WebM): the frame format was checked against the specification and Chromium's WebM parser by reading only.
-- [ ] 🏷️ `MatroskaTags.Read` (its track-level tags, `SampleRate` and `Duration`) describes the first supported audio track; it takes no
-      track number. The `Tags` of a decoder from `MatroskaDecoder.Open(stream, trackNumber)` do follow the track it plays.
 - [ ] 🏷️ Live files whose top-level elements other than Clusters have an unknown size cannot be tagged, and data after the Segment is moved
       (to make room for appended tags) only up to 64 MiB.
 - [ ] 🧰 Ordered editions (chapters played as a timeline of their own) are listed by `MatroskaChapters.Read` but not played in that order.
@@ -146,8 +142,6 @@ estimates are rough and were made without prototyping.
 | # | Feature | Library | Effort | Usefulness | Ready (Y/N) | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Run the Windows reader against a real drive | CDDA | XS | ★★★ | N | Needs a Windows machine with an optical drive; the Linux reader has been run |
-| 4 | `OpusTags` comments of Opus in Matroska | Opus | XS | ★ | Y | Ogg Opus and Opus in MP4 already expose their tags |
-| 5 | A track number for `MatroskaTags.Read` | Matroska | XS | ★ | Y | Decoders opened on a given track already carry that track's tags |
 | 6 | Metadata Object per-stream attributes and the ASF Marker Object | WMA | XS | ★ | Y |  |
 | 7 | Confirm the AccurateRip key and checksum range of Enhanced CDs and discs that start with data | CDDA | XS | ★ | N | Needs such discs to compare against the database |
 | 8 | Read a RAR 2.9–4.x volume set with encrypted headers | RAR | XS | ★ | Y | Test data: RAR 6, still available from RARLAB, writes the format |

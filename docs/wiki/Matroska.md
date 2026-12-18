@@ -75,7 +75,12 @@ A number with no audio track behind it throws `ArgumentException`; a track whose
 | `TrackNumber` / `DiscNumber` | `PART_NUMBER` / `DISC` |
 | `Year` | `DATE_RELEASED`, `DATE_RECORDED`, `DATE` or `YEAR` |
 | `Duration`, `SampleRate`, `Channels` | from the decoder when it can play the track |
-| `ReplayGain` | `REPLAYGAIN_GAIN` / `REPLAYGAIN_PEAK` at the track and album levels |
+| `ReplayGain` | `REPLAYGAIN_GAIN` / `REPLAYGAIN_PEAK` at the track and album levels; for an Opus track, `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` first |
+
+`MatroskaTags.Read(file)` describes the first audio track; `MatroskaTags.Read(file, trackNumber)` describes another (its track-level tags,
+format and duration), as `MatroskaDecoder.Open(stream, trackNumber)` does for the tags of the decoder it returns. Matroska carries no
+`OpusTags` packet for Opus (its private data is the `OpusHead` alone): remuxers turn the comments into Matroska tags, which are read as
+above.
 
 `tags.ToAudioTags(MatroskaPictures.Read(file))` gives the same fields as the common `AudioTags` model, with the normal cover as the
 front cover. The decoder `MatroskaDecoder.Open` returns carries them too (`IAudioTagSource`): the tags aimed at the track it plays or at
@@ -145,7 +150,6 @@ sections); the other codecs share the same path. Decrypting allocates nothing wh
 
 ## Limitations
 
-- `MatroskaTags` (track-level tags, `SampleRate`, `Duration`) describes the first supported audio track, whichever track you play.
 - zlib, bzlib and LZO1X content compression is refused (header stripping works with every codec). Of encrypted tracks, only WebM
   encryption (AES-CTR) is decrypted, and not together with header stripping.
 - Live files whose top-level elements other than Clusters have an unknown size cannot be tagged; data after the Segment is moved only up

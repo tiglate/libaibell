@@ -45,24 +45,58 @@ public sealed record MatroskaTags(
 {
     private const long EbmlHeader = 0x1A45DFA3, Segment = 0x18538067, SeekHead = 0x114D9B74, Seek = 0x4DBB, SeekId = 0x53AB, SeekPosition = 0x53AC;
     private const long Info = 0x1549A966, TimestampScale = 0x2AD7B1, DurationElement = 0x4489, SegmentTitle = 0x7BA9;
-    private const long Cluster = 0x1F43B675, Tracks = 0x1654AE6B, TrackEntry = 0xAE, TrackType = 0x83, TrackUid = 0x73C5;
+    private const long Cluster = 0x1F43B675, Tracks = 0x1654AE6B, TrackEntry = 0xAE, TrackType = 0x83, TrackUid = 0x73C5, TrackNumberElement = 0xD7, CodecId = 0x86;
     private const long TagsElement = 0x1254C367, Tag = 0x7373, Targets = 0x63C0, TargetTypeValue = 0x68CA, TagTrackUid = 0x63C5;
     private const long TagEditionUid = 0x63C9, TagChapterUid = 0x63C4, TagAttachmentUid = 0x63C6, SimpleTag = 0x67C8, TagName = 0x45A3, TagString = 0x4487;
     private const int MaxElementBytes = 16 << 20;
 
-    /// <summary>Reads the tags of a Matroska file (seekable, positioned at its start). Throws <see cref="NotSupportedException"/> for other files.</summary>
+    /// <summary>
+    /// Reads the tags of a Matroska file (seekable, positioned at its start) for its first audio track. Throws <see cref="NotSupportedException"/>
+    /// for other files.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start; the caller keeps it.</param>
+    /// <returns>The fields of the first audio track, and the sample rate, channels and exact duration of the first audio track this library decodes.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or it is not a Matroska file.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
     public static MatroskaTags Read(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
+        return Read(stream, -1);
+    }
+
+    /// <summary>
+    /// Reads the tags of one audio track of a Matroska file (seekable, positioned at its start), chosen by its track number: the tags that target
+    /// that track or the whole file, and that track's format and exact duration. <see cref="MatroskaDecoder.GetAudioTracks"/> lists the numbers.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start; the caller keeps it.</param>
+    /// <param name="trackNumber">The <see cref="MatroskaAudioTrack.Number"/> of the track.</param>
+    /// <returns>The track's fields; its sample rate and channels are 0, and the duration the segment's, when this library cannot decode it.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="trackNumber"/> is not positive.</exception>
+    /// <exception cref="ArgumentException">The file has no audio track with that number.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or it is not a Matroska file.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// using FileStream file = File.OpenRead("film.mka");
+    /// foreach (MatroskaAudioTrack track in MatroskaDecoder.GetAudioTracks(file))
+    ///     Console.WriteLine($"{track.Number}: {MatroskaTags.Read(file, track.Number).Title}");
+    /// </code>
+    /// </example>
+    public static MatroskaTags Read(Stream stream, long trackNumber)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        if (trackNumber != -1) ArgumentOutOfRangeException.ThrowIfNegativeOrZero(trackNumber);
         if (!stream.CanSeek) throw new NotSupportedException("Matroska tag reading needs a seekable stream.");
         long origin = stream.Position;
-        MatroskaTags tags = ReadFields(stream, null);
+        MatroskaTags tags = ReadFields(stream, null, trackNumber);
         TimeSpan duration = tags.Duration;
         int sampleRate = 0, channels = 0;
         try
         {
             stream.Seek(origin, SeekOrigin.Begin);
-            using IAudioDecoder decoder = MatroskaDecoder.OpenUntagged(new NonClosingStream(stream));
+            using IAudioDecoder decoder = MatroskaDecoder.OpenUntagged(new NonClosingStream(stream), trackNumber);
             sampleRate = decoder.SampleRate;
             channels = decoder.Channels;
             if (decoder.TotalFrames > 0) duration = TimeSpan.FromSeconds((double)decoder.TotalFrames / decoder.SampleRate);
@@ -71,14 +105,19 @@ public sealed record MatroskaTags(
         {
             // A codec this player does not decode: the segment duration stands.
         }
+        finally
+        {
+            stream.Seek(origin, SeekOrigin.Begin);
+        }
         return tags with { Duration = duration, SampleRate = sampleRate, Channels = channels };
     }
 
     /// <summary>
     /// The tag fields of a Matroska file (seekable, positioned at its start), with the segment duration and no sample rate or channels: the
-    /// tags that target the track whose TrackUID is <paramref name="trackUid"/>, or the first audio track's when it is null.
+    /// tags that target the track whose TrackUID is <paramref name="trackUid"/>, else the audio track numbered <paramref name="trackNumber"/>, else
+    /// (−1) the first audio track. Throws <see cref="ArgumentException"/> when no audio track has that number.
     /// </summary>
-    internal static MatroskaTags ReadFields(Stream stream, ulong? trackUid)
+    internal static MatroskaTags ReadFields(Stream stream, ulong? trackUid, long trackNumber = -1)
     {
         long origin = stream.Position;
         EbmlReader reader = new(stream, origin);
@@ -140,7 +179,7 @@ public sealed record MatroskaTags(
         }
 
         (string? segmentTitle, TimeSpan segmentDuration) = ReadInfo(info);
-        ulong audioUid = trackUid ?? AudioTrackUid(tracks);
+        (ulong audioUid, string codec) = AudioTrack(tracks, trackUid, trackNumber);
         Dictionary<string, string> track = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, string> album = new(StringComparer.OrdinalIgnoreCase);
         foreach (byte[] body in tags) ReadTags(body, audioUid, track, album);
@@ -164,8 +203,11 @@ public sealed record MatroskaTags(
             0)
         {
             // REPLAYGAIN_GAIN / REPLAYGAIN_PEAK at the track and album levels (the Matroska tagging rules); FFmpeg-style
-            // REPLAYGAIN_TRACK_* and REPLAYGAIN_ALBUM_* names are read too.
-            ReplayGain = Audio.ReplayGain.FromFields(
+            // REPLAYGAIN_TRACK_* and REPLAYGAIN_ALBUM_* names are read too. An Opus track has no OpusTags in Matroska (its CodecPrivate is the
+            // OpusHead alone), so remuxers carry its comments over as SimpleTags: its R128_TRACK_GAIN and R128_ALBUM_GAIN (RFC 7845 section
+            // 5.2.1, relative to the output gain the decoder applies) are read first, as Ogg Opus reads them.
+            ReplayGain = (codec == "A_OPUS" ? Audio.ReplayGain.FromR128(Track("R128_TRACK_GAIN"), Track("R128_ALBUM_GAIN") ?? Album("R128_ALBUM_GAIN")) : Audio.ReplayGain.None)
+                is { IsEmpty: false } r128 ? r128 : Audio.ReplayGain.FromFields(
                 Track("REPLAYGAIN_GAIN", "REPLAYGAIN_TRACK_GAIN"), Track("REPLAYGAIN_PEAK", "REPLAYGAIN_TRACK_PEAK"),
                 Album("REPLAYGAIN_GAIN") ?? Track("REPLAYGAIN_ALBUM_GAIN"), Album("REPLAYGAIN_PEAK") ?? Track("REPLAYGAIN_ALBUM_PEAK")),
         };
@@ -250,23 +292,32 @@ public sealed record MatroskaTags(
         return (title, double.IsFinite(seconds) && seconds > 0 && seconds < 1e7 ? TimeSpan.FromSeconds(seconds) : TimeSpan.Zero);
     }
 
-    // The TrackUID of the first audio track (0 when there is none), so tags aimed at other tracks are left out.
-    private static ulong AudioTrackUid(byte[]? tracks)
+    // The TrackUID and CodecID of the audio track the tags are for: the one with that UID, else that number, else (−1) the first. A UID of 0
+    // (none found) keeps only the tags aimed at no particular track.
+    private static (ulong Uid, string Codec) AudioTrack(byte[]? tracks, ulong? trackUid, long trackNumber)
     {
-        if (tracks is null) return 0;
-        foreach (var (id, start, end) in EbmlReader.Children(tracks))
+        if (tracks is not null)
         {
-            if (id != TrackEntry) continue;
-            ulong type = 0, uid = 0;
-            foreach (var (childId, s, e) in EbmlReader.Children(tracks.AsSpan(start, end - start)))
+            foreach (var (id, start, end) in EbmlReader.Children(tracks))
             {
-                ReadOnlySpan<byte> data = tracks.AsSpan(start + s, e - s);
-                if (childId == TrackType) type = EbmlReader.UInt(data);
-                else if (childId == TrackUid) uid = EbmlReader.UInt(data);
+                if (id != TrackEntry) continue;
+                ulong type = 0, uid = 0, number = 0;
+                string codec = "";
+                foreach (var (childId, s, e) in EbmlReader.Children(tracks.AsSpan(start, end - start)))
+                {
+                    ReadOnlySpan<byte> data = tracks.AsSpan(start + s, e - s);
+                    if (childId == TrackType) type = EbmlReader.UInt(data);
+                    else if (childId == TrackUid) uid = EbmlReader.UInt(data);
+                    else if (childId == TrackNumberElement) number = EbmlReader.UInt(data);
+                    else if (childId == CodecId) codec = System.Text.Encoding.ASCII.GetString(data).TrimEnd('\0');
+                }
+                if (type != 2) continue;
+                if (trackUid is { } wanted ? uid == wanted : trackNumber < 0 || number == (ulong)trackNumber) return (uid, codec);
             }
-            if (type == 2) return uid;
         }
-        return 0;
+        if (trackUid is { } given) return (given, "");
+        if (trackNumber > 0) throw new ArgumentException($"The Matroska file has no audio track number {trackNumber}.", nameof(trackNumber));
+        return (0, "");
     }
 
     // Tags that target the whole file or the audio track: track-level (30, or no TargetTypeValue) into `track`, album-level (50) into `album`.
