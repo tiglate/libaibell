@@ -81,11 +81,26 @@ flowchart LR
 `Tags` (on both classes, through `DsdDecoder`) holds the ID3v2 tag a DSF header's metadata pointer leads to. In DSDIFF it holds the
 `ID3 ` chunk most tools add, with gaps filled from the `DIIN` title (`DITI`) and artist (`DIAR`) and the first general `COMT` comment.
 
+## DSDIFF markers
+
+`DffDecoder.Markers` lists the `MARK` chunks of the edited master information (`DIIN`, DSDIFF 1.5 §3.7.2) in file order: track starts and
+stops, the program start and indexes (`DffMarkerType`), each with its description, its channel (in the decoder's WAVE order; 0 for all) and
+its track flags. A marker's time is absolute, so its position is the time plus its offset less the absolute start time of the sound data
+(`ABSS`, or midnight without one), given both in DSD samples (`DsdSample`) and in PCM frames (`Frame`). Times are on a 24-hour axis: a
+marker earlier than the start counts as past midnight when that puts it within the sound data, and is negative otherwise (the
+specification does not say). A marker damaged beyond use is left out. `DffDecoder.EditedMasterId` holds the bytes of the `EMID`
+identifier, whose content each application chooses.
+
+```csharp
+using DffDecoder dff = DffDecoder.Open(File.OpenRead("album.dff"));
+foreach (DffMarker marker in dff.Markers.Where(m => m.Type == DffMarkerType.TrackStart))
+    Console.WriteLine($"{marker.Text}: {TimeSpan.FromSeconds((double)marker.Frame / dff.SampleRate)}");
+```
+
 ## Limitations
 
 - DSF files whose `fmt ` chunk declares anything but raw DSD are refused.
 - DST is decoded at DSD64, DSD128 and DSD256 (44.1 kHz family), the rates the standard defines; others throw `NotSupportedException`.
-- DSDIFF `DIIN` markers and the edited master ID are not exposed.
 
 ## See also
 

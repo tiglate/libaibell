@@ -44,7 +44,7 @@ and MIDI data are read (`CafTrack`). MACE is in the blocked table at the end.
 
 ## DSD — `Aibell.Audio.Dsd`
 
-- [ ] 🏷️ The DSDIFF `DIIN` markers (`MARK`) and edited master ID (`EMID`) are not exposed.
+Nothing open. The DSDIFF `DIIN` markers and edited master ID are read (`DffDecoder.Markers`, `EditedMasterId`).
 
 ## Audio CD — `Aibell.Audio.Cdda`
 

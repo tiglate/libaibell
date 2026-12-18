@@ -7,7 +7,8 @@ namespace Aibell.Audio.Dsd;
 /// channels ("CHNL") and the compression ("CMPR"), followed by the "DSD " sound chunk, one byte per channel in turn, most significant bit first.
 /// DST-compressed sound ("DST " sound chunk: an "FRTE" frame count, then one "DSTF" chunk per 1/75 s frame, each optionally followed by a
 /// "DSTC" CRC) is decoded frame by frame (<see cref="DstFrameDecoder"/>); a damaged frame plays as silence. Channels are put in WAVE order
-/// (left, right, centre, LFE, surround left, surround right).
+/// (left, right, centre, LFE, surround left, surround right). The edited master information ("DIIN", 3.7) gives the markers
+/// (<see cref="Markers"/>), the edited master ID (<see cref="EditedMasterId"/>) and, with the comments, the tags.
 /// </summary>
 public sealed class DffDecoder : DsdDecoder
 {
@@ -26,6 +27,18 @@ public sealed class DffDecoder : DsdDecoder
     private readonly byte[][]? frame;
     private byte[] frameData = [];
     private long decodedFrame = -1;
+
+    /// <summary>
+    /// The markers of the edited master information ('MARK' chunks, DSDIFF 1.5, 3.7.2), in file order: track starts and stops, the program
+    /// start and indexes. Empty when the file has none; a damaged marker is left out.
+    /// </summary>
+    public IReadOnlyList<DffMarker> Markers { get; private set; } = [];
+
+    /// <summary>
+    /// The edited master ID ('EMID', 3.7.1): an identifier whose length and contents each application chooses (date, time, machine name,
+    /// serial number…), as its bytes; empty when the file has none.
+    /// </summary>
+    public ReadOnlyMemory<byte> EditedMasterId { get; private set; }
 
     private DffDecoder(Stream stream, int rate, int[] sourceOf, long sampleCount, long dataStart)
         : base(rate, sourceOf.Length, sampleCount)
@@ -76,8 +89,9 @@ public sealed class DffDecoder : DsdDecoder
         stream.ReadExactly(head);
         if (!Sniff(head)) throw new InvalidDataException("This is not a DSDIFF file.");
         long formEnd = Math.Min(stream.Length, stream.Position - 4 + BinaryPrimitives.ReadInt64BigEndian(head[4..]));
-        AudioTags tags = ReadTags(stream, stream.Position, formEnd);
+        AudioTags tags = ReadTags(stream, stream.Position, formEnd, out byte[]? diin);
         int rate = 0;
+        long absoluteStart = 0;
         string[]? ids = null;
         string? compression = null;
         long dataStart = -1, dataLength = 0, dstStart = -1, dstEnd = 0;
@@ -89,7 +103,7 @@ public sealed class DffDecoder : DsdDecoder
             long size = BinaryPrimitives.ReadInt64BigEndian(chunk[4..]);
             if (size < 0) throw new InvalidDataException("A DSDIFF chunk has a negative size.");
             long start = stream.Position;
-            if (id.SequenceEqual("PROP"u8)) ReadProperties(stream, start + size, ref rate, ref ids, ref compression);
+            if (id.SequenceEqual("PROP"u8)) ReadProperties(stream, start + size, ref rate, ref ids, ref compression, ref absoluteStart);
             else if (id.SequenceEqual("DST "u8))
             {
                 dstStart = start;
@@ -108,20 +122,81 @@ public sealed class DffDecoder : DsdDecoder
         bool dst = compression == "DST " || (compression is null && dstStart >= 0);
         if (compression is not null and not "DSD " and not "DST ") throw new NotSupportedException($"DSDIFF compression \"{compression}\" is not supported.");
         int[] order = WaveOrder(ids);
+        DffDecoder decoder;
         if (dst)
         {
             if (dstStart < 0) throw new InvalidDataException("The DSDIFF DST sound data is missing.");
-            return OpenDst(stream, rate, order, dstStart, dstEnd, tags);
+            decoder = OpenDst(stream, rate, order, dstStart, dstEnd, tags);
         }
-        if (dataStart < 0) throw new InvalidDataException("The DSDIFF sound data is missing.");
-        long sampleCount = dataLength / ids.Length * 8;
-        return new DffDecoder(stream, rate, order, sampleCount, dataStart) { Tags = tags };
+        else
+        {
+            if (dataStart < 0) throw new InvalidDataException("The DSDIFF sound data is missing.");
+            long sampleCount = dataLength / ids.Length * 8;
+            decoder = new DffDecoder(stream, rate, order, sampleCount, dataStart) { Tags = tags };
+        }
+        if (diin is not null) decoder.ReadEditedMasterInfo(diin, rate, absoluteStart, order);
+        return decoder;
     }
 
-    // The top-level "ID3 " chunk (not in DSDIFF 1.5 but written by most tools), then "DIIN" (3.12: "DITI" title, "DIAR" artist) and the
-    // first general comment of "COMT" (3.11). Damaged chunks are skipped; the stream is left where it was.
-    private static AudioTags ReadTags(Stream stream, long first, long formEnd)
+    // The edited master information (3.7): the ID ('EMID', at most once) and the markers ('MARK', any number). A damaged chunk ends the list.
+    private void ReadEditedMasterInfo(ReadOnlySpan<byte> data, int rate, long absoluteStart, int[] order)
     {
+        List<DffMarker> markers = [];
+        while (data.Length >= 12)
+        {
+            long size = BinaryPrimitives.ReadInt64BigEndian(data[4..]);
+            if (size < 0 || size > data.Length - 12) break;
+            ReadOnlySpan<byte> id = data[..4], body = data.Slice(12, (int)size);
+            if (id.SequenceEqual("EMID"u8))
+            {
+                if (EditedMasterId.IsEmpty) EditedMasterId = body.ToArray();
+            }
+            else if (id.SequenceEqual("MARK"u8) && Marker(body, rate, absoluteStart, TotalFrames * Ratio, order) is { } marker)
+            {
+                markers.Add(marker);
+            }
+            data = data[(int)Math.Min(data.Length, 12 + size + (size & 1))..];
+        }
+        Markers = markers;
+    }
+
+    // MarkerChunk (3.7.2): ushort hours, uchar minutes, uchar seconds, ulong samples, long offset, ushort markType, ushort markChannel,
+    // ushort TrackFlags, ulong count, then the text. The time is absolute, on a 24-hour axis at the DSD rate, and the sound data starts at
+    // the absolute start time. A marker earlier than that start is taken to be past midnight when that puts it within the sound data
+    // (DSDIFF 1.5 does not say); otherwise its position is negative.
+    private static DffMarker? Marker(ReadOnlySpan<byte> body, int rate, long absoluteStart, long samples, int[] order)
+    {
+        if (body.Length < 22) return null;
+        long offset = BinaryPrimitives.ReadInt32BigEndian(body[8..]);
+        long sample = Time(body, rate) - absoluteStart + offset;
+        long day = 24L * 3600 * rate;
+        if (sample < 0 && sample + day <= samples) sample += day;
+        int type = BinaryPrimitives.ReadUInt16BigEndian(body[12..]);
+        int channel = BinaryPrimitives.ReadUInt16BigEndian(body[14..]);
+        if (channel > order.Length) return null;
+        // markChannel counts the channels as the file stores them; order[output] is the stored channel each output channel takes.
+        if (channel > 0) channel = Array.IndexOf(order, channel - 1) + 1;
+        int flags = BinaryPrimitives.ReadUInt16BigEndian(body[16..]);
+        uint count = BinaryPrimitives.ReadUInt32BigEndian(body[18..]);
+        string? text = null;
+        if (count <= body.Length - 22)
+        {
+            text = System.Text.Encoding.UTF8.GetString(body.Slice(22, (int)count)).TrimEnd('\0').Trim();
+            if (text.Length == 0) text = null;
+        }
+        return new DffMarker((DffMarkerType)type, sample, Math.DivRem(sample, Ratio, out long rest) - (rest < 0 ? 1 : 0), channel, flags, text);
+    }
+
+    // hours, minutes, seconds and samples (ABSS and MARK start alike), in DSD samples.
+    private static long Time(ReadOnlySpan<byte> body, int rate) =>
+        ((BinaryPrimitives.ReadUInt16BigEndian(body) * 60L + body[2]) * 60 + body[3]) * rate + BinaryPrimitives.ReadUInt32BigEndian(body[4..]);
+
+    // The top-level "ID3 " chunk (not in DSDIFF 1.5 but written by most tools), then "DIIN" (3.7: "DITI" title, 3.7.4, "DIAR" artist,
+    // 3.7.3) and the first general comment of "COMT" (3.6). Damaged chunks are skipped; the stream is left where it was. The "DIIN" contents are kept for
+    // the markers.
+    private static AudioTags ReadTags(Stream stream, long first, long formEnd, out byte[]? diin)
+    {
+        diin = null;
         AudioTags id3 = AudioTags.Empty;
         string? title = null, artist = null, comment = null;
         Span<byte> chunk = stackalloc byte[12];
@@ -135,7 +210,11 @@ public sealed class DffDecoder : DsdDecoder
             if (size < 0 || start + size > formEnd) break;
             ReadOnlySpan<byte> id = chunk[..4];
             if (id.SequenceEqual("ID3 "u8) && id3.IsEmpty) id3 = ReadId3v2At(stream, start, start + size);
-            else if (id.SequenceEqual("DIIN"u8) && size <= MaxTextChunk) ReadEditedMaster(Read(stream, start, size), ref title, ref artist);
+            else if (id.SequenceEqual("DIIN"u8) && size <= MaxTextChunk && diin is null)
+            {
+                diin = Read(stream, start, size);
+                ReadEditedMaster(diin, ref title, ref artist);
+            }
             else if (id.SequenceEqual("COMT"u8) && size <= MaxTextChunk) comment ??= GeneralComment(Read(stream, start, size));
             position = start + size + (size & 1);
         }
@@ -225,13 +304,14 @@ public sealed class DffDecoder : DsdDecoder
         return new DffDecoder(stream, rate, order, frameLength, [.. offsets], [.. sizes]) { Tags = tags };
     }
 
-    private static void ReadProperties(Stream stream, long end, ref int rate, ref string[]? ids, ref string? compression)
+    private static void ReadProperties(Stream stream, long end, ref int rate, ref string[]? ids, ref string? compression, ref long absoluteStart)
     {
         Span<byte> type = stackalloc byte[4];
         stream.ReadExactly(type);
         if (!type.SequenceEqual("SND "u8)) return;
         Span<byte> chunk = stackalloc byte[12];
         Span<byte> value = stackalloc byte[4];
+        byte[]? absolute = null;
         while (stream.Position + 12 <= end)
         {
             stream.ReadExactly(chunk);
@@ -262,8 +342,15 @@ public sealed class DffDecoder : DsdDecoder
                 stream.ReadExactly(value);
                 compression = System.Text.Encoding.ASCII.GetString(value);
             }
+            else if (id.SequenceEqual("ABSS"u8) && size >= 8)
+            {
+                // The absolute start time (3.2.4), at the rate "FS  " gives, which may come later.
+                absolute = new byte[8];
+                stream.ReadExactly(absolute);
+            }
             stream.Position = start + size + (size & 1);
         }
+        if (absolute is not null && rate > 0) absoluteStart = Time(absolute, rate);
     }
 
     // sourceOf[output channel] = channel in the file. Known loudspeaker IDs go to their WAVE position; others keep their order after them.

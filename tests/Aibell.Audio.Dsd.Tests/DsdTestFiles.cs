@@ -71,7 +71,7 @@ internal static class DsdTestFiles
         return output.ToArray();
     }
 
-    public static byte[] Dff(int rate, byte[][] bits, string[]? channelIds = null)
+    public static byte[] Dff(int rate, byte[][] bits, string[]? channelIds = null, byte[]? properties = null)
     {
         int channels = bits.Length;
         byte[] sound = new byte[bits[0].Length * channels];
@@ -79,7 +79,7 @@ internal static class DsdTestFiles
         {
             for (int c = 0; c < channels; c++) sound[i * channels + c] = bits[c][i];
         }
-        return Form(rate, channels, channelIds, "DSD ", Chunk("DSD ", sound), []);
+        return Form(rate, channels, channelIds, "DSD ", Chunk("DSD ", sound), [], properties);
     }
 
     /// <summary>
@@ -113,7 +113,7 @@ internal static class DsdTestFiles
         return Form(rate, channels, channelIds, "DST ", dst, index ? Chunk("DSTI", [.. indexData]) : []);
     }
 
-    private static byte[] Form(int rate, int channels, string[]? channelIds, string compression, byte[] sound, byte[] after)
+    private static byte[] Form(int rate, int channels, string[]? channelIds, string compression, byte[] sound, byte[] after, byte[]? properties = null)
     {
         channelIds ??= channels == 2 ? ["SLFT", "SRGT"] : [.. Enumerable.Range(0, channels).Select(c => $"C{c:D3}")];
         List<byte> prop = [.. "SND "u8];
@@ -123,6 +123,7 @@ internal static class DsdTestFiles
         prop.AddRange(Chunk("CHNL", [.. chnl]));
         byte[] name = compression == "DSD " ? "not compressed"u8.ToArray() : "DST Encoded"u8.ToArray();
         prop.AddRange(Chunk("CMPR", [.. Encoding.ASCII.GetBytes(compression), (byte)name.Length, .. name]));
+        prop.AddRange(properties ?? []);
         List<byte> body = [.. "DSD "u8];
         body.AddRange(Chunk("FVER", BigEndian32(0x01050000)));
         body.AddRange(Chunk("PROP", [.. prop]));
