@@ -44,7 +44,7 @@ but managed code.
 | [FLAC](docs/wiki/FLAC.md) | `Aibell.Audio.Flac` | 🟢 lossless | native and Ogg FLAC, 4–32-bit, CRC and MD5 checks, tags, pictures and cue sheets |
 | [ALAC](docs/wiki/ALAC.md) | `Aibell.Audio.Alac` | 🟢 lossless | 16/20/24/32-bit, up to 8 channels, in MP4 (edit lists, iTunes tags and cover art, encrypted with your key) and CAF |
 | [TTA](docs/wiki/TTA.md) | `Aibell.Audio.Tta` | 🟢 lossless | including password-protected files, ID3 and APE tags |
-| [DSD](docs/wiki/DSD.md) | `Aibell.Audio.Dsd` | 🟢 1-bit | DSF, DSDIFF and DST-compressed DSDIFF to PCM, DoP or native DSD, ID3 and DIIN tags |
+| [DSD](docs/wiki/DSD.md) | `Aibell.Audio.Dsd` | 🟢 1-bit | DSF, DSDIFF and DST-compressed DSDIFF to PCM, DoP or native DSD, ID3 and DIIN tags, DSDIFF markers |
 | [Audio CD](docs/wiki/CDDA.md) | `Aibell.Audio.Cdda` | 🟢 PCM | digital extraction, secure rips (re-reads, read offset, AccurateRip lookup and verification), the table of contents, CD-Text, ISRCs and the catalog number on Linux and Windows |
 | [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming, Xing and VBRI headers, ID3v1/v2 and APEv2 tags, LAME ReplayGain |
 | [AAC](docs/wiki/AAC.md) | `Aibell.Audio.Aac` | 🟠 lossy | LC, Main, LTP, HE-AAC v1/v2 in MP4 (also encrypted with your key: `cenc`, `cens`, `cbc1`, `cbcs`), ADTS files and streams, LOAS/LATM, MPEG-TS, iTunes tags and cover art |

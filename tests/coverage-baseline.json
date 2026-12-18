@@ -38,7 +38,7 @@
     },
     "Aibell.Audio.Dsd": {
       "linePercentMinimum": 98.5,
-      "branchPercentMinimum": 81
+      "branchPercentMinimum": 83
     },
     "Aibell.Audio.Flac": {
       "linePercentMinimum": 74,
