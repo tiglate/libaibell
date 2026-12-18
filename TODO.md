@@ -84,7 +84,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 ## WMA — `Aibell.Audio.Wma`
 
 - [ ] 🎵 WMA Pro, WMA Lossless and WMA Voice are refused.
-- [ ] 🏷️ The Metadata Object's per-stream attributes and the ASF Marker Object are not read.
 
 ## MIDI — `Aibell.Audio.Midi`
 
@@ -142,7 +141,6 @@ estimates are rough and were made without prototyping.
 | # | Feature | Library | Effort | Usefulness | Ready (Y/N) | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Run the Windows reader against a real drive | CDDA | XS | ★★★ | N | Needs a Windows machine with an optical drive; the Linux reader has been run |
-| 6 | Metadata Object per-stream attributes and the ASF Marker Object | WMA | XS | ★ | Y |  |
 | 7 | Confirm the AccurateRip key and checksum range of Enhanced CDs and discs that start with data | CDDA | XS | ★ | N | Needs such discs to compare against the database |
 | 8 | Read a RAR 2.9–4.x volume set with encrypted headers | RAR | XS | ★ | Y | Test data: RAR 6, still available from RARLAB, writes the format |
 | 9 | RAR 2.x archives written by RAR itself | RAR | XS | ★ | N | Test data: the current fixtures are generated and checked by UnRAR. Needs RAR 2.x itself, which is no longer distributed |

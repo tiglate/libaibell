@@ -55,6 +55,18 @@ public sealed class WmaDecoder : IAudioDecoder, IAudioTagSource
     /// </summary>
     public AudioTags Tags => reader.Tags;
 
+    /// <summary>The number of the ASF stream being decoded (1–127), as <see cref="AsfMetadataItem.StreamNumber"/> gives it.</summary>
+    public int StreamNumber => reader.StreamNumber;
+
+    /// <summary>
+    /// The attributes of single streams from the Metadata Object and Metadata Library Object (such as <c>IsVBR</c> or <c>WM/Language</c>), for
+    /// every stream of the file, in file order; those with <see cref="StreamNumber"/> describe the stream being decoded. Empty when there are none.
+    /// </summary>
+    public IReadOnlyList<AsfMetadataItem> StreamAttributes => reader.StreamAttributes;
+
+    /// <summary>The named jump points of the Marker Object (FFmpeg writes chapters as markers), in file order; empty when there are none.</summary>
+    public IReadOnlyList<AsfMarker> Markers => reader.Markers;
+
     /// <summary>True when the bytes start an ASF file.</summary>
     /// <param name="head">The first bytes of the file; a few dozen are enough.</param>
     /// <returns>True when the bytes match; false says nothing about other formats.</returns>

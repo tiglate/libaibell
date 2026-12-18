@@ -50,8 +50,10 @@ internal sealed class AsfReader
     private readonly List<(long Offset, long CodecPacket)> checkpoints = [(0, 0)];
 
     private AsfReader(Stream stream, WmaFormat format, int streamNumber, long dataStart, long dataEnd, int packetSize, bool variablePackets,
-        (int Span, int Packet, int Chunk) spread, long durationFrames, AudioTags tags)
+        (int Span, int Packet, int Chunk) spread, long durationFrames, AudioTags tags, IReadOnlyList<AsfMetadataItem> streamAttributes, IReadOnlyList<AsfMarker> markers)
     {
+        StreamAttributes = streamAttributes;
+        Markers = markers;
         this.variablePackets = variablePackets;
         Tags = tags;
         this.stream = stream;
@@ -72,6 +74,15 @@ internal sealed class AsfReader
 
     /// <summary>The tags of the header's content description objects; <see cref="AudioTags.Empty"/> when it has none.</summary>
     public AudioTags Tags { get; }
+
+    /// <summary>The number of the stream being read (1–127).</summary>
+    public int StreamNumber => streamNumber;
+
+    /// <summary>The per-stream attributes of the header, every stream's.</summary>
+    public IReadOnlyList<AsfMetadataItem> StreamAttributes { get; }
+
+    /// <summary>The markers of the Marker Object.</summary>
+    public IReadOnlyList<AsfMarker> Markers { get; }
 
     /// <summary>Presentation length in sample frames from the File Properties (play duration less preroll), or -1.</summary>
     public long DurationFrames { get; }
@@ -107,6 +118,7 @@ internal sealed class AsfReader
         int chosenStream = 0;
         (int, int, int) chosenSpread = (1, 0, 0);
         AsfTags tags = new();
+        int markerAt = -1, markerSize = 0;
         int position = 0;
         while (position + 24 <= header.Length)
         {
@@ -161,6 +173,12 @@ internal sealed class AsfReader
             else if (id == AsfTags.ContentDescriptionObject) tags.ReadContentDescription(body);
             else if (id == AsfTags.ExtendedContentDescriptionObject) tags.ReadExtendedContentDescription(body);
             else if (id == AsfTags.HeaderExtensionObject) tags.ReadHeaderExtension(body);
+            else if (id == AsfMetadata.MarkerObject && markerAt < 0)
+            {
+                // Read once the preroll and sample rate are known.
+                markerAt = position + 24;
+                markerSize = body.Length;
+            }
             else if (id == ContentEncryptionObject || id == ExtendedContentEncryptionObject)
             {
                 encrypted = true;
@@ -194,7 +212,9 @@ internal sealed class AsfReader
             double seconds = playDuration / 1e7 - preroll / 1e3;
             if (seconds > 0) duration = (long)Math.Round(seconds * chosen.SampleRate);
         }
-        return new AsfReader(stream, chosen, chosenStream, dataStart, dataEnd, packetSize, variablePackets, chosenSpread, duration, tags.ToAudioTags());
+        List<AsfMarker> markers = markerAt < 0 ? [] : AsfMetadata.ReadMarkers(header.AsSpan(markerAt, markerSize), preroll, chosen.SampleRate);
+        return new AsfReader(stream, chosen, chosenStream, dataStart, dataEnd, packetSize, variablePackets, chosenSpread, duration, tags.ToAudioTags(),
+            tags.StreamAttributes, markers);
     }
 
     // 5.2: span S, virtual packet length P, virtual chunk length K.

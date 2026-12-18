@@ -178,7 +178,7 @@ and decoded by FFmpeg the same way. `wma-spec/` holds the WMA
 Standard conformance fixtures of Annex B of the "Windows Media Audio bitstream specification" (its `WMA-Synthetic-Vectors.zip`): codec
 packets in RIFF/WAVE and in ASF with the measured PCM. The reservoir and variable block sizes are covered by synthetic streams built in
 `ReservoirTests`; for real encoder output, point `AIBELL_WMA_COMPARE_DIR` at a folder of `name.wma` files with `name.f32` reference decodes
-(for example `ffmpeg -i name.wma -f f32le name.f32`) and run `ReferenceComparisonTests`. Such files stay out of the repository. `wma/tags.wma` carries FFmpeg's ASF tags (Content Description and Extended Content Description: title, artist, album, album artist, composer, genre, track and disc numbers, date, comment, copyright and ReplayGain) and has no reference decode.
+(for example `ffmpeg -i name.wma -f f32le name.f32`) and run `ReferenceComparisonTests`. Such files stay out of the repository. `wma/tags.wma` carries FFmpeg's ASF tags (Content Description and Extended Content Description: title, artist, album, album artist, composer, genre, track and disc numbers, date, comment, copyright and ReplayGain) and has no reference decode. `wma/markers.wma` has two chapters, which FFmpeg's ASF muxer writes as a Marker Object ("Intro" at 0 ms and "Verse" at 300 ms); it has no reference decode either.
 
 ## Vorbis floor 0 fixture
 

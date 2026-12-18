@@ -52,17 +52,19 @@ public class AsfTagsTests
         [type, .. Dword((uint)data.Length), .. Utf16(mime), .. Utf16(description), .. data];
 
     // Clause 3.4 around clause 4.8: reserved GUID and WORD, data size, then a Metadata Library Object with the given records.
-    private static byte[] HeaderExtension(params (int Stream, string Name, int Type, byte[] Data)[] records)
+    private static byte[] HeaderExtension(params (int Stream, string Name, int Type, byte[] Data)[] records) => HeaderExtension(AsfTags.MetadataLibraryObject, records);
+
+    private static byte[] HeaderExtension(Guid kind, params (int Stream, string Name, int Type, byte[] Data)[] records)
     {
         List<byte> library = [.. Word(records.Length)];
         foreach ((int stream, string name, int type, byte[] data) in records)
         {
             byte[] n = Utf16(name);
-            library.AddRange([.. Word(0), .. Word(stream), .. Word(n.Length), .. Word(type), .. Dword((uint)data.Length)]);
+            library.AddRange([.. Word(kind == AsfTags.MetadataLibraryObject ? 2 : 0), .. Word(stream), .. Word(n.Length), .. Word(type), .. Dword((uint)data.Length)]);
             library.AddRange(n);
             library.AddRange(data);
         }
-        byte[] inner = AsfObject(AsfTags.MetadataLibraryObject, [.. library]);
+        byte[] inner = AsfObject(kind, [.. library]);
         return [.. new byte[16], .. Word(6), .. Dword((uint)inner.Length), .. inner];
     }
 
@@ -124,6 +126,61 @@ public class AsfTagsTests
         Assert.That(tags.FrontCover.Description, Is.EqualTo("Front"));
         Assert.That(tags.FrontCover.Data, Is.EqualTo(Png));
         Assert.That(tags.Lyrics, Is.Null);
+    }
+
+    [Test]
+    public void PerStreamAttributes_OfTheMetadataAndMetadataLibraryObjects()
+    {
+        byte[] metadata = HeaderExtension(AsfMetadata.MetadataObject, (1, "IsVBR", 2, Word(1)), (0, "WM/Lyrics", 0, Utf16("File-wide")), (2, "Other", 3, Dword(7)));
+        byte[] library = HeaderExtension((1, "WM/Language", 0, Utf16("fr-FR")), (1, "Id", 6, new Guid("01234567-89AB-CDEF-0123-456789ABCDEF").ToByteArray()),
+            (1, "Blob", 1, [9, 8]), (1, "Size", 4, [.. Dword(5), .. Dword(0)]));
+        byte[] file = WithHeaderObject(WithHeaderObject(Fixture(), AsfObject(AsfTags.HeaderExtensionObject, metadata)), AsfObject(AsfTags.HeaderExtensionObject, library));
+        using WmaDecoder decoder = WmaDecoder.Open(new MemoryStream(file));
+        Assert.That(decoder.StreamNumber, Is.EqualTo(1));
+        Assert.That(decoder.Tags.Lyrics, Is.EqualTo("File-wide"), "records for stream 0 are tags");
+        Assert.That(decoder.StreamAttributes.Select(a => (a.StreamNumber, a.LanguageIndex, a.Name, a.Type, a.Text)), Is.EqualTo(new[]
+        {
+            (1, 2, "WM/Language", AsfValueType.Unicode, (string?)"fr-FR"),
+            (1, 2, "Id", AsfValueType.Uuid, "01234567-89ab-cdef-0123-456789abcdef"),
+            (1, 2, "Blob", AsfValueType.Bytes, null),
+            (1, 2, "Size", AsfValueType.Qword, "5"),
+            (1, 0, "IsVBR", AsfValueType.Bool, "1"),
+            (2, 0, "Other", AsfValueType.Dword, "7"),
+        }));
+        Assert.That(decoder.StreamAttributes[2].Data.ToArray(), Is.EqualTo(new byte[] { 9, 8 }));
+    }
+
+    [Test]
+    public void MetadataObject_FileRecords_AreTags()
+    {
+        byte[] extension = AsfObject(AsfTags.HeaderExtensionObject, HeaderExtension(AsfMetadata.MetadataObject, (0, "WM/Conductor", 0, Utf16("x")), (0, "WM/AlbumTitle", 0, Utf16("From Metadata"))));
+        using WmaDecoder decoder = WmaDecoder.Open(new MemoryStream(WithHeaderObject(File.ReadAllBytes(SpecVectorTests.FixturePath("wma", "v2_stereo_44k_128.wma")), extension)));
+        Assert.That(decoder.Tags.Album, Is.EqualTo("From Metadata"));
+        Assert.That(decoder.StreamAttributes, Is.Empty);
+    }
+
+    [Test]
+    public void Markers_FromFFmpegChapters()
+    {
+        using WmaDecoder decoder = WmaDecoder.Open(File.OpenRead(SpecVectorTests.FixturePath("wma", "markers.wma")));
+        Assert.That(decoder.Markers.Select(m => (m.Description, m.Frame)), Is.EqualTo(new[] { ("Intro", 0L), ("Verse", 13230L) }));
+        Assert.That(decoder.Markers[1].PresentationTime - decoder.Markers[0].PresentationTime, Is.EqualTo(TimeSpan.FromMilliseconds(300)));
+        using WmaDecoder plain = WmaDecoder.Open(File.OpenRead(SpecVectorTests.FixturePath("wma", "v2_stereo_44k_128.wma")));
+        Assert.That((plain.Markers.Count, plain.StreamAttributes.Count), Is.EqualTo((0, 0)));
+    }
+
+    [Test]
+    public void DamagedMarkers_GiveWhatCameBeforeTheDamage()
+    {
+        static byte[] Marker(ulong time, string text)
+        {
+            byte[] description = Utf16(text);
+            return [.. new byte[8], .. BitConverter.GetBytes(time), .. Word(10 + description.Length), .. Dword(0), .. Dword(0), .. Dword((uint)description.Length / 2), .. description];
+        }
+        byte[] body = [.. new byte[16], .. Dword(3), .. Word(0), .. Word(0), .. Marker(20_000_000, "Two s"), .. Marker(1, "Cut")];
+        List<AsfMarker> markers = AsfMetadata.ReadMarkers(body.AsSpan(0, body.Length - 4), prerollMilliseconds: 1000, sampleRate: 100);
+        Assert.That(markers.Select(m => (m.Description, m.Frame, m.PresentationTime)), Is.EqualTo(new[] { ("Two s", 100L, TimeSpan.FromSeconds(2)) }));
+        Assert.That(AsfMetadata.ReadMarkers([1, 2], 0, 100), Is.Empty);
     }
 
     [Test]
