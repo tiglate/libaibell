@@ -62,7 +62,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 
 ## AAC — `Aibell.Audio.Aac`
 
-- [ ] 🎵 `AdtsAacDecoder` refuses ADTS frames holding several raw data blocks (the frame-by-frame `AacDecoder.DecodeBlock` route plays them).
 - [ ] 🎵 LOAS/LATM is read from seekable files only (`LoasAacDecoder`), for one program of one layer with in-band configuration: no frame
       reader for live LOAS streams, `AacStreamInspector` does not look inside LATM streams of MPEG-TS, and EPAudioSyncStream,
       AudioPointerStream, CELP/HVXC payloads and configurations that change part-way are refused. The StreamMuxConfig CRC is not checked.
@@ -149,7 +148,6 @@ estimates are rough and were made without prototyping.
 | 12 | xid6 mixing level | SPC | XS | ★ | N | Blocked: the format description gives the field no range or meaning |
 | 13 | CD-Text in MS-JIS and the CD-Text CRC | CDDA | XS–S | ★ | N | The CRC is blocked: no source gives its algorithm. MS-JIS alone: Y |
 | 14 | ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 and an ID3v2 tag appended at the end | MP3 | S | ★★ | Y |  |
-| 15 | ADTS frames holding several raw data blocks in `AdtsAacDecoder` | AAC | S | ★★ | Y | `AacDecoder.DecodeBlock` already plays them frame by frame |
 | 16 | VBRI encoder delay | MP3 | S | ★★ | N | Blocked: no source says what the delay counts or from where; OFL data (#26) is the likelier route |
 | 17 | GS master volume, key shift, pan and tune, and other GS/XG parameters | MIDI | S | ★★ | N | Blocked: no published GS parameter table |
 | 18 | Read and write AccurateRip result tags | CDDA | S | ★ | N | Writing is blocked: only the "not in database" wording has been seen. Verification does not need the tags. Reading alone: Y |

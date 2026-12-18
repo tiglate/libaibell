@@ -190,7 +190,8 @@ if (info.IsDecodable) { /* ... */ }
 
 - LATM/LOAS is read from seekable files only (`LoasAacDecoder`), for one program of one layer; there is no frame reader for live LOAS streams,
   and `AacStreamInspector` does not look inside LATM streams of MPEG-TS files.
-- `AdtsAacDecoder` refuses ADTS frames that hold several raw data blocks; decode those with `AdtsFrameReader` + `AacDecoder.DecodeBlock`.
+- ADTS frames that hold several raw data blocks and no CRC give no block positions, so `AdtsAacDecoder.Open` parses their blocks to find
+  where each ends, which costs about as much as decoding them (protected frames give the positions in their header).
 - Error-resilient, low-delay and USAC/xHE-AAC profiles are not supported.
 
 ## See also
