@@ -78,8 +78,8 @@ public class Rar20Tests
         var decoder = new Rar20Decoder(1 << 16);
 
         byte[] firstBytes = first.ToArray(), secondBytes = second.ToArray();
-        Assert.That(decoder.Unpack(firstBytes, 0, firstBytes.Length, 3, solid: false), Is.EqualTo("AAA"u8.ToArray()));
-        Assert.That(decoder.Unpack(secondBytes, 0, secondBytes.Length, 2, solid: true), Is.EqualTo("AA"u8.ToArray()));
+        Assert.That(Unpack(decoder, firstBytes, 0, firstBytes.Length, 3, solid: false), Is.EqualTo("AAA"u8.ToArray()));
+        Assert.That(Unpack(decoder, secondBytes, 0, secondBytes.Length, 2, solid: true), Is.EqualTo("AA"u8.ToArray()));
     }
 
     private sealed class BitWriter
@@ -140,7 +140,7 @@ public class Rar20Tests
         RarEntry entry = RarArchive.Parse(Bytes(archive)).Entries[0];
         byte[] data = Bytes(archive);
 
-        Assert.That(() => new Rar20Decoder(1 << 20).Unpack(data, entry.DataOffset, (int)entry.PackedSize / 2, entry.Size, solid: false),
+        Assert.That(() => Unpack(new Rar20Decoder(1 << 20), data, entry.DataOffset, (int)entry.PackedSize / 2, entry.Size, solid: false),
             Throws.TypeOf<InvalidDataException>());
     }
 
@@ -168,7 +168,14 @@ public class Rar20Tests
         Put(0, 1); // distance slot 0
         byte[] packed = writer.ToArray();
 
-        Assert.That(() => new Rar20Decoder(1 << 16).Unpack(packed, 0, packed.Length, 10, solid: false),
+        Assert.That(() => Unpack(new Rar20Decoder(1 << 16), packed, 0, packed.Length, 10, solid: false),
             Throws.TypeOf<InvalidDataException>().With.Message.Contains("before"));
+    }
+
+    private static byte[] Unpack(Rar20Decoder decoder, byte[] packed, int offset, int length, long size, bool solid)
+    {
+        var output = new RarOutput(size, null);
+        decoder.Unpack(packed, offset, length, output, solid);
+        return output.Finish();
     }
 }

@@ -106,7 +106,7 @@ public sealed class RarArchive
     /// <summary>The largest archive read (into memory), all volumes together; a larger one is an <see cref="InvalidDataException"/>.</summary>
     public const long MaxArchiveBytes = 1L << 30;
 
-    /// <summary>The largest file unpacked (into memory).</summary>
+    /// <summary>The largest file <see cref="Extract(RarEntry)"/> unpacks into memory; <see cref="ExtractTo(RarEntry, Stream, string?)"/> has no such limit.</summary>
     public const long MaxEntryBytes = 1L << 29;
 
     private static readonly byte[] Signature13 = [0x52, 0x45, 0x7E, 0x5E];
@@ -973,18 +973,51 @@ public sealed class RarArchive
     /// byte[] data = entry.IsEncrypted ? archive.Extract(entry, "password") : archive.Extract(entry);
     /// </code>
     /// </example>
-    public byte[] Extract(RarEntry entry, string? password)
+    public byte[] Extract(RarEntry entry, string? password) => ExtractCore(entry, password, null);
+
+    /// <summary>
+    /// Unpacks one entry into <paramref name="destination"/> as it is decoded, so a file of any size takes a bounded amount of memory (the
+    /// packed archive is still held in memory, up to <see cref="MaxArchiveBytes"/>; <see cref="MaxEntryBytes"/> does not apply). The
+    /// password, the solid chain and the links work as in <see cref="Extract(RarEntry, string?)"/>. The checksum is verified once the
+    /// last byte is written, so a damaged file or a wrong password (other than in RAR 5, which checks it first) is reported after its
+    /// bytes were already written: discard the destination then.
+    /// </summary>
+    /// <param name="entry">An entry of this archive's <see cref="Entries"/>.</param>
+    /// <param name="destination">Where the unpacked bytes go; it is written to and neither flushed nor closed.</param>
+    /// <param name="password">The password; null for the one given to <see cref="Open(Stream, Func{int, Stream?}?, string?)"/>, or none.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="entry"/> or <paramref name="destination"/> is null.</exception>
+    /// <exception cref="ArgumentException">The entry belongs to another archive, or <paramref name="destination"/> cannot be written to.</exception>
+    /// <exception cref="RarPasswordException">The entry is encrypted and <paramref name="password"/> is null, or the password is wrong (or the data damaged).</exception>
+    /// <exception cref="NotSupportedException">The entry uses an encryption or compression version this library does not decode.</exception>
+    /// <exception cref="InvalidDataException">The data is damaged, its checksum does not match, or it goes on in a volume that is missing.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// RarArchive archive = RarArchive.Open(File.OpenRead("big.rar"));
+    /// using FileStream output = File.Create("big.bin");
+    /// archive.ExtractTo(archive.Entries[0], output);
+    /// </code>
+    /// </example>
+    public void ExtractTo(RarEntry entry, Stream destination, string? password = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!destination.CanWrite) throw new ArgumentException("The destination cannot be written to.", nameof(destination));
+        ExtractCore(entry, password, destination);
+    }
+
+    // With a destination the bytes go there and the result is empty; without one the result is the file.
+    private byte[] ExtractCore(RarEntry entry, string? password, Stream? destination)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (entry.Index >= entries.Count || !ReferenceEquals(entries[entry.Index], entry)) throw new ArgumentException("The entry belongs to another archive.", nameof(entry));
         if (entry.IsDirectory) return [];
         password ??= archivePassword;
-        if (entry.IsRar5 && entry.LinkKind != RarLinkKind.None || entry.UnknownLinkType != 0) return ExtractLink(entry, password);
+        if (entry.IsRar5 && entry.LinkKind != RarLinkKind.None || entry.UnknownLinkType != 0) return ExtractLink(entry, password, destination);
         CheckPassword(entry, password);
         if (entry.IsSplit) throw new InvalidDataException($"The rest of '{entry.Name}' is in a volume of the RAR set that is missing.");
-        if (entry.Size > MaxEntryBytes) throw new NotSupportedException("The RAR file is too large to unpack in memory.");
+        if (destination is null && entry.Size > MaxEntryBytes) throw new NotSupportedException("The RAR file is too large to unpack in memory.");
 
-        byte[] result;
+        var checker = new RarChecksumWriter(destination, entry.Crc32 is not null, entry.Checksum16 is not null, entry.Blake2 is not null);
+        byte[] result = [];
         try
         {
             if (entry.IsStored)
@@ -994,18 +1027,20 @@ public sealed class RarArchive
                 if (padded ? entry.PackedSize < entry.Size || entry.PackedSize - entry.Size >= 16 : entry.PackedSize != entry.Size)
                     throw new InvalidDataException("A stored RAR file has two different sizes.");
                 (byte[] bytes, int offset) = Payload(entry, password);
-                result = bytes.AsSpan(offset, (int)entry.Size).ToArray();
+                if (destination is null) result = bytes.AsSpan(offset, (int)entry.Size).ToArray();
+                else checker.Write(bytes.AsSpan(offset, (int)entry.Size));
             }
-            else result = Unpack(entry, password);
+            else result = Unpack(entry, password, destination is null ? null : checker);
         }
         catch (InvalidDataException e) when (entry.IsEncrypted)
         {
             throw new RarPasswordException($"The password of '{entry.Name}' is wrong, or its data is damaged.", e);
         }
 
-        bool matches = entry.Crc32 is not { } crc || ExpectedCrc(entry, RarCrc32.Compute(result), password) == crc;
-        matches &= entry.Checksum16 is not { } sum || Checksum16(result) == sum;
-        matches &= entry.Blake2 is not { } hash || ExpectedBlake2(entry, result, password).SequenceEqual(hash);
+        if (destination is null) checker.Write(result);
+        bool matches = entry.Crc32 is not { } crc || ExpectedCrc(entry, checker.Crc, password) == crc;
+        matches &= entry.Checksum16 is not { } sum || checker.Sum16 == sum;
+        matches &= entry.Blake2 is not { } hash || ExpectedBlake2(entry, checker.Digest(), password).SequenceEqual(hash);
         if (!matches)
         {
             if (entry.IsEncrypted) throw new RarPasswordException($"The password of '{entry.Name}' is wrong, or its data is damaged.");
@@ -1016,9 +1051,10 @@ public sealed class RarArchive
 
     // A RAR 5 link or copy has no data of its own: a symbolic link's data is its target, and a hard link or copy has the data of the earlier
     // entry it names.
-    private byte[] ExtractLink(RarEntry entry, string? password)
+    private byte[] ExtractLink(RarEntry entry, string? password, Stream? destination)
     {
         byte[] result;
+        long size;
         switch (entry.LinkKind)
         {
             case RarLinkKind.UnixSymbolicLink:
@@ -1035,14 +1071,19 @@ public sealed class RarArchive
                     source = FindEarlierFile(source) ?? throw new InvalidDataException(
                         $"'{source.Name}' refers to '{source.LinkTarget}', which is not an earlier file of the archive.");
                 }
-                result = Extract(source, password);
-                break;
+                result = ExtractCore(source, password, destination);
+                size = destination is null ? result.Length : source.Size;
+                goto Checked;
             default:
                 throw new NotSupportedException($"'{entry.Name}' is a RAR link of an unknown type ({entry.UnknownLinkType}).");
         }
+        destination?.Write(result);
+        return destination is null ? result : [];
+
+    Checked:
         // The entry's CRC is that of the data it stores, which is none. A copy's size is that of the file it stands for; a link's size is
         // not checked, since RAR does not rely on it.
-        if (entry.LinkKind is RarLinkKind.HardLink or RarLinkKind.FileCopy && result.Length != entry.Size)
+        if (size != entry.Size)
             throw new InvalidDataException($"The size of '{entry.Name}' does not match what it refers to.");
         return result;
     }
@@ -1107,10 +1148,8 @@ public sealed class RarArchive
             : crc;
 
     // The BLAKE2sp hash the header stores for the data: RAR 5 keys it with the password (HMAC-SHA256 of the hash) when it keys the CRC.
-    private byte[] ExpectedBlake2(RarEntry entry, ReadOnlySpan<byte> result, string? password)
+    private byte[] ExpectedBlake2(RarEntry entry, byte[] digest, string? password)
     {
-        var digest = new byte[Blake2sp.Size];
-        Blake2sp.Hash(result, digest);
         if (entry is { IsEncrypted: true, Crypt: { KeyedChecksums: true } crypt } && password is not null)
             return System.Security.Cryptography.HMACSHA256.HashData(Rar5KeysFor(password, crypt).HashKey, digest);
         return digest;
@@ -1162,15 +1201,7 @@ public sealed class RarArchive
         }
     }
 
-    // The RAR 1.3/1.4 data checksum: add each byte, then rotate the 16-bit sum left by one.
-    private static ushort Checksum16(ReadOnlySpan<byte> data)
-    {
-        ushort sum = 0;
-        foreach (byte value in data) sum = ushort.RotateLeft((ushort)(sum + value), 1);
-        return sum;
-    }
-
-    private byte[] Unpack(RarEntry entry, string? password)
+    private byte[] Unpack(RarEntry entry, string? password, Stream? sink)
     {
         if (entry.IsRar5)
         {
@@ -1195,12 +1226,12 @@ public sealed class RarArchive
                     if (earlier.IsStored || earlier.IsDirectory) continue;
                     if (earlier.IsSplit) throw new InvalidDataException($"The rest of '{earlier.Name}' is in a volume of the RAR set that is missing.");
                     CheckPassword(earlier, password);
-                    DecodeOne(earlier, password);
+                    DecodeOne(earlier, password, new RarOutput(earlier.Size, Stream.Null)).Finish();
                 }
             }
             else ResetDecoders();
         }
-        return DecodeOne(entry, password);
+        return DecodeOne(entry, password, new RarOutput(entry.Size, sink)).Finish();
     }
 
     private int PreviousCompressed(int index)
@@ -1233,37 +1264,36 @@ public sealed class RarArchive
         decoder20 = null;
     }
 
-    private byte[] DecodeOne(RarEntry entry, string? password)
+    private RarOutput DecodeOne(RarEntry entry, string? password, RarOutput output)
     {
         (byte[] bytes, int offset) = Payload(entry, password);
         int length = (int)entry.PackedSize;
-        byte[] result;
         if (entry.IsRar5)
         {
             bool solid = entry.ContinuesSolid && decoder5 is not null;
             decoder5 ??= new Rar5Decoder(windowSize);
-            result = decoder5.Unpack(bytes, offset, length, entry.Size, solid, entry.HasLargeDistanceTable);
+            decoder5.Unpack(bytes, offset, length, output, solid, entry.HasLargeDistanceTable);
         }
         else if (entry.UnpackVersion is 13 or 15)
         {
             bool solid = entry.ContinuesSolid && decoder15 is not null;
             decoder15 ??= new Rar15Decoder();
-            result = decoder15.Unpack(bytes, offset, length, entry.Size, solid);
+            decoder15.Unpack(bytes, offset, length, output, solid);
         }
         else if (entry.UnpackVersion is 20 or 26)
         {
             bool solid = entry.ContinuesSolid && decoder20 is not null;
             decoder20 ??= new Rar20Decoder(Math.Min(windowSize, 1 << 22));
-            result = decoder20.Unpack(bytes, offset, length, entry.Size, solid);
+            decoder20.Unpack(bytes, offset, length, output, solid);
         }
         else
         {
             bool solid = entry.ContinuesSolid && decoder3 is not null;
             decoder3 ??= new Rar3Decoder(Math.Min(windowSize, 1 << 22));
-            result = decoder3.Unpack(bytes, offset, length, entry.Size, solid);
+            decoder3.Unpack(bytes, offset, length, output, solid);
         }
         decoderNext = NextCompressed(entry.Index);
-        return result;
+        return output;
     }
 
     private int NextCompressed(int index)

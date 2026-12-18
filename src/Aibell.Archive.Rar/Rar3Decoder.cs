@@ -36,7 +36,8 @@ internal sealed class Rar3Decoder
     private readonly RarHuffman mainCode = new(), offsetCode = new(), lowOffsetCode = new(), lengthCode = new();
     private readonly int[] oldOffset = new int[4];
     private readonly List<Program> programs = [];
-    private readonly List<Filter> filters = [];
+    private RarOutput? current;
+    private long fileStart;
     private long position;
     private int lastLength, lastOffset, lastLowOffset, lowOffsetRepeats;
     private bool needTables = true;
@@ -59,14 +60,6 @@ internal sealed class Rar3Decoder
         public int UsageCount;
     }
 
-    private sealed class Filter
-    {
-        public required Program Program;
-        public required uint[] Registers;
-        public long Start;
-        public uint Length;
-    }
-
     /// <summary>Forgets everything a previous file left behind (a file that does not continue a solid archive).</summary>
     private void Reset()
     {
@@ -83,19 +76,30 @@ internal sealed class Rar3Decoder
         lastFilterNumber = 0;
     }
 
-    /// <summary>Decompresses one file of <paramref name="unpackedSize"/> bytes from the packed bytes.</summary>
-    public byte[] Unpack(byte[] packed, int offset, int length, long unpackedSize, bool solid)
+    /// <summary>Decompresses one file from the packed bytes into <paramref name="sink"/>.</summary>
+    public void Unpack(byte[] packed, int offset, int length, RarOutput sink, bool solid)
     {
         if (!solid) Reset();
-        filters.Clear();
         var reader = new RarBitReader(packed, offset, length);
-        var output = new byte[unpackedSize];
-        long fileStart = position;
-        int produced = 0;
+        current = sink;
+        fileStart = position;
+        try
+        {
+            UnpackFile(reader, length);
+        }
+        finally
+        {
+            current = null;
+        }
+    }
+
+    private void UnpackFile(RarBitReader reader, int length)
+    {
+        RarOutput output = current!;
 
         // An empty file normally has no data; if it has, it carries the tables (and the end marker) for the files after it.
-        if (unpackedSize == 0 && length == 0) return output;
-        if (unpackedSize == 0 && needTables)
+        if (output.Total == 0 && length == 0) return;
+        if (output.Total == 0 && needTables)
         {
             ParseTables(reader);
             needTables = false;
@@ -103,7 +107,7 @@ internal sealed class Rar3Decoder
 
         while (true)
         {
-            if (produced >= unpackedSize)
+            if (output.IsFull)
             {
                 ConsumeEndMarker(reader);
                 break;
@@ -117,7 +121,7 @@ internal sealed class Rar3Decoder
 
             if (isPpmBlock)
             {
-                if (!DecodePpm(reader, output, ref produced)) break;
+                if (!DecodePpm(reader)) break;
                 continue;
             }
 
@@ -126,7 +130,7 @@ internal sealed class Rar3Decoder
             {
                 window[position & mask] = (byte)symbol;
                 position++;
-                output[produced++] = (byte)symbol;
+                output.Put((byte)symbol);
                 continue;
             }
             if (symbol == 256)
@@ -213,13 +217,11 @@ internal sealed class Rar3Decoder
 
             lastOffset = matchOffset;
             lastLength = matchLength;
-            CopyMatch(matchOffset, matchLength, output, ref produced);
+            CopyMatch(matchOffset, matchLength);
         }
 
         if (reader.Overrun) throw new InvalidDataException("The RAR data is truncated.");
-        if (produced < unpackedSize) throw new InvalidDataException("The RAR data ended before the file did.");
-        ApplyFilters(output, fileStart);
-        return output;
+        if (!output.IsFull) throw new InvalidDataException("The RAR data ended before the file did.");
     }
 
     private void PushOffset(int value)
@@ -230,14 +232,14 @@ internal sealed class Rar3Decoder
         oldOffset[0] = value;
     }
 
-    private void CopyMatch(int distance, int length, byte[] output, ref int produced)
+    private void CopyMatch(int distance, int length)
     {
         for (int i = 0; i < length; i++)
         {
             byte value = window[position - distance & mask];
             window[position & mask] = value;
             position++;
-            if (produced < output.Length) output[produced++] = value;
+            if (!current!.IsFull) current.Put(value);
         }
     }
 
@@ -352,12 +354,12 @@ internal sealed class Rar3Decoder
     }
 
     // One step of a PPMd block; false when the block ends the file.
-    private bool DecodePpm(RarBitReader reader, byte[] output, ref int produced)
+    private bool DecodePpm(RarBitReader reader)
     {
         int symbol = ppmd!.DecodeSymbol();
         if (symbol != ppmEscape)
         {
-            EmitLiteral(symbol, output, ref produced);
+            EmitLiteral(symbol);
             return true;
         }
         int code = ppmd.DecodeSymbol();
@@ -377,26 +379,26 @@ internal sealed class Rar3Decoder
                     int distance = 0;
                     for (int i = 2; i >= 0; i--) distance |= ppmd.DecodeSymbol() << i * 8;
                     int length = ppmd.DecodeSymbol();
-                    CopyMatch(distance + 2, length + 32, output, ref produced);
+                    CopyMatch(distance + 2, length + 32);
                     return true;
                 }
             case 5:
                 {
                     int length = ppmd.DecodeSymbol();
-                    CopyMatch(1, length + 4, output, ref produced);
+                    CopyMatch(1, length + 4);
                     return true;
                 }
             default:
-                EmitLiteral(symbol, output, ref produced);
+                EmitLiteral(symbol);
                 return true;
         }
     }
 
-    private void EmitLiteral(int symbol, byte[] output, ref int produced)
+    private void EmitLiteral(int symbol)
     {
         window[position & mask] = (byte)symbol;
         position++;
-        if (produced < output.Length) output[produced++] = (byte)symbol;
+        if (!current!.IsFull) current.Put((byte)symbol);
     }
 
     // --- Filters --------------------------------------------------------------------------------------------------------------
@@ -461,7 +463,7 @@ internal sealed class Rar3Decoder
             number = (int)bits.Number();
             if (number == 0)
             {
-                filters.Clear();
+                current!.ClearFilters();
                 programs.Clear();
             }
             else number--;
@@ -506,26 +508,20 @@ internal sealed class Rar3Decoder
         }
         program.OldLength = length;
         if (bits.AtEnd) throw new InvalidDataException("Bad RAR filter.");
-        filters.Add(new Filter { Program = program, Registers = registers, Start = start, Length = length });
+        current!.AddFilter(start - fileStart, (int)length, data => ApplyFilter(data, program.Fingerprint, registers, start - fileStart));
     }
 
-    private void ApplyFilters(byte[] output, long fileStart)
+    private static void ApplyFilter(Span<byte> data, ulong fingerprint, uint[] registers, long relative)
     {
-        foreach (Filter filter in filters)
+        switch (fingerprint)
         {
-            long relative = filter.Start - fileStart;
-            if (relative < 0 || relative + filter.Length > output.Length) throw new InvalidDataException("A RAR filter lies outside the file.");
-            Span<byte> data = output.AsSpan((int)relative, (int)filter.Length);
-            switch (filter.Program.Fingerprint)
-            {
-                case 0x1D0E06077D: Delta(data, filter.Registers[0]); break;
-                case 0x35AD576887: E8(data, relative, extended: false); break;
-                case 0x393CD7E57E: E8(data, relative, extended: true); break;
-                case 0x783769893F: Itanium(data, relative); break;
-                case 0x951C2C5DC8: Rgb(data, filter.Registers[0], filter.Registers[1]); break;
-                case 0xD8BC85E701: Audio(data, filter.Registers[0]); break;
-                default: throw new NotSupportedException("This RAR archive uses a custom filter program, which is not supported.");
-            }
+            case 0x1D0E06077D: Delta(data, registers[0]); break;
+            case 0x35AD576887: E8(data, relative, extended: false); break;
+            case 0x393CD7E57E: E8(data, relative, extended: true); break;
+            case 0x783769893F: Itanium(data, relative); break;
+            case 0x951C2C5DC8: Rgb(data, registers[0], registers[1]); break;
+            case 0xD8BC85E701: Audio(data, registers[0]); break;
+            default: throw new NotSupportedException("This RAR archive uses a custom filter program, which is not supported.");
         }
     }
 
