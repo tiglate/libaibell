@@ -25,7 +25,7 @@ the channel layout values of Apple's `CoreAudioBaseTypes.h`.
 | `lpcm` | built in | signed integers of 8 to 32 bits in 1 to 4 bytes (high-aligned, either byte order), 32 and 64-bit floats |
 | `ulaw`, `alaw` | built in | ITU-T G.711 |
 | `ima4` | built in | Apple IMA 4:1 ADPCM, the same codec as AIFF-C's |
-| `MAC3`, `MAC6` | built in | MACE 3:1 and 6:1, mono or stereo, the same codec as AIFF-C's |
+| `MAC3`, `MAC6` | [MACE](MACE.md) | MACE 3:1 and 6:1, mono or stereo, the same codec as AIFF-C's |
 | `aac ` | [AAC](AAC.md) | the magic cookie holds the ES descriptor (`esds` contents; a bare descriptor or the whole box is taken too) |
 | `.mp1`, `.mp2`, `.mp3` | [MP3](MP3.md) | the data chunk read as an MPEG audio stream |
 | `alac` | [ALAC](ALAC.md) | decoded by `AlacDecoder` |

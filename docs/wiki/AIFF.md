@@ -28,7 +28,7 @@
 | `fl32` / `fl64` (either case) | IEEE float | 32, 64 |
 | `alaw` / `ulaw` (either case) | ITU-T G.711 | 8 |
 | `ima4` | Apple IMA 4:1 ADPCM (34-byte packets, 64 samples) | 4 |
-| `MAC3` / `MAC6` (either case) | MACE 3:1 and 6:1, mono or stereo (6 samples per 2-byte or 1-byte packet) | 8 |
+| `MAC3` / `MAC6` (either case) | MACE 3:1 and 6:1, mono or stereo — see [MACE](MACE.md) | 8 |
 | `GSM ` | GSM 06.10, one 33-byte frame per block — see [GSM 06.10](GSM-610.md) | — |
 
 ## Quick start

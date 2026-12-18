@@ -50,13 +50,18 @@ internal sealed class MaceCodec : BlockCodec
     /// <summary>The bytes of one block: a packet per channel.</summary>
     public int BlockBytes => (sixToOne ? 1 : 2) * Channels;
 
-    /// <summary>The blocks between saved states.</summary>
-    public int Interval => interval;
+    /// <summary>The shorts <see cref="SaveState"/> writes: five registers per channel.</summary>
+    public int StateLength => state.Length;
 
-    /// <summary>The block a seek to <paramref name="targetBlock"/> starts at: the last saved state at or before it.</summary>
-    /// <param name="targetBlock">The block that holds the seek target.</param>
-    /// <returns>A multiple of <see cref="Interval"/>, at most <paramref name="targetBlock"/>.</returns>
-    public long ResumeBlock(long targetBlock) => Math.Min(Math.Max(0, targetBlock) / interval, savedCount - 1) * interval;
+    /// <summary>Copies the decoder's registers to <paramref name="destination"/>, for a container that saves states itself.</summary>
+    /// <param name="destination">Room for <see cref="StateLength"/> shorts.</param>
+    public void SaveState(Span<short> destination) => state.CopyTo(destination);
+
+    /// <summary>Sets the decoder's registers from a state <see cref="SaveState"/> wrote.</summary>
+    /// <param name="source">The saved registers.</param>
+    public void RestoreState(ReadOnlySpan<short> source) => source[..state.Length].CopyTo(state);
+
+    private long ResumeBlock(long targetBlock) => Math.Min(Math.Max(0, targetBlock) / interval, savedCount - 1) * interval;
 
     /// <inheritdoc />
     public override int FramesIn(int bytes) => bytes >= BlockBytes ? FramesPerPacket : 0;

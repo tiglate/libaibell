@@ -12,6 +12,7 @@
     <Compile Include="../Aibell.Audio.Dsd.Tests/DsdTestFiles.cs" Link="DsdTestFiles.cs" />
     <Compile Include="../Aibell.Audio.Spc.Tests/SpcBuilder.cs" Link="SpcBuilder.cs" />
     <Compile Include="../Aibell.Audio.Core.Tests/EncryptedMp4Fixtures.cs" Link="EncryptedMp4Fixtures.cs" />
+    <Compile Include="../Aibell.Audio.Core.Tests/QuickTimeMaceBuilder.cs" Link="QuickTimeMaceBuilder.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../fixtures/generated/fixture.*" Link="fixtures/generated/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

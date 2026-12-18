@@ -248,14 +248,7 @@ public static class GsmDecoders
             throw new NotSupportedException("The GSM track's samples are not whole GSM frames.");
         long[] starts = new long[track.Sizes.Length + 1];
         for (int i = 0; i < track.Sizes.Length; i++) starts[i + 1] = starts[i] + track.Sizes[i] / Gsm610Frames.StandardBytes * Gsm610Decoder.FrameSamples;
-        long start = 0, length = starts[^1];
-        Mp4EditListEntry[] media = [.. track.Edits.Where(e => e.MediaTime >= 0)];
-        if (track.Edits.Length == 1 && media.Length == 1 && media[0].RateInteger == 1 && track.MovieTimescale != 0 && track.MediaTimescale != 0)
-        {
-            start = Math.Min(length, media[0].MediaTime * 8000 / track.MediaTimescale);
-            if (media[0].SegmentDuration > 0) length = Math.Min(length - start, media[0].SegmentDuration * 8000 / track.MovieTimescale);
-            else length -= start;
-        }
+        (long start, long length) = track.Presentation(starts[^1], 8000);
         Mp4SampleDecryptor? decryptor = track.CreateDecryptor(keys);
         Gsm610PacketCodec codec = new(track.Sizes.Max(), track.Sizes[0]);
         // The background scan reads the packets as stored, on its own thread: an encrypted track gets it a decryptor of its own.

@@ -110,7 +110,9 @@ public static class CafDecoder
             if (file.BytesPerPacket != (sixToOne ? 1 : 2) * channels || file.FramesPerPacket != MaceCodec.FramesPerPacket)
                 throw new InvalidDataException("The CAF MACE audio description is invalid.");
             int blocks = FramesPerRun / MaceCodec.FramesPerPacket;
-            codec = new CafMaceCodec(rate, channels, sixToOne, blocks, (file.DataEnd - file.DataStart) / file.BytesPerPacket, order);
+            int runBlockBytes = blocks * file.BytesPerPacket;
+            long runCount = (file.DataEnd - file.DataStart) / file.BytesPerPacket / blocks + 1;
+            codec = new MacePacketCodec(rate, channels, sixToOne, runBlockBytes, (int)Math.Min(int.MaxValue, runCount), runBlockBytes, order);
             runBytes = blocks * file.BytesPerPacket;
             runFrames = blocks * MaceCodec.FramesPerPacket;
         }

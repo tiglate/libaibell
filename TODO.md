@@ -42,6 +42,10 @@ Nothing open. CAF files of other codecs (PCM, G.711, IMA4, MACE, AAC, MPEG audio
 Nothing open. FLAC and Opus in CAF are played (as FFmpeg lays them out, which Apple does not document), and markers, regions, instruments
 and MIDI data are read (`CafTrack`). MACE 3:1 and 6:1 are played, as in AIFF-C.
 
+## MACE — `Aibell.Audio.Core`
+
+- [ ] 🎵 Classic Mac OS `snd ` resources (MACE or plain sound in a resource fork) are not read. AIFF-C, CAF and QuickTime are.
+
 ## DSD — `Aibell.Audio.Dsd`
 
 Nothing open. The DSDIFF `DIIN` markers and edited master ID are read (`DffDecoder.Markers`, `EditedMasterId`).
