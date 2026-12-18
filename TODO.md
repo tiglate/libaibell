@@ -93,7 +93,7 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 - [ ] 🎵 Encrypted tracks play with the caller's keys when they use WebM encryption (`ContentEncAlgo` 5, AES-CTR); other ciphers,
       encrypted CodecPrivate, and encryption combined with header stripping are refused. No second tool has decrypted the fixtures (FFmpeg
       cannot decrypt WebM): the frame format was checked against the specification and Chromium's WebM parser by reading only.
-- [ ] 🧰 Ordered editions (chapters played as a timeline of their own) are listed by `MatroskaChapters.Read` but not played in that order.
+- [ ] 🧰 Ordered editions that play other Segments (`ChapterSegmentUUID`, medium linking) play as stored: linked Segments are not looked for.
 
 ## RAR — `Aibell.Archive.Rar`
 
@@ -145,7 +145,7 @@ estimates are rough and were made without prototyping.
 | 27 | zlib, bzlib and LZO1X content compression | Matroska | M | ★ | N | zlib must inflate into a reused buffer to keep `Read` allocation-free; bzlib and LZO need decoders of their own. zlib alone: Y (RFC 1950/1951); bzlib and LZO1X have no specification |
 | 28 | Content encryption beyond WebM AES-CTR | Matroska | M | ★ | N | Other ciphers, encrypted CodecPrivate, encryption with header stripping. A second tool to check the fixtures would also help. Matroska names the other ciphers but defines no mode for them, and no files use them |
 | 29 | LOAS/LATM: live streams, MPEG-TS inspection, other payloads, changing configurations, StreamMuxConfig CRC | AAC | M | ★ | Y | Only matters for broadcast and MPEG-TS |
-| 34 | Play ordered editions as their own timeline | Matroska | M | ★ | Y | `MatroskaChapters.Read` already lists them |
+| 34 | Play ordered editions that link other Segments | Matroska | M | ☆ | Y | Needs a way to find the linked files |
 | 35 | Submit rips to AccurateRip | CDDA | M | ★ | N | Lookup and verification exist; the submission protocol is not published |
 | 36 | Raw P–W sub-channel data (CD+G) | CDDA | M | ★ | Y | Linux and Windows each need their own read call |
 | 37 | RAR 5 entries of unknown size, and reading the packed archive without holding it in memory | RAR | M | ★ | Y | Output already streams through `ExtractTo` |

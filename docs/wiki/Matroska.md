@@ -99,6 +99,16 @@ foreach (MatroskaChapter c in MatroskaChapters.Read(file))
 followed by the chapters nested in it (`Depth`). `Start` and `End` are on the Segment's timeline; `End` is null when the file gives none.
 `Title` and `Language` come from the chapter's first display. Hidden chapters are left out.
 
+When the default edition is **ordered** (RFC 9559 section 20.1.3), `MatroskaDecoder.Open` plays it as a timeline of its own: its
+lowest-level chapters one after the other, each from its start to its end (parent chapters' times are ignored, and hidden chapters play too).
+`TotalFrames` and `Seek` count frames on that timeline. An edition that plays another Segment (`ChapterSegmentUUID`) or has a chapter
+without an end cannot be played from the file alone, so the track then plays as stored. To play the stored audio of an ordered file, pass
+`orderedEdition: false`:
+
+```csharp
+using IAudioDecoder stored = MatroskaDecoder.Open(File.OpenRead("concert.mka"), 0, null, orderedEdition: false);
+```
+
 ## Writing tags and artwork
 
 ```csharp
@@ -154,7 +164,7 @@ sections); the other codecs share the same path. Decrypting allocates nothing wh
   encryption (AES-CTR) is decrypted, and not together with header stripping.
 - A top-level Void or CRC-32 of unknown size, or an element of unknown size inside another of unknown size, cannot be measured: such
   files are not tagged.
-- Ordered editions (chapters played as a timeline of their own) are listed by `MatroskaChapters.Read` but not played in that order.
+- Ordered editions that play other Segments (medium linking) play as stored: linked Segments are not looked for.
 - WebM has no attachments, so its pictures cannot be changed (`MatroskaTagWriter.ArtworkRestriction` says so).
 
 ## See also

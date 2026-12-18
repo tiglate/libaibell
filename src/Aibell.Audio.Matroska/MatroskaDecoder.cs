@@ -51,7 +51,7 @@ public static class MatroskaDecoder
     /// Console.WriteLine($"{decoder.SampleRate} Hz, {decoder.Channels} ch, {decoder.TotalFrames} frames");
     /// </code>
     /// </example>
-    public static IAudioDecoder Open(Stream stream) => OpenTagged(stream, -1, null);
+    public static IAudioDecoder Open(Stream stream) => OpenTagged(stream, -1, null, true);
 
     /// <summary>
     /// Opens a Matroska or WebM file whose audio track may be encrypted, decrypting it with the caller's keys (a clear track ignores them).
@@ -69,7 +69,7 @@ public static class MatroskaDecoder
     /// using IAudioDecoder decoder = MatroskaDecoder.Open(File.OpenRead("protected.webm"), keys);
     /// </code>
     /// </example>
-    public static IAudioDecoder Open(Stream stream, AudioDecryptionKeys? keys) => OpenTagged(stream, -1, keys);
+    public static IAudioDecoder Open(Stream stream, AudioDecryptionKeys? keys) => OpenTagged(stream, -1, keys, true);
 
     /// <summary>
     /// Opens one audio track of a Matroska or WebM file, chosen by its track number: a different language, a commentary, or a lossless track
@@ -106,7 +106,36 @@ public static class MatroskaDecoder
     public static IAudioDecoder Open(Stream stream, long trackNumber, AudioDecryptionKeys? keys)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(trackNumber);
-        return OpenTagged(stream, trackNumber, keys);
+        return OpenTagged(stream, trackNumber, keys, true);
+    }
+
+    /// <summary>
+    /// Opens an audio track of a Matroska or WebM file, choosing whether an ordered edition is played as its own timeline. Every other overload
+    /// plays it so (RFC 9559 section 20.1.3): when the default edition is ordered, its lowest-level chapters play one after the other, each from
+    /// its ChapterTimeStart to its ChapterTimeEnd, and <see cref="IAudioDecoder.TotalFrames"/> and <see cref="IAudioDecoder.Seek"/> count frames
+    /// on that timeline. An edition that plays another Segment (ChapterSegmentUUID) or lacks a chapter end cannot be played from this file alone,
+    /// and the track then plays as stored.
+    /// </summary>
+    /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
+    /// <param name="trackNumber">The <see cref="MatroskaAudioTrack.Number"/> of the track to play, or 0 for the first audio track with a supported codec.</param>
+    /// <param name="keys">The keys the caller holds, looked up by the track's ContentEncKeyID; null when it holds none.</param>
+    /// <param name="orderedEdition">True to play an ordered default edition as its timeline; false to play the track as stored.</param>
+    /// <returns>A decoder for that track, positioned at its first frame.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="trackNumber"/> is negative.</exception>
+    /// <exception cref="ArgumentException">The file has no audio track with that number.</exception>
+    /// <exception cref="AudioKeyException">The track is encrypted and <paramref name="keys"/> has no key for it.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the track's codec, content encoding or encryption is not supported.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    /// <example>
+    /// <code language="csharp">
+    /// // The audio as stored, for an editor that shows the Segment's own timeline.
+    /// using IAudioDecoder stored = MatroskaDecoder.Open(File.OpenRead("concert.mka"), 0, null, orderedEdition: false);
+    /// </code>
+    /// </example>
+    public static IAudioDecoder Open(Stream stream, long trackNumber, AudioDecryptionKeys? keys, bool orderedEdition)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(trackNumber);
+        return OpenTagged(stream, trackNumber == 0 ? -1 : trackNumber, keys, orderedEdition);
     }
 
     /// <summary>
@@ -125,16 +154,37 @@ public static class MatroskaDecoder
 
     // The decoder of the track, with the file's tags: those that target the track (or the whole file) and its pictures, then the tags its codec
     // data carries (the Vorbis comments of FLAC's private data, for instance) where they leave gaps. Damaged tags are left out, never thrown.
-    private static IAudioDecoder OpenTagged(Stream stream, long trackNumber, AudioDecryptionKeys? keys)
+    private static IAudioDecoder OpenTagged(Stream stream, long trackNumber, AudioDecryptionKeys? keys, bool orderedEdition)
     {
         ArgumentNullException.ThrowIfNull(stream);
         long origin = stream.CanSeek ? stream.Position : 0;
         MatroskaTrack track = MatroskaTrack.Read(stream, trackNumber);
         AudioTags tags = ReadTags(stream, origin, track.Uid);
+        List<(ulong, ulong)>? timeline = orderedEdition ? ReadTimeline(stream, origin) : null;
         IAudioDecoder decoder = Open(track, stream, keys);
         AudioTags own = decoder is IAudioTagSource source ? source.Tags : AudioTags.Empty;
+        if (timeline is not null && OrderedEditionDecoder.Create(decoder, timeline) is { } ordered) return new TaggedDecoder(ordered, tags.MergeWith(own));
         if (tags.IsEmpty && decoder is IAudioTagSource) return decoder;
         return new TaggedDecoder(decoder, tags.MergeWith(own));
+    }
+
+    // The timeline of an ordered default edition; null when there is none, or the chapters are damaged (they never fail the open).
+    private static List<(ulong, ulong)>? ReadTimeline(Stream stream, long origin)
+    {
+        long position = stream.Position;
+        try
+        {
+            stream.Position = origin;
+            return MatroskaChapters.OrderedTimeline(stream);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or EndOfStreamException or IOException)
+        {
+            return null;
+        }
+        finally
+        {
+            stream.Position = position;
+        }
     }
 
     private static AudioTags ReadTags(Stream stream, long origin, ulong trackUid)

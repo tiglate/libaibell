@@ -23,7 +23,7 @@ public static class MatroskaChapters
 {
     private const long Chapters = 0x1043A770, EditionEntry = 0x45B9, EditionFlagDefault = 0x45DB, ChapterAtom = 0xB6, ChapterUid = 0x73C4;
     private const long ChapterTimeStart = 0x91, ChapterTimeEnd = 0x92, ChapterFlagHidden = 0x98, ChapterDisplay = 0x80, ChapString = 0x85;
-    private const long ChapLanguage = 0x437C, ChapLanguageBcp47 = 0x437D;
+    private const long ChapLanguage = 0x437C, ChapLanguageBcp47 = 0x437D, EditionFlagOrdered = 0x45DD, ChapterSegmentUuid = 0x6E67;
     private const int MaxChaptersBytes = 16 << 20;
     private const int MaxChapters = 10_000;
     private const int MaxDepth = 16;
@@ -31,8 +31,9 @@ public static class MatroskaChapters
     /// <summary>
     /// The chapters of the file's default edition (the first EditionEntry with EditionFlagDefault set, else the first one), in storage order,
     /// each followed by the chapters nested in it. Hidden chapters (ChapterFlagHidden), which the RFC keeps from the user interface, are left
-    /// out; chapters nested in them are not. The times are those stored: an ordered edition, which plays its chapters as a timeline of its own,
-    /// is listed but not played in that order by <see cref="MatroskaDecoder"/>. A damaged chapter list gives the chapters read before the damage.
+    /// out; chapters nested in them are not. The times are those stored, on the Segment's timeline: when the edition is ordered,
+    /// <see cref="MatroskaDecoder"/> plays its chapters as a timeline of their own, so a chapter's place in the decoder's output is the sum of the
+    /// lengths of the chapters played before it. A damaged chapter list gives the chapters read before the damage.
     /// </summary>
     /// <param name="stream">The file, seekable and positioned at its start. It is read, not disposed.</param>
     /// <returns>The chapters; empty when the file has none.</returns>
@@ -51,6 +52,59 @@ public static class MatroskaChapters
             return found;
         }
         return [];
+    }
+
+    /// <summary>
+    /// The timeline of the default edition when it is ordered (RFC 9559 section 20.1.3): its lowest-level chapters in storage order, each to be
+    /// played from ChapterTimeStart to ChapterTimeEnd in nanoseconds (section 20.2.4: the times of parent chapters are ignored; hidden chapters
+    /// are played, the flag only keeping them from menus). Null when the default edition is not ordered, or when it cannot be played as a timeline
+    /// of this file alone: a chapter without an end or with an end before its start, or one that plays another Segment (ChapterSegmentUUID).
+    /// </summary>
+    internal static List<(ulong Start, ulong End)>? OrderedTimeline(Stream stream)
+    {
+        foreach (byte[] chapters in MatroskaPictures.ReadTopLevel(stream, Chapters, MaxChaptersBytes, "chapter"))
+        {
+            if (DefaultEdition(chapters) is not var (start, end)) continue;
+            ReadOnlySpan<byte> edition = chapters.AsSpan(start, end - start);
+            bool ordered = false;
+            foreach (var (id, s, e) in Children(edition))
+            {
+                if (id == EditionFlagOrdered) ordered = EbmlReader.UInt(edition[s..e]) == 1;
+            }
+            if (!ordered) return null;
+            List<(ulong, ulong)> timeline = [];
+            return Leaves(edition, 0, timeline) && timeline.Count > 0 ? timeline : null;
+        }
+        return null;
+    }
+
+    // Adds the lowest-level chapters under `parent` to the timeline; false when one cannot be played from this file.
+    private static bool Leaves(ReadOnlySpan<byte> parent, int depth, List<(ulong, ulong)> timeline)
+    {
+        if (depth >= MaxDepth) return false;
+        foreach (var (id, start, end) in Children(parent))
+        {
+            if (id != ChapterAtom) continue;
+            if (timeline.Count >= MaxChapters) return false;
+            ReadOnlySpan<byte> atom = parent[start..end];
+            ulong timeStart = ulong.MaxValue, timeEnd = ulong.MaxValue;
+            bool nested = false, linked = false;
+            foreach (var (childId, s, e) in Children(atom))
+            {
+                if (childId == ChapterTimeStart) timeStart = EbmlReader.UInt(atom[s..e]);
+                else if (childId == ChapterTimeEnd) timeEnd = EbmlReader.UInt(atom[s..e]);
+                else if (childId == ChapterSegmentUuid) linked = true;
+                else if (childId == ChapterAtom) nested = true;
+            }
+            if (nested)
+            {
+                if (!Leaves(atom, depth + 1, timeline)) return false;
+                continue;
+            }
+            if (linked || timeStart > long.MaxValue || timeEnd > long.MaxValue || timeEnd < timeStart) return false;
+            timeline.Add((timeStart, timeEnd));
+        }
+        return true;
     }
 
     private static (int Start, int End)? DefaultEdition(byte[] chapters)
