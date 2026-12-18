@@ -58,7 +58,7 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 - [ ] 🎵 Fraunhofer's Original File Length (OFL) data, carried in the ancillary data of the frame after a VBRI frame, is not read. It is
       the likelier route to gapless Fraunhofer files: it records the encoder delay and the original length. Its description (AES
       Convention Paper 5830, "Original File Length (OFL) for mp3, mp3PRO and Other Audio Codecs") is not available to this project.
-- [ ] 🏷️ ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 tags and a second ID3v2 tag appended at the end of the file are not read.
+- [ ] 🏷️ An ID3v2.3 (or older) tag appended at the end of the file is not read: only ID3v2.4 gives a footer to find it by.
 
 ## AAC — `Aibell.Audio.Aac`
 
@@ -147,7 +147,6 @@ estimates are rough and were made without prototyping.
 | 11 | An archive that uses the RAR 3.x Itanium filter | RAR | XS | ★ | Y | Test data: RAR 7 no longer writes RAR 3.x archives, but RAR 6 does, given an IA-64 executable to pack |
 | 12 | xid6 mixing level | SPC | XS | ★ | N | Blocked: the format description gives the field no range or meaning |
 | 13 | CD-Text in MS-JIS and the CD-Text CRC | CDDA | XS–S | ★ | N | The CRC is blocked: no source gives its algorithm. MS-JIS alone: Y |
-| 14 | ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 and an ID3v2 tag appended at the end | MP3 | S | ★★ | Y |  |
 | 16 | VBRI encoder delay | MP3 | S | ★★ | N | Blocked: no source says what the delay counts or from where; OFL data (#26) is the likelier route |
 | 17 | GS master volume, key shift, pan and tune, and other GS/XG parameters | MIDI | S | ★★ | N | Blocked: no published GS parameter table |
 | 18 | Read and write AccurateRip result tags | CDDA | S | ★ | N | Writing is blocked: only the "not in database" wording has been seen. Verification does not need the tags. Reading alone: Y |

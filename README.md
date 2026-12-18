@@ -46,7 +46,7 @@ but managed code.
 | [TTA](docs/wiki/TTA.md) | `Aibell.Audio.Tta` | 🟢 lossless | including password-protected files, ID3 and APE tags |
 | [DSD](docs/wiki/DSD.md) | `Aibell.Audio.Dsd` | 🟢 1-bit | DSF, DSDIFF and DST-compressed DSDIFF to PCM, DoP or native DSD, ID3 and DIIN tags, DSDIFF markers |
 | [Audio CD](docs/wiki/CDDA.md) | `Aibell.Audio.Cdda` | 🟢 PCM | digital extraction, secure rips (re-reads, read offset, AccurateRip lookup and verification), the table of contents, CD-Text, ISRCs and the catalog number on Linux and Windows |
-| [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming, Xing and VBRI headers, ID3v1/v2 and APEv2 tags, LAME ReplayGain |
+| [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming, Xing and VBRI headers, ID3v1/v2, APEv2 and Lyrics3 tags, ID3v2 chapters, LAME ReplayGain |
 | [AAC](docs/wiki/AAC.md) | `Aibell.Audio.Aac` | 🟠 lossy | LC, Main, LTP, HE-AAC v1/v2 in MP4 (also encrypted with your key: `cenc`, `cens`, `cbc1`, `cbcs`), ADTS files and streams, LOAS/LATM, MPEG-TS, iTunes tags and cover art |
 | [Opus](docs/wiki/Opus.md) | `Aibell.Audio.Opus` | 🟠 lossy | SILK, CELT, hybrid, surround, in Ogg and MP4 (also encrypted with your key), bare packets (RTP/WebRTC), OpusTags, R128 gains |
 | [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams (other formats converted), comments |

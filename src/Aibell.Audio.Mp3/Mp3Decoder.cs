@@ -143,7 +143,7 @@ public sealed class Mp3Decoder : IAudioDecoder, IAudioTagSource
     {
         ArgumentNullException.ThrowIfNull(stream);
         Mp3ByteSource source = new(stream);
-        AudioTags tags = ReadId3v2(source);
+        (AudioTags tags, Id3ChapterIndex chapters) = ReadId3v2(source);
         if (!FindFirstFrame(source, out Mp3Header first, out long firstOffset)) throw new InvalidDataException("This is not an MP3 stream.");
 
         // The first frame may be a Xing/Info frame without audio.
@@ -180,16 +180,23 @@ public sealed class Mp3Decoder : IAudioDecoder, IAudioTagSource
         }
         // The LAME extension's Replay Gain fields fill what the tags leave out.
         if (!tag.Gain.IsEmpty) tags = tags.MergeWith(new AudioTags { ReplayGain = tag.Gain });
-        return new Mp3Decoder(stream, source, first, offsets, offsets?.Length ?? 0, startSkip, endSample, total) { Tags = tags };
+        return new Mp3Decoder(stream, source, first, offsets, offsets?.Length ?? 0, startSkip, endSample, total) { Tags = tags, Chapters = chapters };
     }
 
     /// <summary>
-    /// The file's tags: the leading ID3v2 tag, with gaps filled from an APEv2 tag and then an ID3v1 tag at the end of the file. The end of the
+    /// The file's tags: the leading ID3v2 tag, with gaps filled from the tags at the end of the file (<see cref="Id3Tags.ReadFileEnd"/>: an
+    /// ID3v2.4 tag appended with a footer, an APEv2 tag, a Lyrics3 tag and an ID3v1 tag). The end of the
     /// file is read only when the stream can seek; on a forward-only stream only the ID3v2 tag is read. ReplayGain values the tags leave out
     /// are taken from the Replay Gain fields of the LAME extension of the Xing/Info frame (radio gain as the track gain, audiophile gain as the
     /// album gain, and the peak), and an iTunes Sound Check comment gives the track gain when no tag has one.
     /// </summary>
     public AudioTags Tags { get; private init; } = AudioTags.Empty;
+
+    /// <summary>
+    /// The chapters (<c>CHAP</c>) and tables of contents (<c>CTOC</c>) of the leading ID3v2 tag, as podcasts and audiobooks carry them;
+    /// <see cref="Id3ChapterIndex.Empty"/> when there are none.
+    /// </summary>
+    public Id3ChapterIndex Chapters { get; private init; } = Id3ChapterIndex.Empty;
 
     /// <inheritdoc />
     public int Read(Span<float> destination, int frames)
@@ -247,17 +254,18 @@ public sealed class Mp3Decoder : IAudioDecoder, IAudioTagSource
 
     // ---- stream structure -----------------------------------------------------------------------------------------------------------------
 
-    private static AudioTags ReadId3v2(Mp3ByteSource source)
+    private static (AudioTags, Id3ChapterIndex) ReadId3v2(Mp3ByteSource source)
     {
-        if (!source.Ensure(10)) return AudioTags.Empty;
+        if (!source.Ensure(10)) return (AudioTags.Empty, Id3ChapterIndex.Empty);
         int length = AudioSniffer.Id3v2Length(source.Window[..10]);
-        if (length <= 0) return AudioTags.Empty;
+        if (length <= 0) return (AudioTags.Empty, Id3ChapterIndex.Empty);
         if (length > Id3Tags.MaxTagBytes)
         {
             source.Skip(length);
-            return AudioTags.Empty;
+            return (AudioTags.Empty, Id3ChapterIndex.Empty);
         }
-        return Id3Tags.ReadV2(source.Take(length));
+        ReadOnlySpan<byte> tag = source.Take(length);
+        return (Id3Tags.ReadV2(tag), Id3Tags.ReadChapters(tag));
     }
 
     private static bool FindFirstFrame(Mp3ByteSource source, out Mp3Header header, out long offset)

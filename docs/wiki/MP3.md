@@ -29,8 +29,10 @@ using Mp3Decoder mp3 = Mp3Decoder.Open(File.OpenRead("podcast.mp3"));
 Console.WriteLine($"{mp3.SampleRate} Hz, {mp3.Channels} ch, {mp3.TotalFrames} frames");
 ```
 
-A leading ID3v2 tag is read into `Tags`, whether or not the stream can seek. On a seekable stream the APEv2 and ID3v1 tags at the end
-are read too and fill the fields the ID3v2 tag leaves empty. ReplayGain values that no tag gives come from the LAME extension of the
+A leading ID3v2 tag is read into `Tags`, whether or not the stream can seek. On a seekable stream the tags at the end are read too and
+fill the fields the leading tag leaves empty, in this order: an ID3v2.4 tag appended with a footer, an APEv2 tag, a Lyrics3 (v1 or v2.00)
+tag and an ID3v1 tag. `Chapters` holds the chapters (`CHAP`) and tables of contents (`CTOC`) of the leading tag, each with the tags of its
+embedded frames; `Id3Tags.ReadChapters` reads them from any ID3v2 tag. ReplayGain values that no tag gives come from the LAME extension of the
 Xing/Info frame (its radio gain, audiophile gain and peak), and an iTunes Sound Check comment (`iTunNORM`) gives the track gain when there
 are no ReplayGain frames:
 
@@ -88,7 +90,7 @@ silence, so timing is preserved.
 
 ## Limitations
 
-- ID3v2 chapters (`CHAP`/`CTOC`) and Lyrics3 tags are not read.
+- An ID3v2.3 tag appended at the end of the file has no footer to find it by, and is not read.
 - The delay of a VBRI (Fraunhofer) header is not applied, and Original File Length (OFL) data is not read, so Fraunhofer files are not
   trimmed gaplessly.
 - The MPEG-2 BC multichannel extension is not decoded; such files play as their backwards-compatible stereo.
