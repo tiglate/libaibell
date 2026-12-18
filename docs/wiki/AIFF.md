@@ -28,6 +28,7 @@
 | `fl32` / `fl64` (either case) | IEEE float | 32, 64 |
 | `alaw` / `ulaw` (either case) | ITU-T G.711 | 8 |
 | `ima4` | Apple IMA 4:1 ADPCM (34-byte packets, 64 samples) | 4 |
+| `MAC3` / `MAC6` (either case) | MACE 3:1 and 6:1, mono or stereo (6 samples per 2-byte or 1-byte packet) | 8 |
 | `GSM ` | GSM 06.10, one 33-byte frame per block — see [GSM 06.10](GSM-610.md) | — |
 
 ## Quick start
@@ -53,12 +54,17 @@ flowchart LR
     SSND --> K
     K -->|PCM / float / G.711| P[convert]
     K -->|ima4| I[Ima4Codec<br/>per-packet IMA]
+    K -->|MAC3 / MAC6| M[MaceCodec<br/>backward-adaptive]
     K -->|GSM| G[Gsm610BlockCodec]
-    P & I & G --> O[interleaved float]
+    P & I & M & G --> O[interleaved float]
 ```
 
 The `ima4` decoder rounds each step the way Apple's reference does (`ImaAdpcm.DecodeExact`), which differs by a few units from the WAVE
 flavour of IMA ADPCM; the output matches the reference sample for sample.
+
+MACE sends no state: each channel's step index, predictor and (6:1) interpolator carry from the first packet to the last, and
+`numSampleFrames` counts blocks of 6 frames. A seek resumes from a state saved while decoding (every 4096 blocks) and decodes on to the
+target, so it lands on the same samples as playing from the start. The output matches FFmpeg's sample for sample.
 
 ## Tags and metadata chunks
 
@@ -73,7 +79,8 @@ Chunks after `SSND` are read only when the stream's length is known.
 ## Limitations
 
 - GSM must be mono.
-- Other compression types (`MAC3`, `MAC6`, `QDMC`, `Qclp`, …) throw `NotSupportedException`.
+- MACE must be mono or stereo.
+- Other compression types (`QDMC`, `Qclp`, …) throw `NotSupportedException`.
 - `APPL`, `MIDI` and `AESD` chunks are not exposed.
 
 ## See also
