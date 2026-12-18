@@ -27,7 +27,10 @@ public enum AudioContainer
     /// <summary>Ogg holding another codec, or a first page too short to tell.</summary>
     OggOther,
 
-    /// <summary>ISO base media (MP4, M4A, M4B, MOV, 3GP, 3G2): AAC, ALAC, Opus, GSM or QCELP inside (<c>Aibell.Audio.Aac</c>, <c>Aibell.Audio.Alac</c>, <c>Aibell.Audio.Opus</c>, <c>Aibell.Audio.Qcelp</c>).</summary>
+    /// <summary>
+    /// ISO base media (MP4, M4A, M4B, MOV, 3GP, 3G2; also QuickTime files older than the <c>ftyp</c> box): AAC, ALAC, Opus, GSM, MACE or QCELP
+    /// inside (<c>Aibell.Audio.Aac</c>, <c>Aibell.Audio.Alac</c>, <c>Aibell.Audio.Opus</c>, Core, <c>Aibell.Audio.Qcelp</c>).
+    /// </summary>
     Mp4,
 
     /// <summary>Standard MIDI file, plain or in a RIFF RMID wrapper (<c>Aibell.Audio.Midi</c>).</summary>
@@ -108,6 +111,7 @@ public static class AudioSniffer
         if (head.Length >= 4 && head[..4].SequenceEqual("TTA1"u8)) return AudioContainer.Tta;
         if (head.Length >= 4 && head[..4].SequenceEqual("OggS"u8)) return DetectOgg(head);
         if (head.Length >= 12 && head.Slice(4, 4).SequenceEqual("ftyp"u8)) return AudioContainer.Mp4;
+        if (head.Length >= 8 && IsClassicQuickTime(head)) return AudioContainer.Mp4;
         if (head.Length >= 8 && head[..4].SequenceEqual("caff"u8) && head[4] == 0 && head[5] == 1) return AudioContainer.Caf;
         if (head.Length >= 16 && head[..16].SequenceEqual(AsfHeaderGuid)) return AudioContainer.Asf;
         if (head.Length >= 32 && head[..4].SequenceEqual("DSD "u8) && head.Slice(28, 4).SequenceEqual("fmt "u8)) return AudioContainer.Dsf;
@@ -128,5 +132,15 @@ public static class AudioSniffer
         if (packet.Length >= 8 && packet[..8].SequenceEqual("OpusHead"u8)) return AudioContainer.OggOpus;
         if (packet.Length >= 13 && packet[0] == 0x7F && packet.Slice(1, 4).SequenceEqual("FLAC"u8) && packet.Slice(9, 4).SequenceEqual("fLaC"u8)) return AudioContainer.OggFlac;
         return AudioContainer.OggOther;
+    }
+
+    // A QuickTime movie without ftyp starts with a moov, mdat, wide or pnot atom whose size fits its header (wide is 8 bytes, pnot 20).
+    private static bool IsClassicQuickTime(ReadOnlySpan<byte> head)
+    {
+        uint size = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head);
+        ReadOnlySpan<byte> type = head.Slice(4, 4);
+        if (type.SequenceEqual("wide"u8)) return size == 8;
+        if (type.SequenceEqual("pnot"u8)) return size == 20;
+        return (type.SequenceEqual("moov"u8) || type.SequenceEqual("mdat"u8)) && size is 1 or >= 8;
     }
 }

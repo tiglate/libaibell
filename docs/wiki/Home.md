@@ -24,6 +24,7 @@ works and what is not supported yet.
 | 🔵 | [Vorbis](Vorbis.md) | `.ogg` `.oga` | `Aibell.Audio.Vorbis` | exact |
 | 🔵 | [WMA](WMA.md) | `.wma` `.asf` | `Aibell.Audio.Wma` | exact |
 | 🔵 | [GSM 06.10](GSM-610.md) | `.gsm` `.wav` `.aifc` `.mov` | `Aibell.Audio.Core` | exact |
+| 🔵 | [MACE](MACE.md) | `.aifc` `.caf` `.mov` | `Aibell.Audio.Core` | exact |
 | 🔵 | [QCELP](QCELP.md) | `.qcp` `.3g2` | `Aibell.Audio.Qcelp` | yes² |
 | 🟠 | [MIDI](MIDI.md) | `.mid` `.midi` `.rmi` | `Aibell.Audio.Midi` | yes¹ |
 | 🟠 | [SPC](SPC.md) | `.spc` `.rsn` | `Aibell.Audio.Spc` | exact |
@@ -57,6 +58,7 @@ flowchart TD
     MP4 -->|alac| ALAC[AlacDecoder.Open]
     MP4 -->|Opus| MO[Mp4OpusDecoder.Open]
     MP4 -->|agsm| G[GsmDecoders.OpenMp4]
+    MP4 -->|MAC3 / MAC6| M[MaceDecoders.OpenMp4]
     MP4 -->|sqcp / 0xE1| Q[QcelpDecoder.OpenMp4]
     B -->|Caf| CAF[CafDecoder.Open]
     B -->|Asf| WMA[WmaDecoder.Open]

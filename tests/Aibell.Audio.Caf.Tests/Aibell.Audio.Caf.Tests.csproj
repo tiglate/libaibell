@@ -12,6 +12,10 @@
     <ProjectReference Include="../../src/Aibell.Audio.Aiff/Aibell.Audio.Aiff.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Aibell.Audio.Aiff.Tests/AiffBuilder.cs" Link="Shared/AiffBuilder.cs" />
+    <Compile Include="../Aibell.Audio.Aiff.Tests/FFmpegPcm.cs" Link="Shared/FFmpegPcm.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="NUnit" />
     <PackageReference Include="NUnit.Analyzers">

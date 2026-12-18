@@ -6,14 +6,14 @@ namespace Aibell.Audio.Caf;
 /// <summary>
 /// Opens Apple's Core Audio Format files (.caf; Apple, Core Audio Format Specification 1.0) whatever audio they hold: linear PCM ('lpcm':
 /// 8 to 32-bit integers of either byte order, high-aligned in their container, and 32 and 64-bit floats), μ-law and A-law ('ulaw', 'alaw':
-/// ITU-T G.711), Apple IMA 4:1 ADPCM ('ima4'), MPEG-4 AAC ('aac ', the magic cookie holding its ES descriptor), MPEG-1/2 audio layers I to III
-/// ('.mp1', '.mp2', '.mp3'), Apple Lossless ('alac', through <see cref="Alac.AlacDecoder"/>), FLAC ('flac') and Opus ('opus'). The
-/// specification does not define the last two; they are read as FFmpeg reads them: a FLAC magic cookie is the 'dfLa' box of Xiph's
+/// ITU-T G.711), Apple IMA 4:1 ADPCM ('ima4'), MACE 3:1 and 6:1 ('MAC3', 'MAC6'), MPEG-4 AAC ('aac ', the magic cookie holding its ES
+/// descriptor), MPEG-1/2 audio layers I to III ('.mp1', '.mp2', '.mp3'), Apple Lossless ('alac', through <see cref="Alac.AlacDecoder"/>),
+/// FLAC ('flac') and Opus ('opus'). The specification does not define the last two; they are read as FFmpeg reads them: a FLAC magic cookie is the 'dfLa' box of Xiph's
 /// "Encapsulation of FLAC in ISO Base Media File Format" (or its contents), whose STREAMINFO heads the frames of the data chunk; an Opus file
 /// has no cookie it needs (one holding an RFC 7845 identification header is used, which allows more than two channels), its packets are
 /// counted by their TOC bytes (RFC 6716 section 3.1), and its packet table's priming frames are the pre-skip. The packet table's priming and
 /// remainder frames are trimmed, the information chunk gives the tags, the marker, region, instrument and MIDI chunks are exposed
-/// (<see cref="CafTrack"/>), and for the uncompressed and ADPCM formats the channel layout chunk ('chan': a
+/// (<see cref="CafTrack"/>), and for the uncompressed, ADPCM and MACE formats the channel layout chunk ('chan': a
 /// layout tag, a channel bitmap or channel descriptions, with the values of Apple's CoreAudioBaseTypes.h) puts the channels in WAVE order and
 /// sets <see cref="IAudioDecoder.ChannelMask"/>. A layout with channels WAVE has no speaker for (ambisonics, mid/side, wide speakers) keeps
 /// the stored order, with a mask of 0. A damaged packet plays as silence; decoding allocates nothing once the file is open.
@@ -37,8 +37,8 @@ public static class CafDecoder
     /// <returns>A decoder positioned at the first frame, with the file's tags, markers, regions, instruments and MIDI data.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     /// <exception cref="InvalidDataException">The stream is not a CAF file, or its chunks are damaged.</exception>
-    /// <exception cref="NotSupportedException">The stream cannot seek, or the file holds a format this library does not decode (MACE, AC-3
-    /// and others).</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, or the file holds a format this library does not decode (AC-3,
+    /// QDesign and others).</exception>
     /// <example>
     /// <code language="csharp">
     /// using CafTrack decoder = CafDecoder.Open(File.OpenRead("loop.caf"));
@@ -78,7 +78,7 @@ public static class CafDecoder
         return (int)Math.Round(file.SampleRate);
     }
 
-    // PCM, G.711 and IMA4: constant packets, grouped into runs of about FramesPerRun frames, in the channel layout's WAVE order.
+    // PCM, G.711, IMA4 and MACE: constant packets, grouped into runs of about FramesPerRun frames, in the channel layout's WAVE order.
     private static CafTrack OpenUncompressed(Stream stream, CafFile file)
     {
         int rate = Rate(file);
@@ -102,6 +102,19 @@ public static class CafDecoder
             codec = new CafIma4Codec(rate, channels, blocks, order);
             runBytes = blocks * file.BytesPerPacket;
             runFrames = blocks * Ima4Codec.FramesPerPacket;
+        }
+        else if (file.FormatId == CafFile.Code("MAC3") || file.FormatId == CafFile.Code("MAC6"))
+        {
+            if (channels > 2) throw new NotSupportedException("MACE of more than two channels is not supported.");
+            bool sixToOne = file.FormatId == CafFile.Code("MAC6");
+            if (file.BytesPerPacket != (sixToOne ? 1 : 2) * channels || file.FramesPerPacket != MaceCodec.FramesPerPacket)
+                throw new InvalidDataException("The CAF MACE audio description is invalid.");
+            int blocks = FramesPerRun / MaceCodec.FramesPerPacket;
+            int runBlockBytes = blocks * file.BytesPerPacket;
+            long runCount = (file.DataEnd - file.DataStart) / file.BytesPerPacket / blocks + 1;
+            codec = new MacePacketCodec(rate, channels, sixToOne, runBlockBytes, (int)Math.Min(int.MaxValue, runCount), runBlockBytes, order);
+            runBytes = blocks * file.BytesPerPacket;
+            runFrames = blocks * MaceCodec.FramesPerPacket;
         }
         else
         {

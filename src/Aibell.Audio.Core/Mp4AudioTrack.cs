@@ -77,6 +77,20 @@ public sealed class Mp4AudioTrack
     /// <exception cref="AudioKeyException">The track is encrypted and a key it needs is missing.</exception>
     public Mp4SampleDecryptor? CreateDecryptor(AudioDecryptionKeys? keys) => encryption?.CreateDecryptor(descriptions, keys);
 
+    // The presentation of a track of `total` frames at `rate` Hz: a single media edit at normal rate trims it, otherwise all of it plays.
+    internal (long Start, long Length) Presentation(long total, int rate)
+    {
+        long start = 0, length = total;
+        Mp4EditListEntry[] media = [.. Edits.Where(e => e.MediaTime >= 0)];
+        if (Edits.Length == 1 && media.Length == 1 && media[0].RateInteger == 1 && MovieTimescale != 0 && MediaTimescale != 0)
+        {
+            start = Math.Min(length, media[0].MediaTime * rate / MediaTimescale);
+            if (media[0].SegmentDuration > 0) length = Math.Min(length - start, media[0].SegmentDuration * rate / MovieTimescale);
+            else length -= start;
+        }
+        return (start, length);
+    }
+
     /// <summary>A four-character code as a big-endian number.</summary>
     /// <param name="name">Four ASCII characters, such as <c>"mp4a"</c>.</param>
     /// <returns>The code as <see cref="EntryType"/> holds it.</returns>
@@ -92,7 +106,23 @@ public sealed class Mp4AudioTrack
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> or <paramref name="accept"/> is null.</exception>
     /// <exception cref="NotSupportedException">The stream cannot seek, or the file has no accepted track with samples.</exception>
     /// <exception cref="InvalidDataException">The file is damaged.</exception>
-    public static Mp4AudioTrack Read(Stream stream, Func<uint, bool> accept)
+    public static Mp4AudioTrack Read(Stream stream, Func<uint, bool> accept) => Read(stream, accept, null);
+
+    /// <summary>
+    /// <see cref="Read(Stream, Func{uint, bool})"/> for a codec of constant packets, which QuickTime may count in frames: a sample table whose
+    /// samples are all 1 byte and 1 tick long (QuickTime's convention for constant-size compressed sound) counts frames, not packets. Each chunk
+    /// then becomes one sample of the whole packets its frames fill, sized from the packet size <paramref name="constantPackets"/> gives for the
+    /// sample entry (its type and content). Such a track cannot be encrypted or fragmented.
+    /// </summary>
+    /// <param name="stream">The MP4 file, seekable. It is not disposed.</param>
+    /// <param name="accept">Tells whether a sample entry type (see <see cref="Tag"/>) is one the caller decodes.</param>
+    /// <param name="constantPackets">The frames and bytes of one packet for a sample entry, or null when its packets vary; null for none.</param>
+    /// <returns>The track's sample table.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> or <paramref name="accept"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek, the file has no accepted track with samples, or a track counted in frames
+    /// is encrypted or fragmented.</exception>
+    /// <exception cref="InvalidDataException">The file is damaged.</exception>
+    public static Mp4AudioTrack Read(Stream stream, Func<uint, bool> accept, Func<uint, byte[], (int FramesPerPacket, int BytesPerPacket)?>? constantPackets)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(accept);
@@ -104,7 +134,7 @@ public sealed class Mp4AudioTrack
         foreach (var trak in top)
         {
             if (trak.Type != Tag("trak")) continue;
-            Mp4AudioTrack? track = TryReadTrack(stream, movie, top, trak, movieTimescale, fileLength, accept);
+            Mp4AudioTrack? track = TryReadTrack(stream, movie, top, trak, movieTimescale, fileLength, accept, constantPackets);
             if (track is null) continue;
             track.Tags = Mp4Metadata.Read(movie);
             return track;
@@ -199,7 +229,7 @@ public sealed class Mp4AudioTrack
     }
 
     private static Mp4AudioTrack? TryReadTrack(Stream stream, byte[] movie, List<(uint Type, int Start, int End)> top, (uint Type, int Start, int End) trak,
-        uint movieTimescale, long fileLength, Func<uint, bool> accept)
+        uint movieTimescale, long fileLength, Func<uint, bool> accept, Func<uint, byte[], (int FramesPerPacket, int BytesPerPacket)?>? constantPackets)
     {
         var trakChildren = Children(movie, trak.Start, trak.End);
         if (Find(trakChildren, "mdia") is not { } mdia) return null;
@@ -219,11 +249,24 @@ public sealed class Mp4AudioTrack
         bool wide = Find(table, "stco") is null;
         if ((Find(table, "stco") ?? Find(table, "co64")) is not { } chunks) throw new InvalidDataException("The audio track has no chunk offsets.");
 
-        int[] sizes = ReadSizes(movie, stsz, fileLength);
-        long[] offsets = ReadOffsets(movie, stsc, chunks, wide, sizes, fileLength);
-        if (offsets.Length < sizes.Length) sizes = sizes[..offsets.Length];
-        long[] durations = ReadDurations(movie, stts, offsets.Length);
-        int[] descriptions = Mp4SampleDescriptions.FromChunks(movie.AsSpan(stsc.Start, stsc.End - stsc.Start), ChunkCount(movie, chunks), offsets.Length);
+        long[] offsets;
+        int[] sizes, descriptions;
+        long[] durations;
+        if (CountsFrames(movie, stsz, stts) && constantPackets?.Invoke(types[0], movie[entries[0].Start..entries[0].End]) is (int framesPerPacket, int bytesPerPacket)
+            && framesPerPacket > 0 && bytesPerPacket > 0)
+        {
+            if (encryption is not null || Find(top, "mvex") is not null) throw new NotSupportedException("An encrypted or fragmented track counted in frames is not supported.");
+            uint frames = BinaryPrimitives.ReadUInt32BigEndian(movie.AsSpan(stsz.Start + 8));
+            (offsets, sizes, durations, descriptions) = ReadChunkPackets(movie, stsc, chunks, wide, stts, frames, framesPerPacket, bytesPerPacket, fileLength);
+        }
+        else
+        {
+            sizes = ReadSizes(movie, stsz, fileLength);
+            offsets = ReadOffsets(movie, stsc, chunks, wide, sizes, fileLength);
+            if (offsets.Length < sizes.Length) sizes = sizes[..offsets.Length];
+            durations = ReadDurations(movie, stts, offsets.Length);
+            descriptions = Mp4SampleDescriptions.FromChunks(movie.AsSpan(stsc.Start, stsc.End - stsc.Start), ChunkCount(movie, chunks), offsets.Length);
+        }
         encryption?.ReadSampleTable(stream, movie.AsSpan(stbl.Start, stbl.End - stbl.Start), descriptions, fileLength);
         if (Find(top, "mvex") is { } mvex && Find(trakChildren, "tkhd") is { } tkhd)
         {
@@ -360,6 +403,80 @@ public sealed class Mp4AudioTrack
             }
         }
         return [.. offsets];
+    }
+
+    // stsz with a fixed size of 1 and stts with a first duration of 1: QuickTime counting the frames of constant-size compressed sound.
+    private static bool CountsFrames(byte[] movie, (uint Type, int Start, int End) stsz, (uint Type, int Start, int End) stts) =>
+        stsz.End - stsz.Start >= 12 && stts.End - stts.Start >= 16
+        && BinaryPrimitives.ReadUInt32BigEndian(movie.AsSpan(stsz.Start + 4)) == 1
+        && BinaryPrimitives.ReadUInt32BigEndian(movie.AsSpan(stts.Start + 12)) == 1;
+
+    // A track counted in frames as one sample per chunk: the whole packets of the chunk's frames (a part packet is dropped), its duration the
+    // ticks of all its frames, its sample entry the chunk's. A chunk that reaches past the end of the file keeps the packets inside it, and ends the track.
+    private static (long[] Offsets, int[] Sizes, long[] Durations, int[] Descriptions) ReadChunkPackets(byte[] movie, (uint Type, int Start, int End) stsc,
+        (uint Type, int Start, int End) chunkBox, bool wide, (uint Type, int Start, int End) stts, uint frameCount, int framesPerPacket, int bytesPerPacket, long fileLength)
+    {
+        ReadOnlySpan<byte> map = movie.AsSpan(stsc.Start, stsc.End - stsc.Start);
+        if (map.Length < 8) throw new InvalidDataException("The sample-to-chunk table is damaged.");
+        uint runs = BinaryPrimitives.ReadUInt32BigEndian(map[4..]);
+        if (map.Length - 8 < (long)runs * 12) throw new InvalidDataException("The sample-to-chunk table is truncated.");
+        ReadOnlySpan<byte> chunks = movie.AsSpan(chunkBox.Start, chunkBox.End - chunkBox.Start);
+        if (chunks.Length < 8) throw new InvalidDataException("The chunk offset table is damaged.");
+        uint chunkCount = BinaryPrimitives.ReadUInt32BigEndian(chunks[4..]);
+        int entrySize = wide ? 8 : 4;
+        if (chunks.Length - 8 < (long)chunkCount * entrySize) throw new InvalidDataException("The chunk offset table is truncated.");
+        ReadOnlySpan<byte> times = movie.AsSpan(stts.Start, stts.End - stts.Start);
+        long timeRuns = Math.Min(BinaryPrimitives.ReadUInt32BigEndian(times[4..]), (times.Length - 8) / 8);
+        long timeRun = -1, timeLeft = 0, delta = 1;
+
+        List<long> offsets = [];
+        List<int> sizes = [];
+        List<long> durations = [];
+        List<int> descriptions = [];
+        long framesLeft = frameCount;
+        for (int run = 0; run < runs && framesLeft > 0; run++)
+        {
+            uint firstChunk = BinaryPrimitives.ReadUInt32BigEndian(map[(8 + run * 12)..]);
+            uint perChunk = BinaryPrimitives.ReadUInt32BigEndian(map[(12 + run * 12)..]);
+            int description = (int)Math.Min(BinaryPrimitives.ReadUInt32BigEndian(map[(16 + run * 12)..]), int.MaxValue);
+            uint lastChunk = run + 1 < runs ? BinaryPrimitives.ReadUInt32BigEndian(map[(8 + (run + 1) * 12)..]) - 1 : chunkCount;
+            if (firstChunk < 1) throw new InvalidDataException("The sample-to-chunk table is damaged.");
+            for (uint chunk = firstChunk; chunk <= Math.Min(lastChunk, chunkCount) && framesLeft > 0; chunk++)
+            {
+                ReadOnlySpan<byte> entry = chunks[(8 + (int)(chunk - 1) * entrySize)..];
+                long position = wide ? (long)BinaryPrimitives.ReadUInt64BigEndian(entry) : BinaryPrimitives.ReadUInt32BigEndian(entry);
+                long frames = Math.Min(perChunk, framesLeft);
+                framesLeft -= frames;
+                long packets = frames / framesPerPacket;
+                bool cut = position < 0 || position + packets * bytesPerPacket > fileLength;
+                if (cut) packets = position < 0 ? 0 : Math.Max(0, (fileLength - position) / bytesPerPacket);
+                if ((long)packets * bytesPerPacket > MaxSampleBytes) throw new InvalidDataException("An MP4 chunk is implausibly large.");
+                long ticks = 0;
+                for (long n = frames; n > 0;)
+                {
+                    if (timeLeft == 0 && timeRun + 1 < timeRuns)
+                    {
+                        timeRun++;
+                        timeLeft = BinaryPrimitives.ReadUInt32BigEndian(times[(int)(8 + timeRun * 8)..]);
+                        delta = BinaryPrimitives.ReadUInt32BigEndian(times[(int)(12 + timeRun * 8)..]);
+                        continue;
+                    }
+                    long take = timeLeft == 0 ? n : Math.Min(n, timeLeft);
+                    ticks += take * delta;
+                    timeLeft = Math.Max(0, timeLeft - take);
+                    n -= take;
+                }
+                if (packets > 0)
+                {
+                    offsets.Add(position);
+                    sizes.Add((int)(packets * bytesPerPacket));
+                    durations.Add(ticks);
+                    descriptions.Add(description);
+                }
+                if (cut) return ([.. offsets], [.. sizes], [.. durations], [.. descriptions]);
+            }
+        }
+        return ([.. offsets], [.. sizes], [.. durations], [.. descriptions]);
     }
 
     // The duration of each of the first `count` samples; samples the table does not cover get the last duration it gives.

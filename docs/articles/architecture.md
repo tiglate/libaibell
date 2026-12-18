@@ -118,7 +118,7 @@ sequenceDiagram
 | Seek table or frame index, then decode | FLAC (SEEKTABLE or bisection), MP3 (frame index), WMA |
 | Bisect Ogg pages by granule position, then pre-roll | Vorbis, Opus (80 ms), Ogg FLAC |
 | Decode the previous block to rebuild the overlap | AAC in MP4 |
-| Restore a saved decoder state | GSM 06.10 (see [`Gsm610SeekPoints`](xref:Aibell.Audio.Gsm610SeekPoints)) |
+| Restore a saved decoder state | GSM 06.10 (see [`Gsm610SeekPoints`](xref:Aibell.Audio.Gsm610SeekPoints)), MACE |
 | Re-run or restart the emulation/score | SPC, MIDI |
 
 ## Gapless playback
