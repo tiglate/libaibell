@@ -5,12 +5,12 @@
   "policy": "Per-module floors carried over from Aibell's tests/coverage-baseline.json (before Aibell commit c1dbd7d), which kept about two percentage points of headroom. Raise them as coverage improves; lower one only with a recorded measurement that shows why.",
   "modules": {
     "Aibell.Archive.Rar": {
-      "linePercentMinimum": 85,
-      "branchPercentMinimum": 75
+      "linePercentMinimum": 89.5,
+      "branchPercentMinimum": 81.5
     },
     "Aibell.Audio.Aac": {
-      "linePercentMinimum": 93,
-      "branchPercentMinimum": 80
+      "linePercentMinimum": 94.5,
+      "branchPercentMinimum": 85
     },
     "Aibell.Audio.Aiff": {
       "linePercentMinimum": 98,
@@ -21,72 +21,72 @@
       "branchPercentMinimum": 80
     },
     "Aibell.Audio.Caf": {
-      "linePercentMinimum": 95,
-      "branchPercentMinimum": 85
+      "linePercentMinimum": 95.5,
+      "branchPercentMinimum": 85.5
     },
     "Aibell.Audio.Cdda": {
       "linePercentMinimum": 81,
-      "branchPercentMinimum": 78
+      "branchPercentMinimum": 78.5
     },
     "Aibell.Audio.Core": {
-      "linePercentMinimum": 78.5,
-      "branchPercentMinimum": 72
+      "linePercentMinimum": 93.5,
+      "branchPercentMinimum": 80.5
     },
     "Aibell.Audio.Decoders": {
-      "linePercentMinimum": 96,
-      "branchPercentMinimum": 95
+      "linePercentMinimum": 96.5,
+      "branchPercentMinimum": 96
     },
     "Aibell.Audio.Dsd": {
       "linePercentMinimum": 98.5,
       "branchPercentMinimum": 83
     },
     "Aibell.Audio.Flac": {
-      "linePercentMinimum": 74,
-      "branchPercentMinimum": 60
+      "linePercentMinimum": 93.5,
+      "branchPercentMinimum": 82
     },
     "Aibell.Audio.Matroska": {
       "linePercentMinimum": 93,
-      "branchPercentMinimum": 77
+      "branchPercentMinimum": 77.5
     },
     "Aibell.Audio.Midi": {
-      "linePercentMinimum": 93,
-      "branchPercentMinimum": 77
+      "linePercentMinimum": 94.5,
+      "branchPercentMinimum": 80
     },
     "Aibell.Audio.Mp3": {
       "linePercentMinimum": 97,
       "branchPercentMinimum": 93
     },
     "Aibell.Audio.Ogg": {
-      "linePercentMinimum": 84,
-      "branchPercentMinimum": 71
+      "linePercentMinimum": 94.5,
+      "branchPercentMinimum": 82
     },
     "Aibell.Audio.Opus": {
       "linePercentMinimum": 96,
-      "branchPercentMinimum": 90
+      "branchPercentMinimum": 91
     },
     "Aibell.Audio.Qcelp": {
       "linePercentMinimum": 96.5,
       "branchPercentMinimum": 81
     },
     "Aibell.Audio.Spc": {
-      "linePercentMinimum": 78,
-      "branchPercentMinimum": 61
+      "linePercentMinimum": 80,
+      "branchPercentMinimum": 62
     },
     "Aibell.Audio.Tta": {
       "linePercentMinimum": 94,
-      "branchPercentMinimum": 78
+      "branchPercentMinimum": 79
     },
     "Aibell.Audio.Vorbis": {
-      "linePercentMinimum": 89,
-      "branchPercentMinimum": 73.5
+      "linePercentMinimum": 95,
+      "branchPercentMinimum": 82.5
     },
     "Aibell.Audio.Wav": {
-      "linePercentMinimum": 81,
-      "branchPercentMinimum": 65
+      "linePercentMinimum": 97,
+      "branchPercentMinimum": 90
     },
     "Aibell.Audio.Wma": {
-      "linePercentMinimum": 88,
-      "branchPercentMinimum": 71
+      "linePercentMinimum": 90,
+      "branchPercentMinimum": 76
     }
   }
 }
