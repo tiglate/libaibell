@@ -4,7 +4,7 @@ namespace Aibell.Audio.Matroska;
 /// One audio track of a Matroska or WebM file (the first playable one unless a track number is given) and every frame of it, gathered by one pass over the file (RFC 8794 for EBML, RFC 9559 for
 /// Matroska): its codec ID and private data, the bytes header stripping removed from each frame, and for each frame its file offset, size and
 /// first two bytes (with the stripped bytes in front), which tell a codec how much audio the frame holds. Blocks in SimpleBlock and BlockGroup
-/// elements, Xiph, EBML and fixed-size lacing, and Segment and Cluster elements of unknown size are understood. An encrypted track (WebM
+/// elements, Xiph, EBML and fixed-size lacing, and Segment, Cluster and other master elements of unknown size are understood. An encrypted track (WebM
 /// encryption: AES-128 in counter mode, ContentEncAlgo 5) is read with its key ID (<see cref="KeyId"/>); its frames are stored encrypted, and
 /// <see cref="MatroskaEncryptedStream"/> decrypts them. Other encryption, and encryption together with compression, are refused.
 /// </summary>
@@ -151,10 +151,22 @@ internal sealed class MatroskaTrack
             {
                 break;
             }
+            if (size < 0 && id != Cluster)
+            {
+                // A master element written live ends where an element that cannot be in it starts (RFC 8794 section 6.2).
+                long bodyStart = reader.Position;
+                long measured = id is 0xEC or 0xBF ? -1 : reader.UnknownSizeEnd(bodyStart, end);
+                if (measured < 0)
+                {
+                    if (id == Tracks) throw new InvalidDataException("The Matroska track list has no size.");
+                    break;
+                }
+                size = measured - bodyStart;
+                reader.Seek(bodyStart);
+            }
             long bodyEnd = size < 0 ? end : Math.Min(end, reader.Position + size);
             if (id == Tracks)
             {
-                if (size < 0) throw new InvalidDataException("The Matroska track list has no size.");
                 (track, number) = ReadTracks(reader.ReadBody(size, MaxHeaderBytes), trackNumber);
                 continue;
             }

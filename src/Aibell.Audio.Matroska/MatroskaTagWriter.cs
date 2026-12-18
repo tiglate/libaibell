@@ -45,9 +45,10 @@ public sealed record MatroskaArtworkEdit(int? Index, byte[]? ImageData);
 /// as written; every other Tag and SimpleTag is kept byte for byte (CRC-32 elements of a rewritten Tags or SeekHead are dropped). The audio is never moved: the new Tags element takes the place of the old
 /// one when it fits there (with the room of following Void elements; the rest becomes a Void) or when the old one ends the file, and otherwise
 /// the old one becomes a Void and the new one is appended, with the Segment size and the SeekHead's entry for the Tags brought up to date.
-/// A Segment of unknown size (written live) ends at the end of the file, and a Cluster of unknown size where the next top-level element starts
-/// (RFC 8794 section 6.2), so elements appended to such a file end the last Cluster. Data after a Segment of known size is kept: it moves
-/// behind appended elements (up to 64 MiB of it). Top-level elements other than Clusters with an unknown size are refused. Pictures are
+/// A Segment of unknown size (written live) ends at the end of the file, and any other top-level element of unknown size, a Cluster or another
+/// master element, where the next top-level element starts (RFC 8794 section 6.2), so elements appended to such a file end the last one.
+/// Data after a Segment of known size is kept: it moves behind appended elements, a piece at a time, however long it is. A top-level Void or
+/// CRC-32 of unknown size, or an element of unknown size inside one of unknown size, cannot be measured and is refused. Pictures are
 /// attachments (Attachments / AttachedFile, RFC 9559 section 5.1.6) and are placed the same way; other attached files are kept byte for byte.
 /// WebM has no attachments, so its pictures cannot be changed.
 /// </summary>
@@ -64,7 +65,7 @@ public sealed record MatroskaArtworkEdit(int? Index, byte[]? ImageData);
 public static class MatroskaTagWriter
 {
     private const long EbmlHeader = 0x1A45DFA3, Segment = 0x18538067, SeekHead = 0x114D9B74, Seek = 0x4DBB, SeekIdElement = 0x53AB, SeekPosition = 0x53AC;
-    private const long Cluster = 0x1F43B675, Tracks = 0x1654AE6B, TrackEntry = 0xAE, TrackType = 0x83, TrackUid = 0x73C5, Void = 0xEC, Crc32 = 0xBF;
+    private const long Tracks = 0x1654AE6B, TrackEntry = 0xAE, TrackType = 0x83, TrackUid = 0x73C5, Void = 0xEC, Crc32 = 0xBF;
     private const long TagsElement = 0x1254C367, Tag = 0x7373, Targets = 0x63C0, TargetTypeValue = 0x68CA, TagTrackUid = 0x63C5;
     private const long TagEditionUid = 0x63C9, TagChapterUid = 0x63C4, TagAttachmentUid = 0x63C6, SimpleTag = 0x67C8, TagName = 0x45A3, TagString = 0x4487;
     private const long DocType = 0x4282, Attachments = MatroskaPictures.Attachments, AttachedFile = MatroskaPictures.AttachedFile;
@@ -75,8 +76,8 @@ public static class MatroskaTagWriter
     // SegmentEnd is where the Segment ends: the end of the file, or where the data that follows it starts.
     private sealed record Layout(long SegmentSizeAt, int SegmentSizeWidth, bool SegmentSizeKnown, long SegmentData, long SegmentEnd, List<Element> Elements, ulong AudioUid, bool WebM);
 
-    // The most data after the Segment that is moved to make room for appended elements.
-    private const int MaxTrailingBytes = 64 << 20;
+    // The piece of the data after the Segment moved at a time.
+    private const int MoveChunkBytes = 1 << 20;
 
     /// <summary>Why the file cannot be tagged by <see cref="Write"/>, or null when it can.</summary>
     public static string? Restriction(Stream stream)
@@ -431,7 +432,6 @@ public static class MatroskaTagWriter
             seekHeadAt = head.Start;
         }
         CheckSegmentSize(layout, fileEnd + newTags.Length);
-        CheckTrailing(stream, layout);
         foreach (Element old in oldTags) WriteAt(stream, old.Start, VoidElement(old.End - old.Start));
         if (seekHead is not null) WriteAt(stream, seekHeadAt, seekHead);
         SetEnd(stream, layout, fileEnd, newTags);
@@ -481,22 +481,33 @@ public static class MatroskaTagWriter
             throw new NotSupportedException("The Matroska segment size has no room for the new elements.");
     }
 
-    private static void CheckTrailing(Stream stream, Layout layout)
-    {
-        if (stream.Length - layout.SegmentEnd > MaxTrailingBytes) throw new NotSupportedException("The Matroska file has too much data after its segment to move it.");
-    }
-
     // Ends the Segment with `tail` written at `at`, moves the data that followed the Segment behind it, ends the file there and makes the Segment
-    // size say so (CheckSegmentSize has passed).
+    // size say so (CheckSegmentSize has passed). The data after the Segment is moved first, so that `tail` never overwrites what is still to move.
     private static void SetEnd(Stream stream, Layout layout, long at, byte[] tail)
     {
-        CheckTrailing(stream, layout);
-        byte[] trailing = ReadRange(stream, layout.SegmentEnd, stream.Length, MaxTrailingBytes);
+        long trailing = stream.Length - layout.SegmentEnd;
         long end = at + tail.Length;
+        Move(stream, layout.SegmentEnd, end, trailing);
         WriteAt(stream, at, tail);
-        WriteAt(stream, end, trailing);
-        stream.SetLength(end + trailing.Length);
+        stream.SetLength(end + trailing);
         if (layout.SegmentSizeKnown) WriteAt(stream, layout.SegmentSizeAt, Size(end - layout.SegmentData, layout.SegmentSizeWidth));
+    }
+
+    // Copies `length` bytes from `from` to `to` a piece at a time: from the last piece back when moving towards the end, so that no byte is
+    // overwritten before it is read, and from the first piece on when moving towards the start.
+    private static void Move(Stream stream, long from, long to, long length)
+    {
+        if (length == 0 || from == to) return;
+        byte[] buffer = new byte[(int)Math.Min(length, MoveChunkBytes)];
+        for (long done = 0; done < length;)
+        {
+            int count = (int)Math.Min(buffer.Length, length - done);
+            long offset = to > from ? length - done - count : done;
+            stream.Seek(from + offset, SeekOrigin.Begin);
+            stream.ReadExactly(buffer, 0, count);
+            WriteAt(stream, to + offset, buffer.AsSpan(0, count));
+            done += count;
+        }
     }
 
     private static Layout ReadLayout(Stream stream)
@@ -531,19 +542,26 @@ public static class MatroskaTagWriter
             if (elementId < 0) break;
             long size = reader.ReadSize();
             long bodyStart = reader.Position;
+            long elementEnd;
             if (size < 0)
             {
-                // A Cluster written live ends where the next top-level element starts; it is never moved, so only its extent matters.
-                long end = elementId == Cluster ? reader.UnknownSizeEnd(bodyStart, segmentEnd) : -1;
-                if (end < 0) throw new NotSupportedException("The Matroska file was written live and an element of unknown size cannot be measured; its tags cannot be rewritten.");
-                elements.Add(new Element(elementId, start, bodyStart, end));
-                reader.Seek(end);
-                continue;
+                // An element written live ends where the next top-level element starts (RFC 8794 section 6.2), which only a master element's
+                // children can show.
+                elementEnd = elementId is Void or Crc32 ? -1 : reader.UnknownSizeEnd(bodyStart, segmentEnd);
+                if (elementEnd < 0) throw new NotSupportedException("The Matroska file was written live and an element of unknown size cannot be measured; its tags cannot be rewritten.");
             }
-            if (bodyStart + size > segmentEnd) throw new InvalidDataException("The Matroska file is cut off.");
-            elements.Add(new Element(elementId, start, bodyStart, bodyStart + size));
-            if (elementId == Tracks && audioUid == 0) audioUid = AudioUid(reader.ReadBody(size, MaxElementBytes));
-            reader.Seek(bodyStart + size);
+            else
+            {
+                if (bodyStart + size > segmentEnd) throw new InvalidDataException("The Matroska file is cut off.");
+                elementEnd = bodyStart + size;
+            }
+            elements.Add(new Element(elementId, start, bodyStart, elementEnd));
+            if (elementId == Tracks && audioUid == 0)
+            {
+                reader.Seek(bodyStart);
+                audioUid = AudioUid(reader.ReadBody(elementEnd - bodyStart, MaxElementBytes));
+            }
+            reader.Seek(elementEnd);
         }
         if (elements.Count(e => e.Id == SeekHead) > 1) throw new NotSupportedException("The Matroska file has several SeekHeads.");
         return new Layout(sizeAt, sizeWidth, segmentSize >= 0, data, segmentEnd, elements, audioUid, webM);
@@ -581,7 +599,7 @@ public static class MatroskaTagWriter
         return data;
     }
 
-    private static void WriteAt(Stream stream, long position, byte[] data)
+    private static void WriteAt(Stream stream, long position, ReadOnlySpan<byte> data)
     {
         stream.Seek(position, SeekOrigin.Begin);
         stream.Write(data);
