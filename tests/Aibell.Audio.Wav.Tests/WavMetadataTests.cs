@@ -84,6 +84,43 @@ public class WavMetadataTests
     }
 
     [Test]
+    public void AdtlNotesAndLabeledTexts()
+    {
+        byte[] Point(int id, uint offset) => [.. BitConverter.GetBytes(id), .. BitConverter.GetBytes(0), .. "data"u8, .. new byte[8], .. BitConverter.GetBytes(offset)];
+        byte[] cue = Chunk("cue ", [.. BitConverter.GetBytes(2), .. Point(1, 0), .. Point(2, 4)]);
+        byte[] ltxt = [.. BitConverter.GetBytes(2), .. BitConverter.GetBytes(3), .. "rgn "u8, .. BitConverter.GetBytes((ushort)1), .. BitConverter.GetBytes((ushort)9),
+            .. BitConverter.GetBytes((ushort)1), .. BitConverter.GetBytes((ushort)437), .. Zstr("Bridge")];
+        byte[] adtl = Chunk("LIST", [.. "adtl"u8, .. Chunk("note", [.. BitConverter.GetBytes(2), .. Zstr("Fade here")]), .. Chunk("ltxt", ltxt),
+            .. Chunk("ltxt", [1, 0, 0])]);
+        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(With(Plain(), cue, adtl)));
+        Assert.That(decoder.CuePoints, Is.EqualTo(new[] { new AudioCuePoint(1, 0, null), new AudioCuePoint(2, 4, null) { Note = "Fade here" } }));
+        Assert.That(decoder.LabeledTexts, Is.EqualTo(new[] { new WavLabeledText(2, 3, "rgn ", 1, 9, 1, 437, "Bridge") }));
+    }
+
+    [Test]
+    public void InstrumentChunk_AndSamplerHeaderAndData()
+    {
+        byte[] inst = Chunk("inst", [64, unchecked((byte)-12), unchecked((byte)-3), 40, 90, 1, 127]);
+        byte[] smpl = [.. BitConverter.GetBytes(0x47u), .. BitConverter.GetBytes(0x1234u), .. BitConverter.GetBytes(125_000u), .. BitConverter.GetBytes(60),
+            .. BitConverter.GetBytes(0u), .. BitConverter.GetBytes(25u), .. BitConverter.GetBytes(0x01020304u), .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(3),
+            .. new byte[4], .. new byte[4], .. BitConverter.GetBytes(1), .. BitConverter.GetBytes(6), .. new byte[8], 0xAA, 0xBB, 0xCC];
+        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(With(Plain(), inst, Chunk("smpl", smpl))));
+        Assert.That(decoder.Instrument, Is.EqualTo(new WavInstrument(64, -12, -3, 40, 90, 1, 127)));
+        WavSampler sampler = decoder.Sampler!;
+        Assert.That((sampler.Manufacturer, sampler.Product, sampler.SamplePeriod, sampler.SmpteFormat, sampler.SmpteOffset),
+            Is.EqualTo((0x47u, 0x1234u, 125_000u, 25u, 0x01020304u)));
+        Assert.That(sampler.SamplerData.ToArray(), Is.EqualTo(new byte[] { 0xAA, 0xBB, 0xCC }));
+        Assert.That(sampler.Loops, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void ShortInstrumentChunk_IsIgnored()
+    {
+        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(With(Plain(), Chunk("inst", [60, 0, 0]), [])));
+        Assert.That(decoder.Instrument, Is.Null);
+    }
+
+    [Test]
     public void BroadcastExtension()
     {
         byte[] bext = new byte[602 + 13];

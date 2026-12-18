@@ -4,7 +4,11 @@ namespace Aibell.Audio;
 /// <param name="Id">The identifier the file gives the point (loops refer to points by it).</param>
 /// <param name="Frame">The position in sample frames from the start of the audio.</param>
 /// <param name="Label">The point's name, or null.</param>
-public sealed record AudioCuePoint(int Id, long Frame, string? Label);
+public sealed record AudioCuePoint(int Id, long Frame, string? Label)
+{
+    /// <summary>A comment on the point (a WAVE <c>LIST/adtl</c> <c>note</c>), or null.</summary>
+    public string? Note { get; init; }
+}
 
 /// <summary>How a sampler plays a loop.</summary>
 public enum AudioLoopMode

@@ -29,29 +29,83 @@ public sealed record WavBroadcastExtension(
 /// <param name="UnityNote">The MIDI note (0–127) at which the sound plays unchanged.</param>
 /// <param name="PitchFraction">The fraction of a semitone above <paramref name="UnityNote"/>, in units of 1/2³² semitone.</param>
 /// <param name="Loops">The loops, in file order.</param>
-public sealed record WavSampler(int UnityNote, uint PitchFraction, IReadOnlyList<AudioLoop> Loops);
+public sealed record WavSampler(int UnityNote, uint PitchFraction, IReadOnlyList<AudioLoop> Loops)
+{
+    /// <summary>The MIDI Manufacturers Association code of the sampler the chunk was made for; 0 when it is for no particular one.</summary>
+    public uint Manufacturer { get; init; }
+
+    /// <summary>The manufacturer's product code for that sampler; 0 when it is for no particular one.</summary>
+    public uint Product { get; init; }
+
+    /// <summary>The duration of one sample in nanoseconds, as the file gives it.</summary>
+    public uint SamplePeriod { get; init; }
+
+    /// <summary>The SMPTE format: 0 for none, else 24, 25, 29 (30 drop frame) or 30 frames per second.</summary>
+    public uint SmpteFormat { get; init; }
+
+    /// <summary>The SMPTE time of the first sample, packed as hours, minutes, seconds and frames, one byte each from the most significant.</summary>
+    public uint SmpteOffset { get; init; }
+
+    /// <summary>The sampler-specific data after the loops (empty when there is none), whose meaning only the sampler knows.</summary>
+    public ReadOnlyMemory<byte> SamplerData { get; init; }
+}
+
+/// <summary>
+/// The instrument chunk <c>inst</c>: how a sampler should map the sound across notes and velocities ("New Multimedia Data Types and Data
+/// Techniques", Microsoft, 1994).
+/// </summary>
+/// <param name="UnshiftedNote">The MIDI note (0–127) at which the sound plays at its own pitch.</param>
+/// <param name="FineTune">The pitch adjustment in cents (−50 to +50) to apply when playing it.</param>
+/// <param name="Gain">The gain in decibels to apply when playing it.</param>
+/// <param name="LowNote">The lowest MIDI note the sound should play for.</param>
+/// <param name="HighNote">The highest MIDI note the sound should play for.</param>
+/// <param name="LowVelocity">The lowest MIDI velocity the sound should play for.</param>
+/// <param name="HighVelocity">The highest MIDI velocity the sound should play for.</param>
+public sealed record WavInstrument(int UnshiftedNote, int FineTune, int Gain, int LowNote, int HighNote, int LowVelocity, int HighVelocity);
+
+/// <summary>
+/// A <c>LIST/adtl</c> <c>ltxt</c> entry: text attached to a region that starts at a cue point ("Multimedia Programming Interface and Data
+/// Specifications 1.0").
+/// </summary>
+/// <param name="CueId">The identifier of the cue point where the region starts.</param>
+/// <param name="Length">The region's length in sample frames.</param>
+/// <param name="Purpose">The four-character purpose of the text, such as <c>rgn </c> for a region name or <c>scrp</c> for a script.</param>
+/// <param name="Country">The country code (0 when unspecified).</param>
+/// <param name="Language">The language code (0 when unspecified).</param>
+/// <param name="Dialect">The dialect code (0 when unspecified).</param>
+/// <param name="CodePage">The code page of the text (0 when unspecified).</param>
+/// <param name="Text">The text, decoded as UTF-8 (which covers ASCII), or empty when there is none.</param>
+public sealed record WavLabeledText(int CueId, long Length, string Purpose, int Country, int Language, int Dialect, int CodePage, string Text);
 
 // The metadata chunks of a WAVE file: LIST/INFO and LIST/adtl ("Multimedia Programming Interface and Data Specifications 1.0"), "id3 ",
-// "bext", "cue " and "smpl". Each chunk is untrusted: a short or damaged one is ignored.
+// "bext", "cue ", "smpl" and "inst" ("New Multimedia Data Types and Data Techniques"). Each chunk is untrusted: a short or damaged one is ignored.
 internal sealed class WavMetadata
 {
     public const int MaxChunkBytes = 16 << 20;
 
+    // A cap on ltxt entries, so a damaged list cannot grow without bound (the chunk-size cap bounds it too).
+    private const int MaxLabeledTexts = 1 << 16;
+
     private AudioTags info = AudioTags.Empty, id3 = AudioTags.Empty;
     private readonly List<(int Id, long Frame)> cues = [];
-    private readonly Dictionary<int, string> labels = [];
+    private readonly Dictionary<int, string> labels = [], notes = [];
+    private readonly List<WavLabeledText> texts = [];
 
     public WavBroadcastExtension? Broadcast { get; private set; }
 
     public WavSampler? Sampler { get; private set; }
 
+    public WavInstrument? Instrument { get; private set; }
+
+    public IReadOnlyList<WavLabeledText> LabeledTexts => texts;
+
     public AudioTags Tags => id3.MergeWith(info);
 
-    public IReadOnlyList<AudioCuePoint> CuePoints => [.. cues.Select(c => new AudioCuePoint(c.Id, c.Frame, labels.GetValueOrDefault(c.Id)))];
+    public IReadOnlyList<AudioCuePoint> CuePoints => [.. cues.Select(c => new AudioCuePoint(c.Id, c.Frame, labels.GetValueOrDefault(c.Id)) { Note = notes.GetValueOrDefault(c.Id) })];
 
     public static bool Wants(ReadOnlySpan<byte> id) =>
         id.SequenceEqual("LIST"u8) || id.SequenceEqual("id3 "u8) || id.SequenceEqual("ID3 "u8) || id.SequenceEqual("bext"u8)
-        || id.SequenceEqual("cue "u8) || id.SequenceEqual("smpl"u8);
+        || id.SequenceEqual("cue "u8) || id.SequenceEqual("smpl"u8) || id.SequenceEqual("inst"u8);
 
     public void Add(ReadOnlySpan<byte> id, byte[] data)
     {
@@ -59,6 +113,7 @@ internal sealed class WavMetadata
         else if (id.SequenceEqual("bext"u8)) Broadcast ??= ReadBroadcast(data);
         else if (id.SequenceEqual("cue "u8)) Cues(data);
         else if (id.SequenceEqual("smpl"u8)) Sampler ??= ReadSampler(data);
+        else if (id.SequenceEqual("inst"u8)) Instrument ??= ReadInstrument(data);
         else if (id3.IsEmpty) id3 = Id3Tags.ReadV2(data);
     }
 
@@ -108,6 +163,8 @@ internal sealed class WavMetadata
             ReadOnlySpan<byte> id = rest[..4], body = rest.Slice(8, size);
             if (isInfo) fields.TryAdd(Encoding.ASCII.GetString(id), Text(body));
             else if (id.SequenceEqual("labl"u8) && body.Length >= 4) labels.TryAdd(BinaryPrimitives.ReadInt32LittleEndian(body), Text(body[4..]));
+            else if (id.SequenceEqual("note"u8) && body.Length >= 4 && Text(body[4..]) is { Length: > 0 } note) notes.TryAdd(BinaryPrimitives.ReadInt32LittleEndian(body), note);
+            else if (id.SequenceEqual("ltxt"u8) && body.Length >= 20 && texts.Count < MaxLabeledTexts) texts.Add(ReadLabeledText(body));
             rest = rest[(int)Math.Min(rest.Length, 8L + size + (size & 1))..];
         }
         if (!isInfo || !info.IsEmpty) return;
@@ -143,6 +200,19 @@ internal sealed class WavMetadata
         }
     }
 
+    // Cue point ID, sample length, purpose, country, language, dialect, code page, then the text.
+    private static WavLabeledText ReadLabeledText(ReadOnlySpan<byte> body) => new(
+        BinaryPrimitives.ReadInt32LittleEndian(body), BinaryPrimitives.ReadUInt32LittleEndian(body[4..]), Encoding.ASCII.GetString(body.Slice(8, 4)),
+        BinaryPrimitives.ReadUInt16LittleEndian(body[12..]), BinaryPrimitives.ReadUInt16LittleEndian(body[14..]),
+        BinaryPrimitives.ReadUInt16LittleEndian(body[16..]), BinaryPrimitives.ReadUInt16LittleEndian(body[18..]), Text(body[20..]));
+
+    // Unshifted note, fine tune and gain (signed), low and high note, low and high velocity: one byte each.
+    private static WavInstrument? ReadInstrument(ReadOnlySpan<byte> data) => data.Length < 7 ? null
+        : new WavInstrument(Math.Min(data[0], (byte)127), (sbyte)data[1], (sbyte)data[2], Math.Min(data[3], (byte)127), Math.Min(data[4], (byte)127),
+            Math.Min(data[5], (byte)127), Math.Min(data[6], (byte)127));
+
+    // Manufacturer, product, sample period, unity note, pitch fraction, SMPTE format and offset, loop count, sampler data size, then the
+    // 24-byte loops and the sampler data.
     private static WavSampler? ReadSampler(ReadOnlySpan<byte> data)
     {
         if (data.Length < 36) return null;
@@ -158,7 +228,18 @@ internal sealed class WavMetadata
             // The end is the last sample played.
             loops.Add(new AudioLoop(start, end + 1L, mode, (int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(loop[20..]), int.MaxValue)));
         }
-        return new WavSampler((int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(data[12..]), 127), BinaryPrimitives.ReadUInt32LittleEndian(data[16..]), loops);
+        long dataStart = 36 + 24L * count;
+        uint dataSize = BinaryPrimitives.ReadUInt32LittleEndian(data[32..]);
+        byte[] samplerData = dataStart < data.Length ? data[(int)dataStart..(int)Math.Min(data.Length, dataStart + dataSize)].ToArray() : [];
+        return new WavSampler((int)Math.Min(BinaryPrimitives.ReadUInt32LittleEndian(data[12..]), 127), BinaryPrimitives.ReadUInt32LittleEndian(data[16..]), loops)
+        {
+            Manufacturer = BinaryPrimitives.ReadUInt32LittleEndian(data),
+            Product = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]),
+            SamplePeriod = BinaryPrimitives.ReadUInt32LittleEndian(data[8..]),
+            SmpteFormat = BinaryPrimitives.ReadUInt32LittleEndian(data[20..]),
+            SmpteOffset = BinaryPrimitives.ReadUInt32LittleEndian(data[24..]),
+            SamplerData = samplerData,
+        };
     }
 
     private static WavBroadcastExtension? ReadBroadcast(ReadOnlySpan<byte> data)

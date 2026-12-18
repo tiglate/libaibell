@@ -86,11 +86,17 @@ public sealed class WavDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>The Broadcast Wave <c>bext</c> chunk, or null.</summary>
     public WavBroadcastExtension? BroadcastExtension { get; private set; }
 
-    /// <summary>The <c>cue </c> points with their <c>LIST/adtl</c> labels, in file order; empty when there are none.</summary>
+    /// <summary>The <c>cue </c> points with their <c>LIST/adtl</c> labels (<c>labl</c>) and comments (<c>note</c>), in file order; empty when there are none.</summary>
     public IReadOnlyList<AudioCuePoint> CuePoints { get; private set; } = [];
 
     /// <summary>The sampler chunk <c>smpl</c> with its loops, or null.</summary>
     public WavSampler? Sampler { get; private set; }
+
+    /// <summary>The instrument chunk <c>inst</c>, or null.</summary>
+    public WavInstrument? Instrument { get; private set; }
+
+    /// <summary>The <c>LIST/adtl</c> <c>ltxt</c> entries (text attached to regions that start at cue points), in file order; empty when there are none.</summary>
+    public IReadOnlyList<WavLabeledText> LabeledTexts { get; private set; } = [];
 
     private static int ExtensibleMask(byte[] format, int channels)
     {
@@ -162,6 +168,8 @@ public sealed class WavDecoder : IAudioDecoder, IAudioTagSource
                 decoder.BroadcastExtension = metadata.Broadcast;
                 decoder.CuePoints = metadata.CuePoints;
                 decoder.Sampler = metadata.Sampler;
+                decoder.Instrument = metadata.Instrument;
+                decoder.LabeledTexts = metadata.LabeledTexts;
                 return decoder;
             }
             if (id.SequenceEqual("fmt "u8))

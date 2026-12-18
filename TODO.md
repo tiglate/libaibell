@@ -17,7 +17,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 
 - [ ] 🎵 Other compressed format tags (for example G.721/G.723 ADPCM, Yamaha ADPCM, TrueSpeech) are refused: no available source gives
       their WAVE packing or, for Yamaha, the algorithm.
-- [ ] 🏷️ `LIST/adtl` `note` and `ltxt` entries, the `inst` chunk and the `smpl` sampler-specific data are not exposed.
 
 ## AIFF / AIFF-C — `Aibell.Audio.Aiff`
 
@@ -148,7 +147,6 @@ estimates are rough and were made without prototyping.
 | # | Feature | Library | Effort | Usefulness | Ready (Y/N) | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Run the Windows reader against a real drive | CDDA | XS | ★★★ | N | Needs a Windows machine with an optical drive; the Linux reader has been run |
-| 2 | `LIST/adtl` `note` and `ltxt`, the `inst` chunk, `smpl` sampler-specific data | WAV | XS | ★ | Y |  |
 | 3 | `APPL`, `MIDI` and `AESD` chunks | AIFF | XS | ★ | Y |  |
 | 4 | `OpusTags` comments of Opus in Matroska | Opus | XS | ★ | Y | Ogg Opus and Opus in MP4 already expose their tags |
 | 5 | A track number for `MatroskaTags.Read` | Matroska | XS | ★ | Y | Decoders opened on a given track already carry that track's tags |
