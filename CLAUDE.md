@@ -47,10 +47,11 @@ Every format implements `IAudioDecoder` (`src/Aibell.Audio.Core/IAudioDecoder.cs
 Conventions the decoders share:
 - **Entry point:** a static `XxxDecoder.Open(Stream)` plus a `Sniff(ReadOnlySpan<byte> head)`.
 - **Stream ownership:** on success the decoder owns the stream and disposes it; if `Open` throws, the caller still owns it. MIDI and SPC
-  read the whole file and keep no stream.
+  read the whole file and keep no stream; `MacSoundResources` (Classic Mac OS `snd ` resources) does too, and never takes the stream.
 - **Format detection:** `AudioSniffer.Detect` / `Id3v2Length` in Core identify a file. `AudioDecoders.Open` in the separate
   `Aibell.Audio.Decoders` assembly maps it to a decoder; the format libraries never reference it, so callers who want fewer decoders do the
-  mapping themselves.
+  mapping themselves. MacBinary has no signature `Detect` can trust, so the dispatcher tries it only in its fallback;
+  AppleSingle and AppleDouble are `AudioContainer.MacResource`.
 - **Damaged data:** bad frames play as silence of the same length rather than throwing. Every header field is validated as untrusted input
   (size caps such as `MaxFileBytes` and `MaxArchiveBytes` exist for this).
 - **Allocations:** once a file is open, `Read` is expected to allocate nothing. Some test projects assert this with

@@ -59,12 +59,15 @@ public enum AudioContainer
 
     /// <summary>QCP, RFC 3625: QCELP 13K (<c>Aibell.Audio.Qcelp</c>), or EVRC and SMV, which are not decoded.</summary>
     Qcp,
+
+    /// <summary>An AppleSingle or AppleDouble file (RFC 1740) whose resource fork may hold <c>'snd '</c> resources (<see cref="MacSoundResources"/>).</summary>
+    MacResource,
 }
 
 /// <summary>Recognizes the managed decoders' formats from their first bytes.</summary>
 /// <remarks>
 /// Read <see cref="HeadLength"/> bytes, skip an ID3v2 tag if <see cref="Id3v2Length"/> finds one, and pass the bytes after it to
-/// <see cref="Detect"/>. Formats without a signature (MP3, ADTS and LOAS AAC, raw GSM) come back as <see cref="AudioContainer.Unknown"/>.
+/// <see cref="Detect"/>. Formats without a signature (MP3, ADTS and LOAS AAC, raw GSM, MacBinary) come back as <see cref="AudioContainer.Unknown"/>.
 /// </remarks>
 /// <example>
 /// <code language="csharp">
@@ -118,6 +121,7 @@ public static class AudioSniffer
         if (head.Length >= 16 && head[..4].SequenceEqual("FRM8"u8) && head.Slice(12, 4).SequenceEqual("DSD "u8)) return AudioContainer.Dff;
         // The EBML header element ID, which starts every Matroska and WebM file.
         if (head.Length >= 4 && head[0] == 0x1A && head[1] == 0x45 && head[2] == 0xDF && head[3] == 0xA3) return AudioContainer.Matroska;
+        if (head.Length >= 26 && MacSoundResources.Sniff(head)) return AudioContainer.MacResource;
         return AudioContainer.Unknown;
     }
 

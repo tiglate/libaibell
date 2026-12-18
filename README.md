@@ -52,7 +52,7 @@ but managed code.
 | [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams (other formats converted, or followed), comments |
 | [WMA](docs/wiki/WMA.md) | `Aibell.Audio.Wma` | 🟠 lossy | WMA 1 and WMA 2–9 Standard in ASF, ASF tags and pictures, per-stream attributes, markers |
 | [GSM 06.10](docs/wiki/GSM-610.md) | `Aibell.Audio.Core` | 🟠 speech | raw `.gsm`, WAV, AIFF-C, QuickTime |
-| [MACE](docs/wiki/MACE.md) | `Aibell.Audio.Core` | 🟠 speech | 3:1 and 6:1 in AIFF-C, CAF and QuickTime |
+| [MACE](docs/wiki/MACE.md) | `Aibell.Audio.Core` | 🟠 speech | 3:1 and 6:1 in AIFF-C, CAF and QuickTime; Classic Mac OS `snd ` resources (also plain samples) from AppleDouble, AppleSingle, MacBinary or a bare resource fork |
 | [QCELP](docs/wiki/QCELP.md) | `Aibell.Audio.Qcelp` | 🟠 speech | Qualcomm PureVoice 13K: `.qcp` files, MP4 / 3G2 (`sqcp` and `mp4a`), every rate, erasures |
 | [MIDI](docs/wiki/MIDI.md) | `Aibell.Audio.Midi` | 🟣 synthesis | built-in GM synthesizer or SoundFont 2/3 banks, GS and XG system messages, text and RMID INFO tags |
 | [SPC](docs/wiki/SPC.md) | `Aibell.Audio.Spc` | 🟣 emulation | SNES SPC700 + S-DSP, ID666 tags, voice muting, `.rsn` sets, any output rate through `AudioResampler` |

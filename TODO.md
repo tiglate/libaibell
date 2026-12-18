@@ -23,9 +23,13 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 - [ ] 🎵 Other AIFF-C compression types (for example `QDMC`, `Qclp`) are refused. The QCELP codec itself is decoded
       (`Aibell.Audio.Qcelp`), but no public source says how AIFF-C or QuickTime packs `Qclp`.
 
-## MACE — `Aibell.Audio.Core`
+## MACE and `snd ` resources — `Aibell.Audio.Core`
 
-- [ ] 🎵 Classic Mac OS `snd ` resources (MACE or plain sound in a resource fork) are not read. AIFF-C, CAF and QuickTime are.
+- [ ] 🎵 `snd ` resources that play square-wave or note commands (the System's Simple Beep) are refused; only sampled sounds play.
+- [ ] 🎵 ACE 2:1 and 8:3 (`ACE2`, `ACE8`) are refused, in `snd ` resources and AIFF-C alike.
+- [ ] 🛡️ The MacBinary header CRC is not checked.
+- [ ] 🖥️ `MacSoundResources` reads the whole file into memory (up to 64 MiB), so an AppleSingle file with a large data fork is refused even
+      when its resource fork is small.
 
 ## Audio CD — `Aibell.Audio.Cdda`
 
@@ -131,34 +135,37 @@ estimates are rough and were made without prototyping.
 | 4 | RAR 2.x archives written by RAR itself | RAR | XS | ★ | N | Test data: the current fixtures are generated and checked by UnRAR. Needs RAR 2.x itself, which is no longer distributed |
 | 5 | RAR 1.3–1.5 decoder paths with no test data | RAR | XS | ★ | Y | Test data: archives that reach the highest distance mean, the toggled short-match codes and rank 256 |
 | 6 | An archive that uses the RAR 3.x Itanium filter | RAR | XS | ★ | Y | Test data: RAR 7 no longer writes RAR 3.x archives, but RAR 6 does, given an IA-64 executable to pack |
-| 7 | xid6 mixing level | SPC | XS | ★ | N | Blocked: the format description gives the field no range or meaning |
-| 8 | CD-Text in MS-JIS and the CD-Text CRC | CDDA | XS–S | ★ | N | The CRC is blocked: no source gives its algorithm. MS-JIS alone: Y |
-| 9 | VBRI encoder delay | MP3 | S | ★★ | N | Blocked: no source says what the delay counts or from where; OFL data (#20) is the likelier route |
-| 10 | GS master volume, key shift, pan and tune, and other GS/XG parameters | MIDI | S | ★★ | N | Blocked: no published GS parameter table |
-| 11 | Read and write AccurateRip result tags | CDDA | S | ★ | N | Writing is blocked: only the "not in database" wording has been seen. Verification does not need the tags. Reading alone: Y |
-| 12 | Non-ASCII passwords for the RAR 1.3, 1.5 and 2.x ciphers | RAR | S | ★ | Y | The bytes depended on the archiver's system, so the caller would have to name a code page |
-| 13 | Classic Mac OS `snd ` resources | MACE | S | ★ | Y | Resource forks off a Mac come as AppleDouble or MacBinary |
-| 14 | Find an ID3v2.3 (or older) tag appended at the end of a file | MP3 | S | ★ | Y | Only ID3v2.4 has a footer to find it by; the tag would have to be searched for backwards |
-| 15 | Place ordered-edition chapters by block timestamp | Matroska | S | ★ | Y | Matters only for files whose first block is not at timestamp 0 |
-| 16 | Soft pedal (CC 67) and NRPNs | MIDI | S | ★ | N | Blocked: no source gives the soft pedal's effect or the GS/XG NRPN tables |
-| 17 | Portamento over a documented curve | MIDI | S | ★ | N | Blocked: no Roland or Yamaha document; the straight-line glide uses measured times |
-| 18 | Yamaha, G.721 and G.723 ADPCM, TrueSpeech | WAV | S each | ★ | N | Blocked: G.726 covers the codec only; no available source gives the WAVE packing, Yamaha's algorithm or TrueSpeech |
-| 19 | C2 error pointers in secure rip | CDDA | M | ★★ | Y | Would avoid reading every sector twice (a 3:45 track takes about 11 minutes) |
-| 20 | Fraunhofer Original File Length (OFL) data | MP3 | M | ★★ | N | Blocked: AES Convention Paper 5830 is not available. Gives gapless playback of Fraunhofer files |
-| 21 | zlib, bzlib and LZO1X content compression | Matroska | M | ★ | N | zlib must inflate into a reused buffer to keep `Read` allocation-free; bzlib and LZO need decoders of their own. zlib alone: Y (RFC 1950/1951); bzlib and LZO1X have no specification |
-| 22 | Content encryption beyond WebM AES-CTR | Matroska | M | ★ | N | Other ciphers, encrypted CodecPrivate, encryption with header stripping. A second tool to check the fixtures would also help. Matroska names the other ciphers but defines no mode for them, and no files use them |
-| 23 | LOAS/LATM: other sync layers and payloads, StreamMuxConfig CRC | AAC | M | ★ | Y | No encoder at hand writes them; the CRC is read but not checked |
-| 24 | Play ordered editions that link other Segments | Matroska | M | ★ | Y | Needs a way to find the linked files |
-| 25 | Submit rips to AccurateRip | CDDA | M | ★ | N | Lookup and verification exist; the submission protocol is not published |
-| 26 | Raw P–W sub-channel data (CD+G) | CDDA | M | ★ | Y | Linux and Windows each need their own read call |
-| 27 | RAR 5 entries of unknown size, and reading the packed archive without holding it in memory | RAR | M | ★ | Y | Output already streams through `ExtractTo` |
-| 28 | macOS support | CDDA | L | ★★ | N | IOKit from C# is a lot of OS plumbing. Needs a Mac with an optical drive |
-| 29 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Y | Needs new synthesized instrument data |
-| 30 | SoundFont ROM samples, SF3 samples beyond mono Vorbis, DLS banks | MIDI | L | ★ | N | DLS is most of the work. DLS and SF3: Y; ROM samples need the ROM of the hardware they belong to |
-| 31 | `QDMC` and `Qclp` in AIFF-C | AIFF | S (`Qclp`) – L (`QDMC`) | ★ | N | Blocked: no published specification of `QDMC`, nor of how AIFF-C or QuickTime packs `Qclp` (the QCELP codec itself is decoded in `.qcp` and 3G2) |
-| 32 | WMA Pro, Lossless and Voice | WMA | XL | ★★★ | N | Blocked: no approved public specification |
-| 33 | AAC 960-sample frames, ER, SSR and scalable profiles | AAC | XL (960 alone: M) | ★★ | Y | The 960 frame length (DAB+) is the useful part |
-| 34 | RarVM custom filter programs | RAR | XL | ★ | Y | A bytecode VM for a near-empty set of files |
+| 7 | Read only the resource fork of a large AppleSingle file | MACE | XS | ★ | Y | Seek to entry 2 instead of reading the whole file into memory |
+| 8 | Check the MacBinary header CRC | MACE | XS | ★ | N | Blocked: the MacBinary II description names a CRC but not its polynomial |
+| 9 | xid6 mixing level | SPC | XS | ★ | N | Blocked: the format description gives the field no range or meaning |
+| 10 | CD-Text in MS-JIS and the CD-Text CRC | CDDA | XS–S | ★ | N | The CRC is blocked: no source gives its algorithm. MS-JIS alone: Y |
+| 11 | VBRI encoder delay | MP3 | S | ★★ | N | Blocked: no source says what the delay counts or from where; OFL data (#22) is the likelier route |
+| 12 | GS master volume, key shift, pan and tune, and other GS/XG parameters | MIDI | S | ★★ | N | Blocked: no published GS parameter table |
+| 13 | Read and write AccurateRip result tags | CDDA | S | ★ | N | Writing is blocked: only the "not in database" wording has been seen. Verification does not need the tags. Reading alone: Y |
+| 14 | Non-ASCII passwords for the RAR 1.3, 1.5 and 2.x ciphers | RAR | S | ★ | Y | The bytes depended on the archiver's system, so the caller would have to name a code page |
+| 15 | Find an ID3v2.3 (or older) tag appended at the end of a file | MP3 | S | ★ | Y | Only ID3v2.4 has a footer to find it by; the tag would have to be searched for backwards |
+| 16 | Place ordered-edition chapters by block timestamp | Matroska | S | ★ | Y | Matters only for files whose first block is not at timestamp 0 |
+| 17 | Square-wave and note commands in `snd ` resources | MACE | S | ★ | N | Plays the Simple Beep and similar system sounds. Not yet checked whether Inside Macintosh: Sound defines the synthesizer output exactly enough |
+| 18 | Soft pedal (CC 67) and NRPNs | MIDI | S | ★ | N | Blocked: no source gives the soft pedal's effect or the GS/XG NRPN tables |
+| 19 | Portamento over a documented curve | MIDI | S | ★ | N | Blocked: no Roland or Yamaha document; the straight-line glide uses measured times |
+| 20 | Yamaha, G.721 and G.723 ADPCM, TrueSpeech | WAV | S each | ★ | N | Blocked: G.726 covers the codec only; no available source gives the WAVE packing, Yamaha's algorithm or TrueSpeech |
+| 21 | C2 error pointers in secure rip | CDDA | M | ★★ | Y | Would avoid reading every sector twice (a 3:45 track takes about 11 minutes) |
+| 22 | Fraunhofer Original File Length (OFL) data | MP3 | M | ★★ | N | Blocked: AES Convention Paper 5830 is not available. Gives gapless playback of Fraunhofer files |
+| 23 | zlib, bzlib and LZO1X content compression | Matroska | M | ★ | N | zlib must inflate into a reused buffer to keep `Read` allocation-free; bzlib and LZO need decoders of their own. zlib alone: Y (RFC 1950/1951); bzlib and LZO1X have no specification |
+| 24 | Content encryption beyond WebM AES-CTR | Matroska | M | ★ | N | Other ciphers, encrypted CodecPrivate, encryption with header stripping. A second tool to check the fixtures would also help. Matroska names the other ciphers but defines no mode for them, and no files use them |
+| 25 | LOAS/LATM: other sync layers and payloads, StreamMuxConfig CRC | AAC | M | ★ | Y | No encoder at hand writes them; the CRC is read but not checked |
+| 26 | Play ordered editions that link other Segments | Matroska | M | ★ | Y | Needs a way to find the linked files |
+| 27 | Submit rips to AccurateRip | CDDA | M | ★ | N | Lookup and verification exist; the submission protocol is not published |
+| 28 | Raw P–W sub-channel data (CD+G) | CDDA | M | ★ | Y | Linux and Windows each need their own read call |
+| 29 | RAR 5 entries of unknown size, and reading the packed archive without holding it in memory | RAR | M | ★ | Y | Output already streams through `ExtractTo` |
+| 30 | ACE 2:1 and 8:3 in AIFF-C and `snd ` resources | MACE | M | ★ | N | Blocked: no source describes the codec |
+| 31 | macOS support | CDDA | L | ★★ | N | IOKit from C# is a lot of OS plumbing. Needs a Mac with an optical drive |
+| 32 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Y | Needs new synthesized instrument data |
+| 33 | SoundFont ROM samples, SF3 samples beyond mono Vorbis, DLS banks | MIDI | L | ★ | N | DLS is most of the work. DLS and SF3: Y; ROM samples need the ROM of the hardware they belong to |
+| 34 | `QDMC` and `Qclp` in AIFF-C | AIFF | S (`Qclp`) – L (`QDMC`) | ★ | N | Blocked: no published specification of `QDMC`, nor of how AIFF-C or QuickTime packs `Qclp` (the QCELP codec itself is decoded in `.qcp` and 3G2) |
+| 35 | WMA Pro, Lossless and Voice | WMA | XL | ★★★ | N | Blocked: no approved public specification |
+| 36 | AAC 960-sample frames, ER, SSR and scalable profiles | AAC | XL (960 alone: M) | ★★ | Y | The 960 frame length (DAB+) is the useful part |
+| 37 | RarVM custom filter programs | RAR | XL | ★ | Y | A bytecode VM for a near-empty set of files |
 
 The only ★★★ items left are WMA Pro, Lossless and Voice, blocked on a specification, and a run of the Windows CD reader on a real drive.
 

@@ -21,7 +21,8 @@ namespace Aibell.Audio;
 /// Opens any file the library decodes with the right decoder. <see cref="AudioSniffer.Detect"/> names the format from its signature (after any
 /// ID3v2 tag); an MP4 file is offered to the AAC, ALAC, Opus, GSM, MACE and QCELP decoders in turn; a file without a signature is ADTS AAC when
 /// <see cref="AdtsAacDecoder.Sniff"/> recognises it, LOAS/LATM AAC when <see cref="LoasAacDecoder.Sniff"/> does, raw GSM when it starts with two
-/// GSM frames, and MP3 otherwise.
+/// GSM frames, the first sound resource of a MacBinary file (<see cref="MacSoundResources"/>; AppleSingle and AppleDouble files have a
+/// signature), and MP3 otherwise.
 /// </summary>
 /// <remarks>
 /// The individual decoders stay the way to reach format-specific options: a TTA password, a MIDI sample rate or SoundFont, an SPC play length,
@@ -139,6 +140,7 @@ public static class AudioDecoders
                 AudioContainer.Matroska => MatroskaDecoder.Open(stream, keys),
                 AudioContainer.Midi => DisposeAfter(stream, MidiDecoder.Open(stream)),
                 AudioContainer.Spc => DisposeAfter(stream, SpcDecoder.Open(stream)),
+                AudioContainer.MacResource => DisposeAfter(stream, MacSoundResources.Open(stream)),
                 _ => OpenUnsigned(stream, origin),
             };
         }
@@ -225,6 +227,7 @@ public static class AudioDecoders
         if (AdtsAacDecoder.Sniff(audio)) return AdtsAacDecoder.Open(stream);
         if (LoasAacDecoder.Sniff(audio)) return LoasAacDecoder.Open(stream);
         if (tag == 0 && GsmDecoders.StartsWithRawFrames(audio)) return GsmDecoders.OpenRaw(stream);
+        if (tag == 0 && MacSoundResources.Sniff(audio)) return DisposeAfter(stream, MacSoundResources.Open(stream));
         return Mp3Decoder.Open(stream);
     }
 }

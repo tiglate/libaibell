@@ -66,6 +66,19 @@ public class AudioDecodersTests
     }
 
     [Test]
+    public void Open_PlaysMacSoundResources_FromAppleDoubleAndMacBinary()
+    {
+        byte[] fork = Core.Tests.MacResourceBuilder.Fork(("snd ", 128, "Quack", Core.Tests.MacResourceBuilder.Format2(Core.Tests.MacResourceBuilder.Standard([0x80, 0xC0, 0x40]))));
+        foreach (byte[] file in new[] { Core.Tests.MacResourceBuilder.AppleFile(fork), Core.Tests.MacResourceBuilder.MacBinary(fork) })
+        {
+            using IAudioDecoder decoder = AudioDecoders.Open(new MemoryStream(file));
+            float[] samples = new float[8];
+            Assert.That((decoder.SampleRate, decoder.Channels, decoder.Read(samples, 8)), Is.EqualTo((22255, 1, 3)));
+            Assert.That(samples[..3], Is.EqualTo(new[] { 0f, 0.5f, -0.5f }));
+        }
+    }
+
+    [Test]
     public void Open_PlaysMatroska()
     {
         // MatroskaDecoder.Open returns the decoder of the track's codec.
