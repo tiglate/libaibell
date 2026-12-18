@@ -27,7 +27,7 @@ public enum AudioContainer
     /// <summary>Ogg holding another codec, or a first page too short to tell.</summary>
     OggOther,
 
-    /// <summary>ISO base media (MP4, M4A, M4B, MOV, 3GP): AAC, ALAC, Opus or GSM inside (<c>Aibell.Audio.Aac</c>, <c>Aibell.Audio.Alac</c>, <c>Aibell.Audio.Opus</c>).</summary>
+    /// <summary>ISO base media (MP4, M4A, M4B, MOV, 3GP, 3G2): AAC, ALAC, Opus, GSM or QCELP inside (<c>Aibell.Audio.Aac</c>, <c>Aibell.Audio.Alac</c>, <c>Aibell.Audio.Opus</c>, <c>Aibell.Audio.Qcelp</c>).</summary>
     Mp4,
 
     /// <summary>Standard MIDI file, plain or in a RIFF RMID wrapper (<c>Aibell.Audio.Midi</c>).</summary>
@@ -53,6 +53,9 @@ public enum AudioContainer
 
     /// <summary>Apple's Core Audio Format (<c>Aibell.Audio.Caf</c>: PCM, G.711, IMA4, AAC, MPEG audio, Apple Lossless, FLAC and Opus).</summary>
     Caf,
+
+    /// <summary>QCP, RFC 3625: QCELP 13K (<c>Aibell.Audio.Qcelp</c>), or EVRC and SMV, which are not decoded.</summary>
+    Qcp,
 }
 
 /// <summary>Recognizes the managed decoders' formats from their first bytes.</summary>
@@ -98,6 +101,7 @@ public static class AudioSniffer
         if (head.Length >= 4 && head[..4].SequenceEqual("MThd"u8)) return AudioContainer.Midi;
         if (head.Length >= 27 && head[..27].SequenceEqual("SNES-SPC700 Sound File Data"u8)) return AudioContainer.Spc;
         if (head.Length >= 12 && head[..4].SequenceEqual("RIFF"u8) && head.Slice(8, 4).SequenceEqual("RMID"u8)) return AudioContainer.Midi;
+        if (head.Length >= 12 && head[..4].SequenceEqual("RIFF"u8) && head.Slice(8, 4).SequenceEqual("QLCM"u8)) return AudioContainer.Qcp;
         if (head.Length >= 12 && (head[..4].SequenceEqual("RIFF"u8) || head[..4].SequenceEqual("RF64"u8)) && head.Slice(8, 4).SequenceEqual("WAVE"u8)) return AudioContainer.Wav;
         if (head.Length >= 12 && head[..4].SequenceEqual("FORM"u8) && (head.Slice(8, 4).SequenceEqual("AIFF"u8) || head.Slice(8, 4).SequenceEqual("AIFC"u8))) return AudioContainer.Aiff;
         if (head.Length >= 4 && head[..4].SequenceEqual("fLaC"u8)) return AudioContainer.Flac;

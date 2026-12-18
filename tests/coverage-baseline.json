@@ -64,6 +64,10 @@
       "linePercentMinimum": 96,
       "branchPercentMinimum": 90
     },
+    "Aibell.Audio.Qcelp": {
+      "linePercentMinimum": 96.5,
+      "branchPercentMinimum": 81
+    },
     "Aibell.Audio.Spc": {
       "linePercentMinimum": 78,
       "branchPercentMinimum": 61

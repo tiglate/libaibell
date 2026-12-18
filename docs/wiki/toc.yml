@@ -30,6 +30,8 @@
       href: WMA.md
     - name: GSM 06.10
       href: GSM-610.md
+    - name: QCELP
+      href: QCELP.md
 - name: Synthesized
   items:
     - name: MIDI

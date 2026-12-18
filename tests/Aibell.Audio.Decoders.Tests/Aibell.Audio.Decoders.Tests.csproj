@@ -23,6 +23,7 @@
     <None Include="../fixtures/caf/s16le_stereo_44k.caf;../fixtures/caf/ima4_stereo_44k.caf;../fixtures/caf/mp3_stereo_44k.caf;../fixtures/caf/flac_stereo_44k.caf;../fixtures/caf/opus_stereo_48k.caf" Link="fixtures/caf/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/gsm/sine_8k.gsm;../fixtures/gsm/tone_8k.aifc;../fixtures/gsm/tone_8k.mov" Link="fixtures/gsm/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/tta/id3v2-mono16-impulse.tta;../fixtures/tta/encrypted-stereo16.tta" Link="fixtures/tta/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../fixtures/qcelp/mixed.qcp;../fixtures/qcelp/sqcp.3g2;../fixtures/qcelp/mp4a.3g2" Link="fixtures/qcelp/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/wma/v2_stereo_44k_128.wma" Link="fixtures/wma/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/mp4-encrypted/aac.m4a;../fixtures/mp4-encrypted/aac-cbcs.m4a;../fixtures/mp4-encrypted/alac.m4a;../fixtures/mp4-encrypted/alac-cenc-ffmpeg.m4a;../fixtures/mp4-encrypted/opus.mp4;../fixtures/mp4-encrypted/opus-cenc-ffmpeg.mp4" Link="fixtures/mp4-encrypted/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../fixtures/matroska-codecs/flac_stereo.mka" Link="fixtures/matroska-codecs/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

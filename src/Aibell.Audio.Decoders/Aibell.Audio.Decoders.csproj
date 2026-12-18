@@ -14,6 +14,7 @@
     <ProjectReference Include="../Aibell.Audio.Midi/Aibell.Audio.Midi.csproj" />
     <ProjectReference Include="../Aibell.Audio.Mp3/Aibell.Audio.Mp3.csproj" />
     <ProjectReference Include="../Aibell.Audio.Opus/Aibell.Audio.Opus.csproj" />
+    <ProjectReference Include="../Aibell.Audio.Qcelp/Aibell.Audio.Qcelp.csproj" />
     <ProjectReference Include="../Aibell.Audio.Spc/Aibell.Audio.Spc.csproj" />
     <ProjectReference Include="../Aibell.Audio.Tta/Aibell.Audio.Tta.csproj" />
     <ProjectReference Include="../Aibell.Audio.Vorbis/Aibell.Audio.Vorbis.csproj" />

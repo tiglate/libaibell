@@ -90,6 +90,12 @@
           "Aibell.Audio.Ogg": "[1.4.0, )"
         }
       },
+      "aibell.audio.qcelp": {
+        "type": "Project",
+        "dependencies": {
+          "Aibell.Audio.Core": "[1.4.0, )"
+        }
+      },
       "aibell.audio.spc": {
         "type": "Project",
         "dependencies": {

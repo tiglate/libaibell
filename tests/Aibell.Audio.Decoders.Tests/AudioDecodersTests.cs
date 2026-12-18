@@ -72,7 +72,10 @@ public class AudioDecodersTests
 
     [TestCase("gsm/sine_8k.gsm")]
     [TestCase("gsm/tone_8k.mov")]
-    public void Open_PlaysGsmFiles(string path)
+    [TestCase("qcelp/mixed.qcp")]
+    [TestCase("qcelp/sqcp.3g2")]
+    [TestCase("qcelp/mp4a.3g2")]
+    public void Open_PlaysGsmAndQcelpFiles(string path)
     {
         using IAudioDecoder decoder = AudioDecoders.Open(Fixture(path));
         Assert.That((decoder.SampleRate, decoder.Channels), Is.EqualTo((8000, 1)));
