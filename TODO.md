@@ -13,11 +13,6 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 
 [Ranking by effort and usefulness](#ranking-by-effort-and-usefulness), at the end, orders the items by how much work they take.
 
-## Cross-cutting
-
-Nothing open. Common Encryption covers the `cenc`, `cens`, `cbc1` and `cbcs` schemes, key rotation, split auxiliary information and
-PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields and iTunes Sound Check are read.
-
 ## WAV / RF64 — `Aibell.Audio.Wav`
 
 - [ ] 🎵 Other compressed format tags (for example G.721/G.723 ADPCM, Yamaha ADPCM, TrueSpeech) are refused: no available source gives
@@ -30,26 +25,9 @@ PIFF; every decoder carries its file's tags; the LAME header's ReplayGain fields
       (`Aibell.Audio.Qcelp`), but no public source says how AIFF-C or QuickTime packs `Qclp`.
 - [ ] 🏷️ The `APPL`, `MIDI` and `AESD` chunks are not exposed.
 
-## FLAC — `Aibell.Audio.Flac`
-
-Nothing open. CUESHEET blocks are read (`CueSheet`) and the STREAMINFO MD5 can be checked in native and Ogg FLAC alike.
-
-## ALAC — `Aibell.Audio.Alac`
-
-Nothing open. CAF files of other codecs (PCM, G.711, IMA4, MACE, AAC, MPEG audio) are played by `Aibell.Audio.Caf`, whose section follows.
-
-## CAF — `Aibell.Audio.Caf`
-
-Nothing open. FLAC and Opus in CAF are played (as FFmpeg lays them out, which Apple does not document), and markers, regions, instruments
-and MIDI data are read (`CafTrack`). MACE 3:1 and 6:1 are played, as in AIFF-C.
-
 ## MACE — `Aibell.Audio.Core`
 
 - [ ] 🎵 Classic Mac OS `snd ` resources (MACE or plain sound in a resource fork) are not read. AIFF-C, CAF and QuickTime are.
-
-## DSD — `Aibell.Audio.Dsd`
-
-Nothing open. The DSDIFF `DIIN` markers and edited master ID are read (`DffDecoder.Markers`, `EditedMasterId`).
 
 ## Audio CD — `Aibell.Audio.Cdda`
 
@@ -57,11 +35,12 @@ Nothing open. The DSDIFF `DIIN` markers and edited master ID are read (`DffDecod
 - [ ] 🧰 The Windows reader has not run against a real drive: only its parsing, struct layouts and constants are tested. The Linux reader
       has (a USB slim DVD writer and a pressed CD): the table of contents, ISRCs, the AccurateRip key and lookup, and a secure rip that
       AccurateRip verified. The media catalog number and CD-Text were only seen absent, since that disc has neither.
-- [ ] 🏷️ Raw sub-channel data (the P–W channels, such as CD+G graphics) is not read. CD-Text blocks in MS-JIS (double-byte) are skipped,
-      and the CD-Text CRC is not checked: no source this library is written from gives its algorithm.
+- [ ] 🏷️ Raw sub-channel data (the P–W channels, such as CD+G graphics) is not read.
+- [ ] 🏷️ CD-Text blocks in MS-JIS (double-byte) are skipped, and the CD-Text CRC is not checked: no source this library is written from
+      gives its algorithm.
 - [ ] 🧰 Secure rip (`CdSecureRip`) does not use C2 error pointers, so every sector is read at least twice: on the drive tested, a
       3:45 track took about 11 minutes.
-- [ ] 🌐 AccurateRip results are not submitted: the library fetches (`AccurateRipLookup`) and verifies against the database, but never
+- [ ] 🧰 AccurateRip results are not submitted: the library fetches (`AccurateRipLookup`) and verifies against the database, but never
       sends rips back to it.
 - [ ] 🧰 The AccurateRip key of an Enhanced CD (audio, then a data session) ends at the last audio track; whether the database uses that
       end or the disc's lead-out for these discs is not confirmed. Which tracks count as the first and last for the checksums on a disc
@@ -129,10 +108,10 @@ Nothing open. The DSDIFF `DIIN` markers and edited master ID are read (`DffDecod
 
 ## Matroska / WebM — `Aibell.Audio.Matroska`
 
-- [ ] 🎵 zlib, bzlib and LZO1X content compression is refused (header stripping is undone for every codec). Encrypted tracks play with
-      the caller's keys when they use WebM encryption (`ContentEncAlgo` 5, AES-CTR); other ciphers, encrypted CodecPrivate, and encryption
-      combined with header stripping are refused. No second tool has decrypted the fixtures (FFmpeg cannot decrypt WebM): the frame
-      format was checked against the specification and Chromium's WebM parser by reading only.
+- [ ] 🎵 zlib, bzlib and LZO1X content compression is refused (header stripping is undone for every codec).
+- [ ] 🎵 Encrypted tracks play with the caller's keys when they use WebM encryption (`ContentEncAlgo` 5, AES-CTR); other ciphers,
+      encrypted CodecPrivate, and encryption combined with header stripping are refused. No second tool has decrypted the fixtures (FFmpeg
+      cannot decrypt WebM): the frame format was checked against the specification and Chromium's WebM parser by reading only.
 - [ ] 🏷️ `MatroskaTags.Read` (its track-level tags, `SampleRate` and `Duration`) describes the first supported audio track; it takes no
       track number. The `Tags` of a decoder from `MatroskaDecoder.Open(stream, trackNumber)` do follow the track it plays.
 - [ ] 🏷️ Live files whose top-level elements other than Clusters have an unknown size cannot be tagged, and data after the Segment is moved
@@ -152,78 +131,68 @@ Nothing open. The DSDIFF `DIIN` markers and edited master ID are read (`DffDecod
 - [ ] 🎵 RAR 3.x custom filter programs (RarVM bytecode other than the standard filters) are refused.
 - [ ] 🧰 The RAR 3.x Itanium filter is tested only on synthetic bundles: no archive that uses it has been extracted, since RAR 7
       no longer writes RAR 3.x archives.
-- [ ] 🧰 Entries of unknown size and entries over 512 MiB (`MaxEntryBytes`) are refused; archives are limited to 1 GiB (`MaxArchiveBytes`)
-      and extracted in memory, with no streaming extraction.
+- [ ] 🧰 RAR 5 entries of unknown size are refused, and the packed archive is read into memory, up to 1 GiB (`MaxArchiveBytes`).
+      `ExtractTo` streams its output, so only `Extract`, which unpacks into memory, is limited to 512 MiB (`MaxEntryBytes`).
 
 ## Ranking by effort and usefulness
 
-The items above, ordered from least to most effort; items of the same effort are ordered by usefulness. Rows marked ✅ are done and
-keep their number so the ☞ references stay valid; items added later take the next number and sit at their place in the order. The estimates are rough and were
-made without prototyping. Duplicate entries are merged: the MP4 `ilst` tags shared by ALAC, AAC and Opus.
+Every item above, ordered from least to most effort; items of the same effort are ordered by usefulness. Items marked *Blocked* wait
+on a source or a specification, and items marked *Test data* only need a file or a device to check code that already exists. The
+estimates are rough and were made without prototyping.
 
 - **Effort:** XS = under a day · S = 1–3 days · M = about 1–2 weeks · L = several weeks · XL = a month or more
 - **Usefulness:** ★ (niche) to ★★★★★ (most users will notice)
-- **☞ #n:** cheap only once item #n exists. The common model (`AudioTags`, #21) and the ID3/APE parser (#22) now exist: a new tag
-  source only needs its own parser plus a mapper to `AudioTags`.
+- **Ready:** Y = every resource needed to start (specifications, test files, tools) is at hand or can be obtained; N = something is
+  missing that cannot be obtained here, such as an unpublished specification or a device
 
-| # | Feature | Library | Effort | Usefulness | Notes |
-| --- | --- | --- | --- | --- | --- |
-| 1 | ✅ ~~Optional check of the STREAMINFO MD5~~ | FLAC | XS | ★★ | .NET's incremental MD5 over the decoded samples |
-| 2 | ✅ ~~Apply xid6 muted-voice field~~ (mixing level still open: no meaning in the source) | SPC | XS | ★ | |
-| 3 | ✅ ~~MP4 edit lists whose media rate is not 1~~ | ALAC | XS | ★ | Almost never seen in audio files |
-| 46 | ✅ ~~RAR 5 compression algorithm version 1 (RAR 7.0)~~ | RAR | XS | ★ | 80 distance slots, the fractional dictionary size and the flag that keeps the version 0 algorithm; was decoded with the version 0 tables |
-| 4 | ✅ ~~Built-in dispatcher `AudioDecoders.Open(Stream)`~~ | Cross-cutting | S | ★★★★★ | Needs a new umbrella assembly, because Core can't reference the decoders |
-| 5 | ✅ ~~`IAudioDecoder` for raw ADTS `.aac` files~~ | AAC | S | ★★★★★ | The frame reader exists; add seeking by scanning plus a length estimate |
-| 6 | ✅ ~~Vorbis comment and `PICTURE` reader (FLAC, then Vorbis and Opus)~~ | FLAC / Vorbis / Opus | S | ★★★★★ | One parser covers three formats; each extra format is about XS. Best done after #21 |
-| 7 | ✅ ~~MP4 `ilst` tags and cover art~~ | ALAC / AAC / Opus | S–M | ★★★★ | The MP4 box reader already exists |
-| 8 | ✅ ~~ReplayGain / R128 values~~ | Cross-cutting | S ☞ #6, #7, #22 | ★★★★ | Opus output gain is already in the header |
-| 9 | ✅ ~~Make the raw `OpusDecoder` public~~ (as `OpusPacketDecoder`) | Opus | S | ★★★ | Mainly API hardening, docs and tests |
-| 10 | ✅ ~~Track selection~~ | Matroska | S | ★★★ | |
-| 11 | ✅ ~~Header-stripped (content compression) tracks~~ (zlib still open) | Matroska | S | ★★★ | zlib would inflate every frame, so `Read` would allocate |
-| 12 | ✅ ~~ASF content description and extended description tags~~ | WMA | S | ★★★ | Includes the Metadata Library Object, where large pictures go |
-| 13 | ✅ ~~GS and XG SysEx~~ (GS master volume, key shift, pan and tune still open: no published table) | MIDI | S | ★★ | Reset messages plus the common parameters |
-| 14 | VBRI encoder delay (the seek table is not needed: the frame index seeks exactly) | MP3 | S | ★★ | Blocked: no source says what the delay counts or from where; OFL data (AES paper 5830) is the likelier route |
-| 15 | ✅ ~~Variable-size ASF data packets~~ | WMA | S | ★★ | |
-| 16 | ✅ ~~Chapters~~ (`MatroskaChapters`) | Matroska | S | ★★ | |
-| 17 | ✅ ~~`LIST/INFO`, `bext`, `cue ` and `smpl` chunks~~ | WAV | S | ★★ | `id3 ` chunk ☞ #22 |
-| 18 | ✅ ~~`NAME`/`AUTH`/`ANNO`/`MARK`/`INST` chunks~~ | AIFF | S | ★★ | `ID3 ` chunk ☞ #22 |
-| 47 | ✅ ~~Itanium filter~~ | RAR | XS–S | ★ | Recognized by its program like the other five standard filters; no archive using it tested yet |
-| 20 | Yamaha ADPCM, and G.721/G.723 ADPCM | WAV | S each | ★ | Blocked: G.726 covers the codec only; no available source gives the WAVE packing (Microsoft's RIFF additions could not be read) or Yamaha's algorithm |
-| 21 | ✅ ~~**Common metadata model**~~ | Cross-cutting | M | ★★★★★ | Mostly design work; every tag item depends on it |
-| 22 | ✅ ~~ID3v1, ID3v2 (2.2/2.3/2.4) and APEv2 parser~~ | MP3 | M | ★★★★★ | Reused by TTA, DSF, AIFF and WAV |
-| 23 | ✅ ~~Table-of-contents reader~~ | CDDA | M | ★★★★ | Separate system call per OS (Linux and Windows) |
-| 24 | ✅ ~~Resampler (the 32 kHz output)~~ (`AudioResampler` in Core) | SPC (better in Core) | S–M | ★★★ | Serves every format |
-| 25 | ✅ ~~Restart notes still sounding after a seek~~ | MIDI | M | ★★★ | |
-| 26 | ✅ ~~TTA tags~~ | TTA | XS ☞ #22 | ★★ | |
-| 27 | ✅ ~~DSF ID3v2 and DSDIFF `DIIN` / comment chunks~~ | DSD | XS–S ☞ #22 | ★ | |
-| 28 | ✅ ~~Backward seek with snapshots~~ | SPC | M | ★★ | |
-| 29 | ✅ ~~Sostenuto, portamento and tuning RPNs~~ (soft pedal and NRPN still open) | MIDI | M | ★★ | No available source gives the soft pedal's effect or the GS/XG NRPN tables |
-| 30 | ✅ ~~Chained streams that change sample rate or channel count~~ | Vorbis | M | ★★ | Converted to the first link's format |
-| 31 | ✅ ~~DoP and native 1-bit output~~ | DSD | M | ★★ | `DopDecoder`, `DsdDecoder.ReadDsd` |
-| 32 | ✅ ~~CAF container~~ (ALAC, then every common codec in `Aibell.Audio.Caf`) | ALAC / CAF | M | ★★ | FLAC and Opus, which the CAF specification leaves out, follow FFmpeg's layout |
-| 33 | ✅ ~~CD-Text, ISRC and the media catalog number~~ (raw P–W sub-channel still open) | CDDA | M | ★★ | Uses the same OS plumbing as #23 |
-| 35 | ✅ ~~LATM/LOAS~~ (`LoasAacDecoder`; live streams and MPEG-TS inspection still open) | AAC | M | ★ | Only matters for broadcast and MPEG-TS |
-| 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
-| 37 | ✅ ~~Tagging live files and files with data after the Segment~~ | Matroska | M | ★ | |
-| 48 | ✅ ~~Encrypted entries and headers (AES in RAR 3.x–5.0, the RAR 1.5 and 2.x ciphers)~~ | RAR | M | ★ | The password goes to `Extract(entry, password)`, or to `Open` for encrypted headers; BLAKE2sp checksums are verified too |
-| 38 | ✅ ~~Streaming extraction and higher size limits~~ (`RarArchive.ExtractTo`) | RAR | M–L | ★ | Output only: the decoders write through a bounded buffer, filters applied per range, so `MaxEntryBytes` no longer applies. The packed archive is still read into memory (`MaxArchiveBytes`) |
-| 39 | macOS support | CDDA | L | ★★ | IOKit from C# is a lot of OS plumbing |
-| 40 | ✅ ~~Secure rip: re-reads, offset correction and AccurateRip~~ (`CdSecureRip`, `AccurateRipVerifier`, `AccurateRipLookup`) | CDDA | L | ★★ | Results are not submitted |
-| 41 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Needs new synthesized instrument data |
-| 42 | SoundFont ROM samples, SF3 samples beyond mono Vorbis, DLS banks | MIDI | L | ★ | DLS is most of the work |
-| 43 | ✅ ~~RAR 1.x/2.x compression~~ | RAR | L | ★ | Test archives for both are generated by scripts and checked with UnRAR, since current RAR writes neither |
-| 44 | AAC 960-sample frames, ER, SSR and scalable profiles | AAC | XL (960 alone: M) | ★★ | The 960 frame length (DAB+) is the useful part |
-| 45 | RarVM custom filter programs | RAR | XL | ★ | A bytecode VM for a near-empty set of files |
+| # | Feature | Library | Effort | Usefulness | Ready (Y/N) | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Run the Windows reader against a real drive | CDDA | XS | ★★★ | N | Needs a Windows machine with an optical drive; the Linux reader has been run |
+| 2 | `LIST/adtl` `note` and `ltxt`, the `inst` chunk, `smpl` sampler-specific data | WAV | XS | ★ | Y |  |
+| 3 | `APPL`, `MIDI` and `AESD` chunks | AIFF | XS | ★ | Y |  |
+| 4 | `OpusTags` comments of Opus in Matroska | Opus | XS | ★ | Y | Ogg Opus and Opus in MP4 already expose their tags |
+| 5 | A track number for `MatroskaTags.Read` | Matroska | XS | ★ | Y | Decoders opened on a given track already carry that track's tags |
+| 6 | Metadata Object per-stream attributes and the ASF Marker Object | WMA | XS | ★ | Y |  |
+| 7 | Confirm the AccurateRip key and checksum range of Enhanced CDs and discs that start with data | CDDA | XS | ★ | N | Needs such discs to compare against the database |
+| 8 | Read a RAR 2.9–4.x volume set with encrypted headers | RAR | XS | ★ | Y | Test data: RAR 6, still available from RARLAB, writes the format |
+| 9 | RAR 2.x archives written by RAR itself | RAR | XS | ★ | N | Test data: the current fixtures are generated and checked by UnRAR. Needs RAR 2.x itself, which is no longer distributed |
+| 10 | RAR 1.3–1.5 decoder paths with no test data | RAR | XS | ★ | Y | Test data: archives that reach the highest distance mean, the toggled short-match codes and rank 256 |
+| 11 | An archive that uses the RAR 3.x Itanium filter | RAR | XS | ★ | Y | Test data: RAR 7 no longer writes RAR 3.x archives, but RAR 6 does, given an IA-64 executable to pack |
+| 12 | xid6 mixing level | SPC | XS | ★ | N | Blocked: the format description gives the field no range or meaning |
+| 13 | CD-Text in MS-JIS and the CD-Text CRC | CDDA | XS–S | ★ | N | The CRC is blocked: no source gives its algorithm. MS-JIS alone: Y |
+| 14 | ID3v2 chapters (`CHAP`/`CTOC`), Lyrics3 and an ID3v2 tag appended at the end | MP3 | S | ★★ | Y |  |
+| 15 | ADTS frames holding several raw data blocks in `AdtsAacDecoder` | AAC | S | ★★ | Y | `AacDecoder.DecodeBlock` already plays them frame by frame |
+| 16 | VBRI encoder delay | MP3 | S | ★★ | N | Blocked: no source says what the delay counts or from where; OFL data (#26) is the likelier route |
+| 17 | GS master volume, key shift, pan and tune, and other GS/XG parameters | MIDI | S | ★★ | N | Blocked: no published GS parameter table |
+| 18 | Read and write AccurateRip result tags | CDDA | S | ★ | N | Writing is blocked: only the "not in database" wording has been seen. Verification does not need the tags. Reading alone: Y |
+| 19 | Seek past the first link of a chained stream without decoding forward | Vorbis | S | ★ | Y | Opus and Ogg FLAC share the limit |
+| 20 | Non-ASCII passwords for the RAR 1.3, 1.5 and 2.x ciphers | RAR | S | ★ | Y | The bytes depended on the archiver's system, so the caller would have to name a code page |
+| 21 | Classic Mac OS `snd ` resources | MACE | S | ★ | Y | Resource forks off a Mac come as AppleDouble or MacBinary |
+| 22 | Soft pedal (CC 67) and NRPNs | MIDI | S | ★ | N | Blocked: no source gives the soft pedal's effect or the GS/XG NRPN tables |
+| 23 | Portamento over a documented curve | MIDI | S | ★ | N | Blocked: no Roland or Yamaha document; the straight-line glide uses measured times |
+| 24 | Yamaha, G.721 and G.723 ADPCM, TrueSpeech | WAV | S each | ★ | N | Blocked: G.726 covers the codec only; no available source gives the WAVE packing, Yamaha's algorithm or TrueSpeech |
+| 25 | C2 error pointers in secure rip | CDDA | M | ★★ | Y | Would avoid reading every sector twice (a 3:45 track takes about 11 minutes) |
+| 26 | Fraunhofer Original File Length (OFL) data | MP3 | M | ★★ | N | Blocked: AES Convention Paper 5830 is not available. Gives gapless playback of Fraunhofer files |
+| 27 | zlib, bzlib and LZO1X content compression | Matroska | M | ★ | N | zlib must inflate into a reused buffer to keep `Read` allocation-free; bzlib and LZO need decoders of their own. zlib alone: Y (RFC 1950/1951); bzlib and LZO1X have no specification |
+| 28 | Content encryption beyond WebM AES-CTR | Matroska | M | ★ | N | Other ciphers, encrypted CodecPrivate, encryption with header stripping. A second tool to check the fixtures would also help. Matroska names the other ciphers but defines no mode for them, and no files use them |
+| 29 | LOAS/LATM: live streams, MPEG-TS inspection, other payloads, changing configurations, StreamMuxConfig CRC | AAC | M | ★ | Y | Only matters for broadcast and MPEG-TS |
+| 30 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Y | Family 2 is easy; family 3 adds a demixing matrix |
+| 31 | Opus in-band forward error correction | Opus | M | ★ | Y | Only matters when packets are lost; they are concealed today |
+| 32 | Play chained links in their own format | Vorbis | M | ★ | Y | Needs a way for `IAudioDecoder` to report a format change; today links are converted to the first one's |
+| 33 | Tag live files with unknown-size elements other than Clusters, and move more than 64 MiB after the Segment | Matroska | M | ★ | Y |  |
+| 34 | Play ordered editions as their own timeline | Matroska | M | ★ | Y | `MatroskaChapters.Read` already lists them |
+| 35 | Submit rips to AccurateRip | CDDA | M | ★ | N | Lookup and verification exist; the submission protocol is not published |
+| 36 | Raw P–W sub-channel data (CD+G) | CDDA | M | ★ | Y | Linux and Windows each need their own read call |
+| 37 | RAR 5 entries of unknown size, and reading the packed archive without holding it in memory | RAR | M | ★ | Y | Output already streams through `ExtractTo` |
+| 38 | macOS support | CDDA | L | ★★ | N | IOKit from C# is a lot of OS plumbing. Needs a Mac with an optical drive |
+| 39 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Y | Needs new synthesized instrument data |
+| 40 | SoundFont ROM samples, SF3 samples beyond mono Vorbis, DLS banks | MIDI | L | ★ | N | DLS is most of the work. DLS and SF3: Y; ROM samples need the ROM of the hardware they belong to |
+| 41 | `QDMC` and `Qclp` in AIFF-C | AIFF | S (`Qclp`) – L (`QDMC`) | ★ | N | Blocked: no published specification of `QDMC`, nor of how AIFF-C or QuickTime packs `Qclp` (the QCELP codec itself is decoded in `.qcp` and 3G2) |
+| 42 | WMA Pro, Lossless and Voice | WMA | XL | ★★★ | N | Blocked: no approved public specification |
+| 43 | AAC 960-sample frames, ER, SSR and scalable profiles | AAC | XL (960 alone: M) | ★★ | Y | The 960 frame length (DAB+) is the useful part |
+| 44 | RarVM custom filter programs | RAR | XL | ★ | Y | A bytecode VM for a near-empty set of files |
 
-Blocked by policy, so not ranked:
-
-| Feature | Why |
-| --- | --- |
-| WMA Pro, Lossless and Voice | Useful (★★★), but there is no approved public specification |
-| TrueSpeech (WAV), `QDMC` / `Qclp` (AIFF-C) | No published specification (for `Qclp`, of the container packing: the codec is decoded in `.qcp` and 3G2) |
-
-Every item rated ★★★ or more is done. The open items left are blocked on sources (#14, #20) or are large (codecs and
-containers that are not read yet).
+The only ★★★ items left are WMA Pro, Lossless and Voice, blocked on a specification, and a run of the Windows CD reader on a real drive.
 
 ---
 
