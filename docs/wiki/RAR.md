@@ -16,7 +16,7 @@ An in-memory RAR reader, there so [SPC](SPC.md) sound tracks packed in `.rsn` se
 | **Compression** | stored, RAR 1.3–1.5, RAR 2.x (LZ and audio), RAR 3.x/4.x (LZ + PPMd + the six standard filters), RAR 5.0 (including RAR 7.0's algorithm version 1) |
 | **Extras** | solid archives, multi-volume sets, self-extractor stubs, links and file copies, CRC-32 and BLAKE2sp checks |
 | **Encryption** | RAR 5 AES-256 and RAR 2.9–4.x AES-128 (files and headers), the RAR 1.3, 1.5 and 2.x ciphers |
-| **Limits** | archive ≤ `MaxArchiveBytes` (1 GiB), entry ≤ `MaxEntryBytes` (512 MiB) |
+| **Limits** | archive ≤ `MaxArchiveBytes` (1 GiB); `Extract` returns an entry ≤ `MaxEntryBytes` (512 MiB), while `ExtractTo(entry, stream)` writes an entry of any size as it decodes it, in bounded memory |
 
 ## Quick start
 

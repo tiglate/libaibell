@@ -137,3 +137,41 @@ internal sealed class Blake2s
         v[b] = uint.RotateRight(v[b] ^ v[c], 7);
     }
 }
+
+/// <summary>BLAKE2sp over data that arrives in pieces: each 64-byte block goes to leaf <c>block % 8</c>, whatever the size of the pieces.</summary>
+internal sealed class Blake2spHasher
+{
+    private const int Leaves = 8, Block = 64;
+
+    private readonly Blake2s[] leaves = new Blake2s[Leaves];
+    private long position;
+
+    /// <summary>Starts a hash.</summary>
+    public Blake2spHasher()
+    {
+        for (int leaf = 0; leaf < Leaves; leaf++) leaves[leaf] = new Blake2s(nodeOffset: leaf, nodeDepth: 0, lastNode: leaf == Leaves - 1);
+    }
+
+    /// <summary>Hashes more data.</summary>
+    public void Update(ReadOnlySpan<byte> data)
+    {
+        while (!data.IsEmpty)
+        {
+            int inBlock = (int)(position % Block);
+            int take = Math.Min(Block - inBlock, data.Length);
+            leaves[(int)(position / Block % Leaves)].Update(data[..take]);
+            position += take;
+            data = data[take..];
+        }
+    }
+
+    /// <summary>Finishes the hash into <paramref name="digest"/> (32 bytes).</summary>
+    public void Final(Span<byte> digest)
+    {
+        Span<byte> digests = stackalloc byte[Leaves * Blake2sp.Size];
+        for (int leaf = 0; leaf < Leaves; leaf++) leaves[leaf].Final(digests.Slice(leaf * Blake2sp.Size, Blake2sp.Size));
+        var root = new Blake2s(nodeOffset: 0, nodeDepth: 1, lastNode: true);
+        root.Update(digests);
+        root.Final(digest);
+    }
+}

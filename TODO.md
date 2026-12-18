@@ -201,7 +201,7 @@ made without prototyping. Duplicate entries are merged: the MP4 `ilst` tags shar
 | 36 | Opus channel mapping families 2 and 3 (ambisonics) | Opus | M | ★ | Family 2 is easy; family 3 adds a demixing matrix |
 | 37 | ✅ ~~Tagging live files and files with data after the Segment~~ | Matroska | M | ★ | |
 | 48 | ✅ ~~Encrypted entries and headers (AES in RAR 3.x–5.0, the RAR 1.5 and 2.x ciphers)~~ | RAR | M | ★ | The password goes to `Extract(entry, password)`, or to `Open` for encrypted headers; BLAKE2sp checksums are verified too |
-| 38 | Streaming extraction and higher size limits | RAR | M–L | ★ | `.rsn` sets are tiny, so the current limits rarely matter |
+| 38 | ✅ ~~Streaming extraction and higher size limits~~ (`RarArchive.ExtractTo`) | RAR | M–L | ★ | Output only: the decoders write through a bounded buffer, filters applied per range, so `MaxEntryBytes` no longer applies. The packed archive is still read into memory (`MaxArchiveBytes`) |
 | 39 | macOS support | CDDA | L | ★★ | IOKit from C# is a lot of OS plumbing |
 | 40 | ✅ ~~Secure rip: re-reads, offset correction and AccurateRip~~ (`CdSecureRip`, `AccurateRipVerifier`, `AccurateRipLookup`) | CDDA | L | ★★ | Results are not submitted |
 | 41 | GS/XG banks and drum kits in the built-in synth | MIDI | L | ★★ | Needs new synthesized instrument data |

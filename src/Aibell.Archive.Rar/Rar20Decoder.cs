@@ -90,22 +90,20 @@ internal sealed class Rar20Decoder
         position = 0;
     }
 
-    /// <summary>Decompresses one file of <paramref name="unpackedSize"/> bytes from the packed bytes.</summary>
+    /// <summary>Decompresses one file from the packed bytes into <paramref name="output"/>.</summary>
     /// <exception cref="InvalidDataException">The data is damaged or truncated.</exception>
-    public byte[] Unpack(byte[] packed, int offset, int length, long unpackedSize, bool solid)
+    public void Unpack(byte[] packed, int offset, int length, RarOutput output, bool solid)
     {
         if (!solid) Reset();
         var reader = new RarBitReader(packed, offset, length);
-        var output = new byte[unpackedSize];
-        if (length == 0 && unpackedSize == 0) return output;
+        if (length == 0 && output.Total == 0) return;
         if (needTables)
         {
             ReadTables(reader);
             needTables = false;
         }
 
-        int produced = 0;
-        while (produced < unpackedSize)
+        while (!output.IsFull)
         {
             if (reader.Overrun) throw new InvalidDataException("The RAR data is truncated.");
             if (audioMode)
@@ -116,7 +114,7 @@ internal sealed class Rar20Decoder
                     ReadTables(reader);
                     continue;
                 }
-                Put(output, ref produced, DecodeSample(symbol));
+                Put(output, DecodeSample(symbol));
                 if (++channel >= channelCount) channel = 0;
                 continue;
             }
@@ -124,11 +122,11 @@ internal sealed class Rar20Decoder
             int main = mainCode.Decode(reader);
             if (main < 256)
             {
-                Put(output, ref produced, (byte)main);
+                Put(output, (byte)main);
             }
             else if (main == 256)
             {
-                Copy(output, ref produced, lastDistance, lastLength);
+                Copy(output, lastDistance, lastLength);
             }
             else if (main < 261)
             {
@@ -138,12 +136,12 @@ internal sealed class Rar20Decoder
                 if (distance >= 0x101) matchLength++;
                 if (distance >= 0x2000) matchLength++;
                 if (distance >= 0x40000) matchLength++;
-                Copy(output, ref produced, distance, matchLength);
+                Copy(output, distance, matchLength);
             }
             else if (main < 269)
             {
                 int slot = main - 261;
-                Copy(output, ref produced, ShortBases[slot] + (int)reader.Read(ShortBits[slot]), 2);
+                Copy(output, ShortBases[slot] + (int)reader.Read(ShortBits[slot]), 2);
             }
             else if (main == 269)
             {
@@ -157,12 +155,11 @@ internal sealed class Rar20Decoder
                 int distance = DistanceBases[distanceSlot] + (int)reader.Read(DistanceBits[distanceSlot]);
                 if (distance >= 0x2000) matchLength++;
                 if (distance >= 0x40000) matchLength++;
-                Copy(output, ref produced, distance, matchLength);
+                Copy(output, distance, matchLength);
             }
         }
         if (reader.Overrun) throw new InvalidDataException("The RAR data is truncated.");
         ReadTrailingTables(reader);
-        return output;
     }
 
     // After the last byte of a file, a solid archive's encoder can already change tables for the next file: whole bytes still left hold
@@ -294,20 +291,20 @@ internal sealed class Rar20Decoder
         return value;
     }
 
-    private void Put(byte[] output, ref int produced, byte value)
+    private void Put(RarOutput output, byte value)
     {
         window[position++ & mask] = value;
-        output[produced++] = value;
+        output.Put(value);
     }
 
-    private void Copy(byte[] output, ref int produced, int distance, int length)
+    private void Copy(RarOutput output, int distance, int length)
     {
         if (distance <= 0 || distance > position || distance > window.Length) throw new InvalidDataException("A RAR match reaches before the data.");
         history[historyNext++ & 3] = distance;
         historyNext &= 3;
         lastDistance = distance;
         lastLength = length;
-        int count = (int)Math.Min(length, output.Length - produced);
-        for (int i = 0; i < count; i++) Put(output, ref produced, window[position - distance & mask]);
+        int count = (int)Math.Min(length, output.Total - output.Produced);
+        for (int i = 0; i < count; i++) Put(output, window[position - distance & mask]);
     }
 }

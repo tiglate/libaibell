@@ -52,8 +52,7 @@ internal sealed class Rar15Decoder
     private bool staticMode;
 
     private RarBitReader reader = null!;
-    private byte[] output = [];
-    private int produced;
+    private RarOutput output = null!;
 
     private sealed class RankCode
     {
@@ -148,16 +147,15 @@ internal sealed class Rar15Decoder
         }
     }
 
-    public byte[] Unpack(byte[] packed, int offset, int length, long unpackedSize, bool solid)
+    public void Unpack(byte[] packed, int offset, int length, RarOutput sink, bool solid)
     {
         if (!solid) Reset();
         flags = flagBits = shortRepeats = 0;
         staticMode = false;
         reader = new RarBitReader(packed, offset, length);
-        output = new byte[unpackedSize];
-        produced = 0;
+        output = sink;
 
-        while (produced < output.Length)
+        while (!output.IsFull)
         {
             if (reader.Overrun) throw new InvalidDataException("The RAR data is truncated.");
             if (staticMode)
@@ -178,10 +176,8 @@ internal sealed class Rar15Decoder
             }
             else ShortMatch();
         }
-        byte[] result = output;
-        output = [];
+        output = null!;
         reader = null!;
-        return result;
     }
 
     private bool FlagBit()
@@ -376,14 +372,14 @@ internal sealed class Rar15Decoder
 
     private void Copy(int distance, int length)
     {
-        for (int i = 0; i < length && produced < output.Length; i++) Put(window[position - distance & WindowMask]);
+        for (int i = 0; i < length && !output.IsFull; i++) Put(window[position - distance & WindowMask]);
     }
 
     private void Put(byte value)
     {
-        if (produced >= output.Length) return;
+        if (output.IsFull) return;
         window[position & WindowMask] = value;
         position++;
-        output[produced++] = value;
+        output.Put(value);
     }
 }

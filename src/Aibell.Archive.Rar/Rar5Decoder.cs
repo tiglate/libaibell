@@ -14,7 +14,6 @@ internal sealed class Rar5Decoder
     private readonly int mask;
     private readonly RarHuffman bitLengthCode = new(), mainCode = new(), distanceCode = new(), lowDistanceCode = new(), repeatCode = new();
     private readonly int[] recentDistances = new int[4];
-    private readonly List<Filter> filters = [];
     private long position;
     private int lastLength;
     private bool haveTables;
@@ -27,14 +26,6 @@ internal sealed class Rar5Decoder
         mask = windowSize - 1;
     }
 
-    private sealed class Filter
-    {
-        public int Type;
-        public long Start;
-        public int Length;
-        public int Channels;
-    }
-
     private void Reset()
     {
         Array.Clear(window);
@@ -44,8 +35,8 @@ internal sealed class Rar5Decoder
         haveTables = false;
     }
 
-    /// <summary>Unpacks one file; <paramref name="largeDistanceTable"/> selects algorithm version 1 (80 distance slots).</summary>
-    public byte[] Unpack(byte[] packed, int offset, int length, long unpackedSize, bool solid, bool largeDistanceTable = false)
+    /// <summary>Unpacks one file into <paramref name="output"/>; <paramref name="largeDistanceTable"/> selects algorithm version 1 (80 distance slots).</summary>
+    public void Unpack(byte[] packed, int offset, int length, RarOutput output, bool solid, bool largeDistanceTable = false)
     {
         if (!solid) Reset();
         int size = largeDistanceTable ? LargeDistanceSize : DistanceSize;
@@ -55,14 +46,11 @@ internal sealed class Rar5Decoder
             distanceSize = size;
             haveTables = false;
         }
-        filters.Clear();
-        var output = new byte[unpackedSize];
-        int produced = 0;
         int blockPosition = offset;
         int end = offset + length;
 
         // Blocks are read up to the one flagged as last, even when the file is empty: an empty file can carry the tables of the files after it.
-        while (blockPosition < end || produced < unpackedSize)
+        while (blockPosition < end || !output.IsFull)
         {
             if (blockPosition + 3 > end) throw new InvalidDataException("The RAR data is truncated.");
             int flags = packed[blockPosition];
@@ -82,15 +70,13 @@ internal sealed class Rar5Decoder
             if ((flags & 0x80) != 0) ReadTables(reader);
             else if (!haveTables) throw new InvalidDataException("A RAR block has no code tables.");
 
-            DecodeBlock(reader, blockEndBit, output, ref produced, unpackedSize);
+            DecodeBlock(reader, blockEndBit, output);
 
             blockPosition = dataStart + blockSize;
             if ((flags & 0x40) != 0) break;
         }
 
-        if (produced < unpackedSize) throw new InvalidDataException("The RAR data ended before the file did.");
-        ApplyFilters(output);
-        return output;
+        if (!output.IsFull) throw new InvalidDataException("The RAR data ended before the file did.");
     }
 
     private void ReadTables(RarBitReader reader)
@@ -140,7 +126,7 @@ internal sealed class Rar5Decoder
         haveTables = true;
     }
 
-    private void DecodeBlock(RarBitReader reader, long endBit, byte[] output, ref int produced, long unpackedSize)
+    private void DecodeBlock(RarBitReader reader, long endBit, RarOutput output)
     {
         while (reader.BitPosition < endBit)
         {
@@ -148,20 +134,20 @@ internal sealed class Rar5Decoder
             int symbol = mainCode.Decode(reader);
             if (symbol < 256)
             {
-                if (produced >= unpackedSize) throw new InvalidDataException("The RAR data is longer than the file.");
+                if (output.IsFull) throw new InvalidDataException("The RAR data is longer than the file.");
                 window[position & mask] = (byte)symbol;
                 position++;
-                output[produced++] = (byte)symbol;
+                output.Put((byte)symbol);
                 continue;
             }
             if (symbol == 256)
             {
-                ReadFilter(reader, produced);
+                ReadFilter(reader, output);
                 continue;
             }
             if (symbol == 257)
             {
-                if (lastLength != 0) Copy(lastLength, recentDistances[0], output, ref produced, unpackedSize);
+                if (lastLength != 0) Copy(lastLength, recentDistances[0], output);
                 continue;
             }
 
@@ -193,7 +179,7 @@ internal sealed class Rar5Decoder
                 recentDistances[0] = distance;
             }
             lastLength = length;
-            Copy(length, distance, output, ref produced, unpackedSize);
+            Copy(length, distance, output);
         }
     }
 
@@ -241,15 +227,15 @@ internal sealed class Rar5Decoder
         return (int)distance;
     }
 
-    private void Copy(int length, int distance, byte[] output, ref int produced, long unpackedSize)
+    private void Copy(int length, int distance, RarOutput output)
     {
-        if (produced + length > unpackedSize) throw new InvalidDataException("The RAR data is longer than the file.");
+        if (output.Produced + length > output.Total) throw new InvalidDataException("The RAR data is longer than the file.");
         for (int i = 0; i < length; i++)
         {
             byte value = window[position - distance & mask];
             window[position & mask] = value;
             position++;
-            output[produced++] = value;
+            output.Put(value);
         }
     }
 
@@ -263,32 +249,25 @@ internal sealed class Rar5Decoder
         return value;
     }
 
-    private void ReadFilter(RarBitReader reader, int produced)
+    private static void ReadFilter(RarBitReader reader, RarOutput output)
     {
         uint start = ReadFilterNumber(reader);
         uint length = ReadFilterNumber(reader);
         int type = (int)reader.Read(3);
         if (length is < 4 or > 0x400000) throw new InvalidDataException("Invalid RAR filter.");
-        var filter = new Filter { Type = type, Start = produced + (long)start, Length = (int)length };
-        if (type == 0) filter.Channels = (int)reader.Read(5) + 1;
-        filters.Add(filter);
-    }
-
-    private void ApplyFilters(byte[] output)
-    {
-        foreach (Filter filter in filters)
+        long at = output.Produced + (long)start;
+        int channels = type == 0 ? (int)reader.Read(5) + 1 : 0;
+        if (type > 3) throw new NotSupportedException("This RAR filter is not supported.");
+        output.AddFilter(at, (int)length, data =>
         {
-            if (filter.Start + filter.Length > output.Length) throw new InvalidDataException("A RAR filter lies outside the file.");
-            Span<byte> data = output.AsSpan((int)filter.Start, filter.Length);
-            switch (filter.Type)
+            switch (type)
             {
-                case 0: Delta(data, filter.Channels); break;
-                case 1: E8(data, filter.Start, extended: false); break;
-                case 2: E8(data, filter.Start, extended: true); break;
-                case 3: Arm(data, filter.Start); break;
-                default: throw new NotSupportedException("This RAR filter is not supported.");
+                case 0: Delta(data, channels); break;
+                case 1: E8(data, at, extended: false); break;
+                case 2: E8(data, at, extended: true); break;
+                default: Arm(data, at); break;
             }
-        }
+        });
     }
 
     private static void Delta(Span<byte> data, int channels)
