@@ -19,6 +19,7 @@ flowchart BT
     Ogg[Aibell.Audio.Ogg] --> Core
     Wav[Wav] --> Core
     Aiff[Aiff] --> Core
+    Au[Au] --> Core
     Flac[Flac] --> Ogg
     Vorbis[Vorbis] --> Ogg
     Opus[Opus] --> Ogg
@@ -34,7 +35,7 @@ flowchart BT
     Spc[Spc] --> Core
     Spc --> Rar
     Mkv[Matroska] --> Aac & Alac & Flac & Mp3 & Opus & Vorbis & Wav & Tta
-    Dec[Decoders] --> Mkv & Aiff & Dsd & Midi & Spc & Wma
+    Dec[Decoders] --> Mkv & Aiff & Au & Dsd & Midi & Spc & Wma
 ```
 
 > [!NOTE]

@@ -3,9 +3,10 @@ using System.Globalization;
 namespace Aibell.Audio.Wav.Tests;
 
 /// <summary>
-/// The G.726 decoder against the digital test sequences of G.726 Appendix II (ITU-T, "G.726 Appendix II" software, not committed here). Set
-/// AIBELL_G726_VECTORS to the folder that holds the DISK1 (μ-law) and DISK2 (A-law) folders. The sequences give the decoder's log PCM output
-/// SD, so the tests finish each step with the Recommendation's COMPRESS and SYNC blocks (§ 4.2.8), which the library leaves out.
+/// The G.726 decoder against the digital test sequences of G.726 Appendix II (ITU-T, "G.726 Appendix II" software, not committed here): all
+/// four rates, from reset and after the homing sequence, including the cross-vectors. Set AIBELL_G726_VECTORS to the folder that holds the
+/// DISK1 (μ-law) and DISK2 (A-law) folders. The sequences give the decoder's log PCM output SD, so the tests finish each step with the
+/// Recommendation's COMPRESS and SYNC blocks (§ 4.2.8), which the library leaves out.
 /// </summary>
 public class G726VectorTests
 {
@@ -16,53 +17,70 @@ public class G726VectorTests
         return folder!;
     }
 
-    // Every test sequence file: lines of 32 two-digit hex values, then a line with the checksum.
+    // Every test sequence file: two-digit hex values, 32 to a line, the last line often shorter, and the checksum (the sum of the values
+    // modulo 255) as the last two digits of the file.
     private static byte[] ReadSequence(string path)
     {
-        List<byte> values = [];
-        foreach (string raw in File.ReadLines(path))
-        {
-            string line = raw.Trim().TrimEnd('\x1A');
-            if (line.Length != 64) continue;
-            for (int i = 0; i < 64; i += 2) values.Add(byte.Parse(line.AsSpan(i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
-        }
-        return [.. values];
+        string digits = string.Concat(File.ReadLines(path).Select(line => line.Trim().TrimEnd('\x1A')));
+        Assert.That(digits.Length % 2, Is.Zero, path);
+        byte[] all = Convert.FromHexString(digits);
+        byte[] values = all[..^1];
+        Assert.That(values.Sum(v => v) % 255, Is.EqualTo(all[^1]), $"checksum of {path}");
+        return values;
     }
 
-    // The reset sequences: the ADPCM input of the normal (N) and overload (V) PCM, and the i-input (I) words, each with the decoder output.
-    [TestCase(3, false, "N"), TestCase(3, false, "V"), TestCase(3, false, "I")]
-    [TestCase(4, false, "N"), TestCase(4, false, "V"), TestCase(4, false, "I")]
-    [TestCase(5, false, "N"), TestCase(5, false, "V"), TestCase(5, false, "I")]
-    [TestCase(3, true, "N"), TestCase(3, true, "V"), TestCase(3, true, "I")]
-    [TestCase(4, true, "N"), TestCase(4, true, "V"), TestCase(4, true, "I")]
-    [TestCase(5, true, "N"), TestCase(5, true, "V"), TestCase(5, true, "I")]
-    public void Decoder_MatchesTheResetSequence(int bits, bool aLaw, string kind)
+    // Every sequence of the two disks: each rate; the ADPCM input of the normal (N) and overload (V) PCM, or the i-input (I) words; decoded
+    // from reset or after the homing sequence; with the output in the input's own law or, for N and V, in the other law (the cross-vectors).
+    private static IEnumerable<TestCaseData> Sequences()
+    {
+        foreach (bool homing in new[] { false, true })
+            foreach (bool aLaw in new[] { false, true })
+                foreach (int bits in new[] { 2, 3, 4, 5 })
+                    foreach (string kind in new[] { "N", "V", "I" })
+                        foreach (bool cross in new[] { false, true })
+                        {
+                            if (cross && kind == "I") continue;
+                            yield return new TestCaseData(bits, aLaw, kind, homing, cross);
+                        }
+    }
+
+    [TestCaseSource(nameof(Sequences))]
+    public void Decoder_MatchesTheTestSequence(int bits, bool aLaw, string kind, bool homing, bool cross)
     {
         string root = VectorFolder();
-        int rate = bits * 8;
+        string rate = (bits * 8).ToString(CultureInfo.InvariantCulture);
+        string disk = Path.Combine(root, aLaw ? "DISK2" : "DISK1");
+        string set = Path.Combine(disk, homing ? "HOMING" : "RESET", rate);
+        char prefix = homing ? 'H' : 'R';
         char law = aLaw ? 'A' : 'M';
-        string folder = Path.Combine(root, aLaw ? "DISK2" : "DISK1");
-        string input = kind == "I"
-            ? Path.Combine(folder, "INPUT", $"I{rate}")
-            : Path.Combine(folder, "RESET", rate.ToString(CultureInfo.InvariantCulture), $"R{kind}{rate}F{law}.I");
-        string output = Path.Combine(folder, "RESET", rate.ToString(CultureInfo.InvariantCulture), $"R{kind}{rate}F{law}.O");
+        char outputSuffix = !cross ? law : aLaw ? 'X' : 'C';
+        string input = kind == "I" ? Path.Combine(disk, "INPUT", "I" + rate) : Path.Combine(set, $"{prefix}{kind}{rate}F{law}.I");
+        string output = Path.Combine(set, $"{prefix}{kind}{rate}F{outputSuffix}.O");
+        bool outputALaw = aLaw != cross;
         byte[] codes = ReadSequence(input);
         byte[] expected = ReadSequence(output);
         Assert.That(codes, Has.Length.EqualTo(expected.Length));
 
+        // The homing sequence belongs to the output's law: the cross-vectors start from the other disk's.
         G726 decoder = new(bits);
+        if (homing)
+        {
+            string homingDisk = Path.Combine(root, outputALaw ? "DISK2" : "DISK1");
+            foreach (byte code in ReadSequence(Path.Combine(homingDisk, "HOMING", rate, $"I_INI_{rate}.{(outputALaw ? 'A' : 'M')}"))) decoder.Decode(code);
+        }
+
         for (int k = 0; k < codes.Length; k++)
         {
             int sr = decoder.Decode(codes[k]);
-            int sp = G711.Compress(sr & 65535, aLaw);
-            int sd = G711.Sync(codes[k], bits, sp, decoder.SignalEstimate, decoder.ScaleFactor, aLaw);
+            int sp = LogPcm.Compress(sr & 65535, outputALaw);
+            int sd = LogPcm.Sync(codes[k], bits, sp, decoder.SignalEstimate, decoder.ScaleFactor, outputALaw);
             if (sd != expected[k]) Assert.Fail($"Sample {k}: SD {sd:X2} instead of {expected[k]:X2} (SP {sp:X2})");
         }
     }
 }
 
 /// <summary>The log PCM blocks of G.726 § 4.2.8 and the parts of § 4.2.1 and § 4.2.2 they use, for the Appendix II sequences.</summary>
-internal static class G711
+internal static class LogPcm
 {
     // COMPRESS: SR (16-bit two's complement) to an A-law (after even bit inversion) or μ-law code by the decision values of G.711.
     public static int Compress(int sr, bool aLaw)
@@ -135,12 +153,16 @@ internal static class G711
         return (i & half) != 0 ? i & (half - 1) : i + half;
     }
 
-    // QUAN: Tables 7, 8 and 9 (and Table 16 for 40 kbit/s): the code for DLNX and DSX.
+    // QUAN: Tables 7 to 10 (and Tables 16 to 19 of SYNC, which repeat them): the code for DLNX and DSX.
     private static int Quantize(int dln, int ds, int bits)
     {
         int m;
         switch (bits)
         {
+            case 2:
+                // The even-level quantizer of 16 kbit/s has no zero code: DLN 261-2047 is the outer level, the rest the inner one.
+                bool outer = dln >= 261 && dln < 2048;
+                return ds == 0 ? (outer ? 1 : 0) : (outer ? 2 : 3);
             case 3:
                 m = dln >= 2048 ? 0 : Count(dln, [8, 218, 331]);
                 break;

@@ -16,7 +16,7 @@
 | **Channels** | any; speaker mask from `WAVE_FORMAT_EXTENSIBLE` |
 | **Seeking** | exact (needs a seekable stream) |
 | **Forward-only streams** | yes — an unknown data size runs to the end of the stream |
-| **Specifications** | Microsoft WAVE format notes, Microsoft Multimedia Standards Update (1994), EBU Tech 3306 (RF64), ITU-T G.711, ITU-T G.726, IMA ADPCM recommended practice, Yamaha Y8950 Application Manual, ETSI EN 300 961, RFC 2361 |
+| **Specifications** | Microsoft WAVE format notes, Microsoft Multimedia Standards Update (1994), EBU Tech 3306 (RF64), ITU-T G.711, ITU-T G.726 (with Annex A and Corrigendum 1), IMA ADPCM recommended practice, Yamaha Y8950 Application Manual, ETSI EN 300 961, RFC 2361 |
 
 ## Supported encodings
 
@@ -108,9 +108,11 @@ flowchart LR
   `NotSupportedException`.
 - Yamaha ADPCM must be 4-bit mono or stereo. Its low-nibble-first code order and left–right alternation follow OxideAV's MIT-licensed
   decoder, since no Yamaha document describes the WAVE layout.
-- G.721 and G.723 play G.726's reconstructed uniform signal, not the A-law or μ-law code a telephone link would carry: the format names no
-  PCM law, so the Recommendation's log PCM conversion and synchronous coding adjustment are left out. The decoder matches the G.726
-  Appendix II test sequences bit for bit (set `AIBELL_G726_VECTORS` to run them). The auxiliary bytes at the start of each block are
+- G.721 and G.723 play the 14-bit uniform PCM of G.726 Annex A (the reconstructed signal through its output limiter, scaled to 16 bits),
+  not the A-law or μ-law code a telephone link would carry: the format names no PCM law, so, as that annex does, the Recommendation's log
+  PCM conversion and synchronous coding adjustment are left out. The decoder matches all 80 G.726
+  Appendix II test sequences bit for bit: both laws, from reset and after homing, the cross-law sets, and all four rates, 16 kbit/s
+  included, though no WAVE format carries it (set `AIBELL_G726_VECTORS` to run them). The auxiliary bytes at the start of each block are
   skipped unread.
 - TrueSpeech must be mono, in 32-byte frames of 240 samples, revision 1. A frame whose pulse positions or pitch delay are out of range
   plays as 240 samples of silence and leaves the decoder state as it was. The arithmetic follows the Windows decoder; older FFmpeg

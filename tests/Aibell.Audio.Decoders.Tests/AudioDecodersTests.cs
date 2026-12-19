@@ -1,6 +1,7 @@
 using Aibell.Audio.Aac;
 using Aibell.Audio.Aiff;
 using Aibell.Audio.Alac;
+using Aibell.Audio.Au;
 using Aibell.Audio.Caf;
 using Aibell.Audio.Dsd;
 using Aibell.Audio.Dsd.Tests;
@@ -41,6 +42,7 @@ public class AudioDecodersTests
     [TestCase("alac/s16_mono_8k.caf", typeof(CafTrack))]
     [TestCase("gsm/tone_8k.aifc", typeof(AiffDecoder))]
     [TestCase("tta/id3v2-mono16-impulse.tta", typeof(TtaDecoder))]
+    [TestCase("au/g721_mono_8k.au", typeof(AuDecoder))]
     [TestCase("wma/v2_stereo_44k_128.wma", typeof(WmaDecoder))]
     public void Open_PicksTheDecoderOfTheFormat(string path, Type expected)
     {

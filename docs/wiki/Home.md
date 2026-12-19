@@ -13,6 +13,7 @@ works and what is not supported yet.
 | :-: | --- | --- | --- | --- |
 | 🟢 | [WAV / RF64](WAV.md) | `.wav` `.rf64` `.bwf` | `Aibell.Audio.Wav` | exact |
 | 🟢 | [AIFF / AIFF-C](AIFF.md) | `.aif` `.aiff` `.aifc` | `Aibell.Audio.Aiff` | exact |
+| 🟢 | [Sun audio](AU.md) | `.au` | `Aibell.Audio.Au` | exact |
 | 🟢 | [FLAC](FLAC.md) | `.flac` `.oga` | `Aibell.Audio.Flac` | exact |
 | 🟢 | [ALAC](ALAC.md) | `.m4a` `.mp4` `.caf` | `Aibell.Audio.Alac` | exact |
 | 🟢 | [TTA](TTA.md) | `.tta` | `Aibell.Audio.Tta` | exact |
@@ -49,6 +50,7 @@ flowchart TD
     A[First bytes of the file] --> B{AudioSniffer.Detect}
     B -->|Wav| WAV[WavDecoder.Open]
     B -->|Aiff| AIFF[AiffDecoder.Open]
+    B -->|Au| AU[AuDecoder.Open]
     B -->|Flac| FLAC[FlacDecoder.Open]
     B -->|OggFlac| OF[OggFlacDecoder.Open]
     B -->|OggVorbis| V[VorbisDecoder.Open]

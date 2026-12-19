@@ -8,5 +8,9 @@
     <InternalsVisibleTo Include="Aibell.Audio.Aiff" />
     <InternalsVisibleTo Include="Aibell.Audio.Caf" />
     <InternalsVisibleTo Include="Aibell.Audio.Caf.Tests" />
+    <InternalsVisibleTo Include="Aibell.Audio.Wav" />
+    <InternalsVisibleTo Include="Aibell.Audio.Wav.Tests" />
+    <InternalsVisibleTo Include="Aibell.Audio.Au" />
+    <InternalsVisibleTo Include="Aibell.Audio.Au.Tests" />
   </ItemGroup>
 </Project>

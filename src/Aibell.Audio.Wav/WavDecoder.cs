@@ -13,7 +13,7 @@ namespace Aibell.Audio.Wav;
 /// decoding or by a background scan of the file, see Gsm610SeekPoints; only far past every saved state after a pre-roll of 64 blocks, which a
 /// steady periodic tone never catches up from). Format reference: Microsoft's WAVE format
 /// documentation and multimedia format notes, Microsoft's Multimedia Standards Update (rev. 3.0, April 1994), EBU Tech 3306 (RF64), ITU-T
-/// G.711, ITU-T G.726 (G.721 and G.723), the IMA ADPCM recommended practice, Yamaha's Y8950 Application Manual (Yamaha ADPCM) and ETSI
+/// G.711, ITU-T G.726 and its Annex A (G.721 and G.723), the IMA ADPCM recommended practice, Yamaha's Y8950 Application Manual (Yamaha ADPCM) and ETSI
 /// EN 300 961 (GSM 06.10).
 /// </summary>
 public sealed class WavDecoder : IAudioDecoder, IAudioTagSource
@@ -367,9 +367,9 @@ public sealed class WavDecoder : IAudioDecoder, IAudioTagSource
                 throw new NotSupportedException($"WAVE format {tag} with {bits} bits per sample and {channels} channels is not supported.");
             int extension = format.Length >= 18 ? Math.Min(BinaryPrimitives.ReadUInt16LittleEndian(format.AsSpan(16)), format.Length - 18) : 0;
             int aux = extension >= 2 ? BinaryPrimitives.ReadUInt16LittleEndian(format.AsSpan(18)) : 0;
-            if (align > 65536 || G72xWavCodec.FramesFor(align, aux, channels, bits) < 1) throw new InvalidDataException("The G.721/G.723 block size is invalid.");
+            if (align > 65536 || G72xCodec.FramesFor(align, aux, channels, bits) < 1) throw new InvalidDataException("The G.721/G.723 block size is invalid.");
             long dataBytes = known ? dataLength : StreamLength.TryGet(stream, out long length) ? Math.Max(0, length - dataStart) : -1;
-            G72xWavCodec g72x = new(channels, bits, align, aux, dataBytes);
+            G72xCodec g72x = new(channels, bits, align, aux, dataBytes, leastSignificantFirst: false);
             return new WavDecoder(stream, sampleRate, channels, align, default, dataStart, dataLength, known, g72x, factFrames);
         }
         if (tag is ImaAdpcmTag or MsAdpcmTag)
