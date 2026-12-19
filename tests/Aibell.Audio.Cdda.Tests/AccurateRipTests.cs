@@ -121,11 +121,18 @@ public sealed class AccurateRipTests
     public void Append_AllocatesNothing()
     {
         byte[] pcm = DiscTrack(0, 2);
-        AccurateRipChecksum checksum = new(pcm.Length / 4, false, false);
-        checksum.Append(pcm.AsSpan(0, 4099));
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        checksum.Append(pcm.AsSpan(4099));
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        // The fewest bytes of several passes are kept, as the runtime now and then allocates while it recompiles running code; an
+        // allocation of the checksum shows in each. Each pass warms up on a first append, then measures the rest of the track.
+        long allocated = long.MaxValue;
+        for (int attempt = 0; attempt < 3 && allocated > 0; attempt++)
+        {
+            AccurateRipChecksum checksum = new(pcm.Length / 4, false, false);
+            checksum.Append(pcm.AsSpan(0, 4099));
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            checksum.Append(pcm.AsSpan(4099));
+            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(allocated, Is.Zero);
     }
 
     [Test]

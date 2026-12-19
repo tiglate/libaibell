@@ -16,7 +16,7 @@
 | **Channels** | any; speaker mask from `WAVE_FORMAT_EXTENSIBLE` |
 | **Seeking** | exact (needs a seekable stream) |
 | **Forward-only streams** | yes — an unknown data size runs to the end of the stream |
-| **Specifications** | Microsoft WAVE format notes, EBU Tech 3306 (RF64), ITU-T G.711, IMA ADPCM recommended practice, ETSI EN 300 961 |
+| **Specifications** | Microsoft WAVE format notes, Microsoft Multimedia Standards Update (1994), EBU Tech 3306 (RF64), ITU-T G.711, IMA ADPCM recommended practice, Yamaha Y8950 Application Manual, ETSI EN 300 961 |
 
 ## Supported encodings
 
@@ -28,6 +28,7 @@
 | `0x0007` μ-law | ITU-T G.711 | 8 |
 | `0x0011` IMA ADPCM | 4-bit adaptive differential PCM | 4 |
 | `0x0002` MS ADPCM | Microsoft adaptive differential PCM | 4 |
+| `0x0020` Yamaha ADPCM | Yamaha Y8950 / YM2608 ADPCM, mono or stereo | 4 |
 | `0x0031` GSM 6.10 | Speech codec, 65-byte blocks — see [GSM 06.10](GSM-610.md) | — |
 | `0xFFFE` Extensible | Any of the above, with a speaker mask | — |
 
@@ -81,7 +82,7 @@ flowchart LR
     C -->|data| D[samples]
     F --> K{codec}
     K -->|PCM / float / G.711| P[convert to float]
-    K -->|IMA / MS ADPCM| B[BlockCodec:<br/>decode whole blocks]
+    K -->|IMA / MS / Yamaha ADPCM| B[BlockCodec:<br/>decode whole blocks]
     K -->|GSM 6.10| G[Gsm610 blocks<br/>+ saved seek states]
     D --> P & B & G
     P & B & G --> O[interleaved float]
@@ -90,13 +91,18 @@ flowchart LR
 ## Seeking
 
 - **PCM, float, A-law, μ-law**: computed directly from the frame number.
-- **ADPCM**: every block decodes on its own; the decoder jumps to the block and drops the frames before the target.
+- **IMA and MS ADPCM**: every block decodes on its own; the decoder jumps to the block and drops the frames before the target.
+- **Yamaha ADPCM**: the stream has no block headers and its state carries from the first sample to the last, so the decoder restores a
+  state saved while playing (every 16 384 frames, further apart in very long files) and decodes on to the target. Seeks land on the same samples as playing from
+  the start.
 - **GSM 6.10**: the decoder state carries from frame to frame, so the decoder restores a state saved while playing (or by a background
   scan of the file) — see [GSM 06.10](GSM-610.md).
 
 ## Limitations
 
-- Other compressed format tags (MP3-in-WAV `0x0055`, G.722, G.726, TrueSpeech…) throw `NotSupportedException`.
+- Other compressed format tags (MP3-in-WAV `0x0055`, G.721, G.722, G.723, G.726, TrueSpeech…) throw `NotSupportedException`.
+- Yamaha ADPCM must be 4-bit mono or stereo. Its low-nibble-first code order and left–right alternation follow OxideAV's MIT-licensed
+  decoder, since no Yamaha document describes the WAVE layout.
 - GSM 6.10 must be mono in 65-byte blocks of 320 samples (the Microsoft packing).
 
 ## See also
