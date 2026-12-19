@@ -359,17 +359,24 @@ public sealed class LoasAacDecoderTests
         using LoasAacDecoder decoder = LoasAacDecoder.Open(new MemoryStream(Chained()));
         if (follow) ((IAudioDecoder)decoder).FollowFormatChanges();
         float[] buffer = new float[1000 * 8];
-        // A first pass warms every stretch up; the second, from a seek, crosses every change again.
+        // A first pass warms every stretch up; the measured ones, each from a seek, cross every change again. The fewest bytes of several
+        // passes are kept, as the runtime now and then allocates while it recompiles running code; an allocation of the decoder shows in each.
         while (decoder.Read(buffer, 1000) > 0 || decoder.Read(buffer, 1000) > 0)
         {
         }
-        Assert.That(decoder.Seek(0), Is.True);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        long frames = 0;
-        int got;
-        while ((got = decoder.Read(buffer, 1000)) > 0 || (got = decoder.Read(buffer, 1000)) > 0) frames += got;
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
-        Assert.That(frames, Is.EqualTo(decoder.TotalFrames));
+        // Seeking may allocate, so only the reads are measured.
+        long allocated = long.MaxValue;
+        for (int attempt = 0; attempt < 3 && allocated > 0; attempt++)
+        {
+            Assert.That(decoder.Seek(0), Is.True);
+            long frames = 0;
+            int got;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            while ((got = decoder.Read(buffer, 1000)) > 0 || (got = decoder.Read(buffer, 1000)) > 0) frames += got;
+            allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+            Assert.That(frames, Is.EqualTo(decoder.TotalFrames));
+        }
+        Assert.That(allocated, Is.Zero);
     }
 
     // Everything the live reader gives for `data` written `chunk` bytes at a time: each access unit with its configuration version and bytes.
