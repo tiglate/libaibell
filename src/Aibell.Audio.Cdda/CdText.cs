@@ -156,23 +156,44 @@ public sealed class CdText
     private static int Block(ReadOnlySpan<byte> pack) => (pack[3] >> 4) & 0x07;
 
     /// <summary>The most reads <see cref="ReadAgreed"/> makes.</summary>
-    internal const int MaxSubChannelReads = 5;
+    internal const int MaxSubChannelReads = 16;
+
+    /// <summary>The answers a value needs before <see cref="ReadAgreed"/> trusts it.</summary>
+    internal const int RequiredVotes = 3;
 
     /// <summary>
-    /// Asks the drive for a sub-channel code until two answers in a row agree, at most <see cref="MaxSubChannelReads"/> times; null when they
-    /// never do. Drives find the code by scanning the Q sub-channel, and some answer now and then with the code they saw last (the previous
-    /// track's ISRC), so one answer alone cannot be trusted.
+    /// Asks the drive for a sub-channel code until one value has been given <see cref="RequiredVotes"/> times and at least twice as often as
+    /// any other, at most <see cref="MaxSubChannelReads"/> times; null when none does. Drives find the code by scanning the Q sub-channel, so
+    /// an answer alone cannot be trusted: on a drive tested, about one answer in four said that a disc with a media catalog number had none,
+    /// sometimes twice in a row, and the ISRC of the track before came back now and then, also twice in a row and in the middle of runs of
+    /// right answers. An absent answer is therefore no vote: null means that no value was given often enough. Answers equal to
+    /// <paramref name="ignore"/> are no votes either (see <see cref="ReadIsrc"/>).
     /// </summary>
-    internal static string? ReadAgreed(Func<string?> read)
+    internal static string? ReadAgreed(Func<string?> read, string? ignore = null)
     {
-        string? last = read();
-        for (int i = 1; i < MaxSubChannelReads; i++)
+        Dictionary<string, int> votes = [];
+        for (int i = 0; i < MaxSubChannelReads; i++)
         {
-            string? next = read();
-            if (next == last) return next;
-            last = next;
+            string? value = read();
+            if (value is null || value == ignore) continue;
+            int count = votes[value] = votes.GetValueOrDefault(value) + 1;
+            if (count >= RequiredVotes && votes.All(v => v.Key == value || 2 * v.Value <= count)) return value;
         }
         return null;
+    }
+
+    /// <summary>
+    /// A track's ISRC from a drive that is asked for it with <paramref name="read"/>. On a drive tested, the stale answers were always the ISRC
+    /// of the track before, often enough on some tracks to outvote the right one; one recording has one ISRC, so two tracks in a row do not
+    /// share one, and the answers that repeat the previous track's ISRC are left out. Each answer takes the drive a scan (30–300 ms on that
+    /// drive), so <paramref name="last"/> keeps the last track read: reading the tracks in order asks for each only once.
+    /// </summary>
+    internal static string? ReadIsrc(Func<int, string?> read, int track, ref (int Track, string? Isrc) last)
+    {
+        string? previous = track <= 1 ? null : last.Track == track - 1 ? last.Isrc : ReadAgreed(() => read(track - 1));
+        string? isrc = ReadAgreed(() => read(track), previous);
+        last = (track, isrc);
+        return isrc;
     }
 
     /// <summary>

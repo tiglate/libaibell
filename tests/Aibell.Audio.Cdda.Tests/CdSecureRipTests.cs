@@ -122,6 +122,66 @@ public class CdSecureRipTests
         Assert.That(report.IsSecure, Is.True);
     }
 
+    [Test]
+    public void ErrorPointers_ACleanDisc_IsReadOnce()
+    {
+        FakeDisc disc = new(200);
+        (CdRipReport report, byte[] audio) = Rip(disc, 10, 70, 200, new CdRipOptions { UseErrorPointers = true, CacheDefeatSectors = 8, WindowSectors = 20 });
+        Assert.That(audio, Is.EqualTo(Expected(10L * Frames, 60L * Frames, 200)));
+        Assert.That((report.IsSecure, report.Rereads), Is.EqualTo((true, 0)));
+        // No second pass and no cache-defeat reads.
+        Assert.That(disc.Requests.Sum(r => r.Count), Is.EqualTo(60));
+    }
+
+    [Test]
+    public void ErrorPointers_FlaggedSectors_AreReadUntilAReadIsClean()
+    {
+        FakeDisc disc = new(200);
+        disc.FlaggedReadsLeft[20] = 3;
+        disc.FlaggedReadsLeft[21] = 1;
+        disc.FailuresLeft[45] = 2;
+        (CdRipReport report, byte[] audio) = Rip(disc, 10, 70, 200, new CdRipOptions { UseErrorPointers = true, CacheDefeatSectors = 8, WindowSectors = 20 });
+        Assert.That(audio, Is.EqualTo(Expected(10L * Frames, 60L * Frames, 200)));
+        Assert.That(report.IsSecure, Is.True);
+        // 20: three flagged reads, then a clean one. 21: one flagged read, then a clean one. 45: the chunk and the single read fail, then a
+        // clean reread.
+        Assert.That(report.Rereads, Is.EqualTo(3 + 1 + 1));
+    }
+
+    [Test]
+    public void ErrorPointers_SectorsNeverReadClean_AreSuspect_AndKeepTheCommonestCopy()
+    {
+        FakeDisc disc = new(200);
+        disc.AlwaysFlagged.Add(30);
+        disc.BadSectors.Add(31);
+        (CdRipReport report, byte[] audio) = Rip(disc, 10, 70, 200, new CdRipOptions { UseErrorPointers = true, MaximumReads = 4, CacheDefeatSectors = 0, WindowSectors = 20 });
+        Assert.That(report.SuspectSectors, Is.EqualTo(new[] { 30, 31 }));
+        Assert.That(report.UnreadableSectors, Is.EqualTo(new[] { 31 }));
+        Assert.That(report.Rereads, Is.EqualTo(3 + 3));
+        byte[] expected = Expected(10L * Frames, 60L * Frames, 200);
+        int at30 = 20 * CddaDecoder.SectorBytes, at32 = 22 * CddaDecoder.SectorBytes;
+        Assert.That(audio.AsSpan(at30 + CddaDecoder.SectorBytes, CddaDecoder.SectorBytes).ToArray(), Is.All.Zero);
+        Assert.That(audio.AsSpan(0, at30).SequenceEqual(expected.AsSpan(0, at30)) && audio.AsSpan(at32).SequenceEqual(expected.AsSpan(at32)), Is.True);
+        // The flagged sector is wrong only in the flagged sample.
+        Assert.That(audio.AsSpan(at30, 200).SequenceEqual(expected.AsSpan(at30, 200)), Is.True);
+    }
+
+    [Test]
+    public void ErrorPointers_WithOneReadAllowed_AFlaggedSectorIsSuspectAtOnce()
+    {
+        FakeDisc disc = new(200);
+        disc.FlaggedReadsLeft[25] = 1;
+        (CdRipReport report, _) = Rip(disc, 10, 70, 200, new CdRipOptions { UseErrorPointers = true, MinimumMatches = 1, MaximumReads = 1, CacheDefeatSectors = 8, WindowSectors = 20 });
+        Assert.That((report.SuspectSectors.Single(), report.UnreadableSectors.Count, report.Rereads), Is.EqualTo((25, 0, 0)));
+    }
+
+    [Test]
+    public void ErrorPointers_FromAReaderWithout_AreRefused()
+    {
+        FakeDisc disc = new(200) { ErrorPointers = false };
+        Assert.Throws<NotSupportedException>(() => Rip(disc, 10, 70, 200, new CdRipOptions { UseErrorPointers = true }));
+    }
+
     [TestCase(6)]
     [TestCase(-30)]
     [TestCase(667)]

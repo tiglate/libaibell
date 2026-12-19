@@ -5,7 +5,9 @@ namespace Aibell.Audio.Cdda;
 
 /// <summary>
 /// Audio extraction on Windows with <c>IOCTL_CDROM_RAW_READ</c> (CDDA track mode) on the drive's volume handle; the table of contents and CD-Text
-/// come from <c>IOCTL_CDROM_READ_TOC_EX</c> and the media catalog number and ISRCs from <c>IOCTL_CDROM_READ_Q_CHANNEL</c> (ntddcdrm.h).
+/// come from <c>IOCTL_CDROM_READ_TOC_EX</c> and the media catalog number and ISRCs from <c>IOCTL_CDROM_READ_Q_CHANNEL</c> (ntddcdrm.h). The raw
+/// sub-channel is read with the same raw read in <c>RawWithSubCode</c> mode, which returns each sector's audio followed by its 96 bytes of
+/// P–W sub-channel. C2 error pointers are not read: the layout of the <c>RawWithC2</c> modes is not documented.
 /// </summary>
 internal sealed unsafe partial class WindowsCdAudioReader : ICdAudioReader
 {
@@ -29,6 +31,9 @@ internal sealed unsafe partial class WindowsCdAudioReader : ICdAudioReader
     internal const int TocBytes = 4 + 100 * 8;
     private const int LeadOutTrack = 0xAA;
     private const int TrackModeCdda = 2;
+    // TRACK_MODE_TYPE.RawWithSubCode: CD_RAW_SECTOR_WITH_SUBCODE_SIZE (2,448) bytes a sector.
+    internal const int TrackModeRawWithSubCode = 5;
+    private const int MaxSubChannelSectorsPerRead = 26;
     private const int ProvidedSectorBytes = 2048;
     private const uint GenericRead = 0x80000000;
     private const uint ShareReadWrite = 0x3;
@@ -37,6 +42,7 @@ internal sealed unsafe partial class WindowsCdAudioReader : ICdAudioReader
     private const int ErrorNoMediaInDrive = 1112;
 
     private readonly SafeFileHandle handle;
+    private (int Track, string? Isrc) lastIsrc;
 
     public WindowsCdAudioReader(string driveLetter)
     {
@@ -90,13 +96,13 @@ internal sealed unsafe partial class WindowsCdAudioReader : ICdAudioReader
         return CdTableOfContents.Build(entries, leadOut.Value);
     }
 
-    public string? ReadMediaCatalogNumber() => ReadQChannel(MediaCatalog, 0);
+    public string? ReadMediaCatalogNumber() => CdText.ReadAgreed(() => ReadQChannel(MediaCatalog, 0));
 
     public string? ReadIsrc(int track)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(track, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(track, 99);
-        return CdText.ReadAgreed(() => ReadQChannel(TrackIsrc, (byte)track));
+        return CdText.ReadIsrc(t => ReadQChannel(TrackIsrc, (byte)t), track, ref lastIsrc);
     }
 
     // CDROM_SUB_Q_DATA_FORMAT in; SUB_Q_MEDIA_CATALOG_NUMBER or SUB_Q_TRACK_ISRC out, laid out as the READ SUB-CHANNEL response.
@@ -139,6 +145,32 @@ internal sealed unsafe partial class WindowsCdAudioReader : ICdAudioReader
         }
         if (Marshal.GetLastPInvokeError() is ErrorNotReady or ErrorNoMediaInDrive) throw new IOException("There is no disc in the drive.");
         return false;
+    }
+
+    public bool ReadSectorsWithSubChannel(int lba, int count, Span<byte> destination, Span<byte> subChannel)
+    {
+        if (destination.Length < count * CddaDecoder.SectorBytes) throw new ArgumentException("The buffer is too small.", nameof(destination));
+        if (subChannel.Length < count * CdSector.SubChannelBytes) throw new ArgumentException("The buffer is too small.", nameof(subChannel));
+        const int Stride = CddaDecoder.SectorBytes + CdSector.SubChannelBytes;
+        byte[] buffer = new byte[MaxSubChannelSectorsPerRead * Stride];
+        for (int done = 0; done < count;)
+        {
+            int n = Math.Min(MaxSubChannelSectorsPerRead, count - done);
+            uint size = (uint)(n * Stride);
+            RawReadInfo info = new() { DiskOffset = (long)(lba + done) * ProvidedSectorBytes, SectorCount = (uint)n, TrackMode = TrackModeRawWithSubCode };
+            fixed (byte* pointer = buffer)
+            {
+                if (!DeviceIoControl(handle, IoctlCdromRawRead, &info, (uint)sizeof(RawReadInfo), pointer, size, out uint returned, 0) || returned != size)
+                {
+                    if (Marshal.GetLastPInvokeError() is ErrorNotReady or ErrorNoMediaInDrive) throw new IOException("There is no disc in the drive.");
+                    return false;
+                }
+            }
+            CdSector.Split(buffer.AsSpan(0, (int)size), CdSector.SubChannelBytes, destination[(done * CddaDecoder.SectorBytes)..],
+                subChannel[(done * CdSector.SubChannelBytes)..]);
+            done += n;
+        }
+        return true;
     }
 
     public void Dispose() => handle.Dispose();

@@ -205,6 +205,7 @@ public sealed class CddaDecoderTests
     {
         Assert.That(WindowsCdAudioReader.IoctlCdromRawRead, Is.EqualTo(0x0002403Eu), "winioctl.h: IOCTL_CDROM_RAW_READ");
         Assert.That(Marshal.SizeOf<WindowsCdAudioReader.RawReadInfo>(), Is.EqualTo(16));
+        Assert.That(WindowsCdAudioReader.TrackModeRawWithSubCode, Is.EqualTo(5), "ntddcdrm.h: TRACK_MODE_TYPE.RawWithSubCode");
     }
 
     [Test]

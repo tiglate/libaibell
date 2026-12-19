@@ -184,6 +184,8 @@ public class CdTextTests
         Assert.Throws<NotSupportedException>(() => reader.ReadMediaCatalogNumber());
         Assert.Throws<NotSupportedException>(() => reader.ReadIsrc(1));
         Assert.Throws<NotSupportedException>(() => reader.ReadCdText());
+        Assert.Throws<NotSupportedException>(() => reader.ReadSectorsWithErrorPointers(0, 1, new byte[CddaDecoder.SectorBytes], new byte[CdSector.ErrorPointerBytes]));
+        Assert.Throws<NotSupportedException>(() => reader.ReadSectorsWithSubChannel(0, 1, new byte[CddaDecoder.SectorBytes], new byte[CdSector.SubChannelBytes]));
     }
 
     [Test]
@@ -194,28 +196,65 @@ public class CdTextTests
         Assert.That(WindowsCdAudioReader.IoctlCdromReadQChannel, Is.EqualTo(0x2402Cu));
     }
 
-    [Test]
-    public void SubChannelCodes_AreTrustedOnlyWhenTwoAnswersInARowAgree()
+    private static Func<string?> Answers(params string?[] answers)
     {
-        static Func<string?> Answers(params string?[] answers)
-        {
-            int at = 0;
-            return () => answers[Math.Min(at++, answers.Length - 1)];
-        }
-        // A stale answer (the previous track's code) first: the next two agree.
-        Assert.That(CdText.ReadAgreed(Answers("DEUM72117538", "DEUM72117539", "DEUM72117539")), Is.EqualTo("DEUM72117539"));
-        Assert.That(CdText.ReadAgreed(Answers("DEUM72117539", "DEUM72117539")), Is.EqualTo("DEUM72117539"));
-        Assert.That(CdText.ReadAgreed(Answers(null, null)), Is.Null);
-        // Never two in a row: no answer is trusted.
+        int at = 0;
+        return () => answers[Math.Min(at++, answers.Length - 1)];
+    }
+
+    [Test]
+    public void SubChannelCodes_AreTrustedWhenOneAnswerOutvotesTheOthers()
+    {
+        // Absent answers at the start (as a drive gives before it finds the code) are no votes.
+        Assert.That(CdText.ReadAgreed(Answers(null, null, "ZZAAA2600002", "ZZAAA2600002", "ZZAAA2600002")), Is.EqualTo("ZZAAA2600002"));
+        // A stale code twice in a row, then among right ones: the right one needs twice its votes.
+        Assert.That(CdText.ReadAgreed(Answers("ZZAAA2600001", "ZZAAA2600001", "ZZAAA2600002", "ZZAAA2600002", "ZZAAA2600001", "ZZAAA2600002")),
+            Is.EqualTo("ZZAAA2600002"));
         int reads = 0;
+        Assert.That(CdText.ReadAgreed(() => { reads++; return null; }), Is.Null);
+        Assert.That(reads, Is.EqualTo(CdText.MaxSubChannelReads));
+        // Two codes given as often: none is trusted.
+        reads = 0;
         Assert.That(CdText.ReadAgreed(() => (reads++ % 2 == 0) ? "A" : "B"), Is.Null);
         Assert.That(reads, Is.EqualTo(CdText.MaxSubChannelReads));
+        // Answers to ignore are no votes.
+        string?[] staleFirst = ["ZZAAA2600001", "ZZAAA2600001", "ZZAAA2600001", "ZZAAA2600002"];
+        Assert.That(CdText.ReadAgreed(Answers(staleFirst)), Is.EqualTo("ZZAAA2600001"));
+        Assert.That(CdText.ReadAgreed(Answers(staleFirst), ignore: "ZZAAA2600001"), Is.EqualTo("ZZAAA2600002"));
+    }
+
+    [Test]
+    public void Isrcs_LeaveOutThePreviousTracksCode_AndReadEachTrackOnceInOrder()
+    {
+        // Track 2's answers are track 1's code more often than its own, as a drive gave on one track.
+        Dictionary<int, int> asked = [];
+        int track2Reads = 0;
+        string? Read(int track)
+        {
+            asked[track] = asked.GetValueOrDefault(track) + 1;
+            if (track == 1) return "ZZAAA2600001";
+            return track2Reads++ % 3 == 2 ? "ZZAAA2600002" : "ZZAAA2600001";
+        }
+        (int, string?) last = default;
+        Assert.That(CdText.ReadIsrc(Read, 1, ref last), Is.EqualTo("ZZAAA2600001"));
+        Assert.That(CdText.ReadIsrc(Read, 2, ref last), Is.EqualTo("ZZAAA2600002"));
+        // Track 1 was asked about for its own ISRC only, not again for track 2's.
+        Assert.That(asked[1], Is.EqualTo(CdText.RequiredVotes));
+        // Out of order, the previous track is read first.
+        last = default;
+        asked.Clear();
+        Assert.That(CdText.ReadIsrc(Read, 2, ref last), Is.EqualTo("ZZAAA2600002"));
+        Assert.That(asked[1], Is.EqualTo(CdText.RequiredVotes));
+        // A track whose only answers repeat the previous track's code has none.
+        Assert.That(CdText.ReadIsrc(t => "ZZAAA2600002", 3, ref last), Is.Null);
     }
 
     [Test]
     public void LinuxCommands_HaveTheirMmcBytes()
     {
         Assert.That(LinuxCdAudioReader.IsrcCommand(7), Is.EqualTo(new byte[] { 0x42, 0, 0x40, 3, 0, 0, 7, 0, 24, 0 }));
+        Assert.That(LinuxCdAudioReader.McnCommand(), Is.EqualTo(new byte[] { 0x42, 0, 0x40, 2, 0, 0, 0, 0, 24, 0 }));
+        Assert.That(LinuxCdAudioReader.CapabilitiesCommand(64), Is.EqualTo(new byte[] { 0x5A, 0x08, 0x2A, 0, 0, 0, 0, 0, 64, 0 }));
         Assert.That(LinuxCdAudioReader.CdTextCommand(4), Is.EqualTo(new byte[] { 0x43, 0, 5, 0, 0, 0, 0, 0, 4, 0 }));
         Assert.That(LinuxCdAudioReader.CdTextCommand(0x1234), Is.EqualTo(new byte[] { 0x43, 0, 5, 0, 0, 0, 0, 0x12, 0x34, 0 }));
         // The length counts what follows itself; a response of the header alone has no packs, and a huge one is capped at 8 blocks.

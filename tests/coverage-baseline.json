@@ -29,8 +29,8 @@
       "branchPercentMinimum": 85.5
     },
     "Aibell.Audio.Cdda": {
-      "linePercentMinimum": 81,
-      "branchPercentMinimum": 78.5
+      "linePercentMinimum": 86,
+      "branchPercentMinimum": 79.5
     },
     "Aibell.Audio.Core": {
       "linePercentMinimum": 93.5,
