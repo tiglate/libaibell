@@ -172,8 +172,19 @@ frames, most significant bit first, stereo built from two mono encodes, and in t
 of each block), and writes the codes themselves as `<name>.codes.gz`, one byte each in frame order. The tests decode those codes directly
 and require the WAVE file to decode the same. FFmpeg's G.726 decoder does not follow the Recommendation bit for bit: it drifts (51, 40 and
 17 dB from this decoder at 32, 24 and 40 kbit/s), and on the clipped tone some of its samples differ by nearly 65 536, so its decode of the plain mono files
-(`<name>.s16.gz`) only bounds the error. The arithmetic is checked against the G.726 Appendix II test sequences, which the ITU publishes
-but which are not committed here: set `AIBELL_G726_VECTORS` to the folder holding their `DISK1` (μ-law) and `DISK2` (A-law) folders.
+(`<name>.s16.gz`) only bounds the error. The arithmetic is checked against all 80 G.726 Appendix II test sequences (every rate, 16 kbit/s
+included; from reset and after homing; the cross-law sets), which the ITU publishes but which are not committed here: set
+`AIBELL_G726_VECTORS` to the folder holding their `DISK1` (μ-law) and `DISK2` (A-law) folders. Their files end with a shorter line and a
+checksum, which the tests verify.
+
+## Sun audio fixtures
+
+`au/` holds Sun audio files written by FFmpeg by `generate-au.sh`: μ-law, A-law, 8-, 16-, 24- and 32-bit PCM and 32- and 64-bit float, all
+from one 16-bit source (a tone plus noise), with FFmpeg's decode of each as `<name>.s16.gz`; every one must decode to it exactly. The G.721
+and G.723 files hold FFmpeg's `adpcm_g726le` codes at 32, 24 and 40 kbit/s (and a clipped tone at 32 kbit/s). Their reference is the codes
+themselves, `<name>.codes.gz`, taken from FFmpeg's `adpcm_g726` encode of the same source in a WAVE file, where they are packed most
+significant bit first: the tests decode the codes and require the `.au` file, packed least significant bit first, to decode the same.
+FFmpeg writes encoding 23 (G.721) for every rate, so the script patches the 24 and 40 kbit/s files' headers to Sun's encodings 25 and 26.
 
 ## GSM 6.10 fixtures
 

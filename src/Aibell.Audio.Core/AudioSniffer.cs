@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+
 namespace Aibell.Audio;
 
 /// <summary>The file formats <see cref="AudioSniffer.Detect"/> tells apart, each read by one of the decoder libraries.</summary>
@@ -62,6 +64,9 @@ public enum AudioContainer
 
     /// <summary>An AppleSingle or AppleDouble file (RFC 1740) whose resource fork may hold <c>'snd '</c> resources (<see cref="MacSoundResources"/>).</summary>
     MacResource,
+
+    /// <summary>A Sun audio file, starting with the magic number <c>.snd</c> (<c>Aibell.Audio.Au</c>).</summary>
+    Au,
 }
 
 /// <summary>Recognizes the managed decoders' formats from their first bytes.</summary>
@@ -112,6 +117,8 @@ public static class AudioSniffer
         if (head.Length >= 12 && head[..4].SequenceEqual("FORM"u8) && (head.Slice(8, 4).SequenceEqual("AIFF"u8) || head.Slice(8, 4).SequenceEqual("AIFC"u8))) return AudioContainer.Aiff;
         if (head.Length >= 4 && head[..4].SequenceEqual("fLaC"u8)) return AudioContainer.Flac;
         if (head.Length >= 4 && head[..4].SequenceEqual("TTA1"u8)) return AudioContainer.Tta;
+        // Sun's magic number, then a data offset of at least the 24-byte header.
+        if (head.Length >= 8 && head[..4].SequenceEqual(".snd"u8) && BinaryPrimitives.ReadUInt32BigEndian(head[4..]) >= 24) return AudioContainer.Au;
         if (head.Length >= 4 && head[..4].SequenceEqual("OggS"u8)) return DetectOgg(head);
         if (head.Length >= 12 && head.Slice(4, 4).SequenceEqual("ftyp"u8)) return AudioContainer.Mp4;
         if (head.Length >= 8 && IsClassicQuickTime(head)) return AudioContainer.Mp4;

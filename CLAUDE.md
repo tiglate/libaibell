@@ -85,7 +85,8 @@ Conventions the decoders share:
 Each format is its own assembly with a matching `tests/<Project>.Tests`. Some projects reuse others:
 - `Matroska` references most decoders. It hands `A_MS/ACM` tracks to `WavDecoder` through a synthesized RIFF header.
 - `Caf` references `Aac`, `Alac`, `Flac`, `Mp3` and `Opus`. Core's internal `CafFile` (chunks) and `CafChannelLayout` (`chan` to WAVE order) serve it and
-  `Alac`; Core also holds the `ima4` codec and G.711 tables that `Aiff` and `Caf` share.
+  `Alac`; Core also holds the `ima4` codec and G.711 tables that `Aiff` and `Caf` share, and the G.726 decoder (`G726`, `G72xCodec`)
+  that `Wav` and `Au` share.
 - `Flac` uses `Ogg` (for Ogg FLAC).
 - `Midi` uses `Vorbis` (SoundFont 3 samples).
 - `Spc` uses `Archive.Rar` (`.rsn` sets).

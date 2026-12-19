@@ -31,7 +31,7 @@ but managed code.
 | 🧩 **Pure C#** | No P/Invoke into codecs. Runs wherever .NET 10 runs: Windows, Linux, macOS, x64 and ARM64. |
 | 🎯 **Sample-exact seeking** | Seek tables, frame indexes, pre-roll and saved decoder states land on the exact sample a full decode would give. |
 | 🔇 **Gapless** | Encoder delay and padding are trimmed: LAME/iTunes headers, MP4 edit lists, Opus pre-skip, Matroska `CodecDelay`. |
-| ♻️ **Allocation-free decoding** | Once a file is open, `Read` allocates nothing — no GC pauses on your audio thread (asserted by tests for FLAC, Ogg FLAC, Opus, AIFF and WAV). |
+| ♻️ **Allocation-free decoding** | Once a file is open, `Read` allocates nothing — no GC pauses on your audio thread (asserted by tests for FLAC, Ogg FLAC, Opus, AIFF, Sun audio and WAV). |
 | 🛡️ **Robust** | Damaged frames play as silence of the right length; every header field is validated as untrusted input. |
 | 📚 **Built from specifications** | RFCs, ISO standards and reference documents, verified against conformance vectors and FFmpeg. |
 
@@ -39,8 +39,9 @@ but managed code.
 
 | Format | Project | Kind | Highlights |
 | --- | --- | :-: | --- |
-| [WAV / RF64](docs/wiki/WAV.md) | `Aibell.Audio.Wav` | 🟢 PCM | 8–32-bit integer, float, A-law, μ-law, IMA, MS & Yamaha ADPCM, G.721/G.723, GSM 6.10, INFO/ID3 tags, `bext`, cue points, loops, `inst` |
+| [WAV / RF64](docs/wiki/WAV.md) | `Aibell.Audio.Wav` | 🟢 PCM | 8–32-bit integer, float, A-law, μ-law, IMA, MS & Yamaha ADPCM, G.721/G.723, TrueSpeech, GSM 6.10, INFO/ID3 tags, `bext`, cue points, loops, `inst` |
 | [AIFF / AIFF-C](docs/wiki/AIFF.md) | `Aibell.Audio.Aiff` | 🟢 PCM | big/little-endian, float, A-law, μ-law, `ima4`, MACE, GSM, text/ID3 tags, markers, instrument, `APPL`/`MIDI`/`AESD` |
+| [Sun audio (AU)](docs/wiki/AU.md) | `Aibell.Audio.Au` | 🟢 PCM | μ-law, A-law, 8–32-bit integer, float, G.721/G.723, forward-only streams |
 | [FLAC](docs/wiki/FLAC.md) | `Aibell.Audio.Flac` | 🟢 lossless | native and Ogg FLAC, 4–32-bit, CRC and MD5 checks, tags, pictures and cue sheets |
 | [ALAC](docs/wiki/ALAC.md) | `Aibell.Audio.Alac` | 🟢 lossless | 16/20/24/32-bit, up to 8 channels, in MP4 (edit lists, iTunes tags and cover art, encrypted with your key) and CAF |
 | [TTA](docs/wiki/TTA.md) | `Aibell.Audio.Tta` | 🟢 lossless | including password-protected files, ID3 and APE tags |

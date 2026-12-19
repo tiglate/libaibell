@@ -209,7 +209,7 @@ public class WavAdpcmTests
         int channels = decoder.Channels;
         Assert.That((decoder.SampleRate, decoder.TotalFrames), Is.EqualTo((8000, codes.Length / channels)));
         G726[] direct = [.. Enumerable.Range(0, channels).Select(_ => new G726(bits))];
-        short[] expected = [.. codes.Select((code, n) => (short)Math.Clamp(direct[n % channels].Decode(code) * 4, short.MinValue, short.MaxValue))];
+        short[] expected = [.. codes.Select((code, n) => (short)(G726.Limit(direct[n % channels].Decode(code)) << 2))];
         float[] pcm = DecodeAll(decoder);
         Assert.That(pcm, Has.Length.EqualTo(expected.Length));
         AssertMatches(pcm, expected);
@@ -247,17 +247,19 @@ public class WavAdpcmTests
     }
 
     // Without AIBELL_G726_VECTORS nothing else in CI holds the arithmetic exact, so the output of each rate is pinned: these FNV-1a hashes of
-    // the decoded samples were recorded once the decoder matched every G.726 Appendix II reset sequence.
-    [TestCase("g721_mono_8k.wav", 4, 2283588866u)]
-    [TestCase("g723_24_mono_8k.wav", 3, 981976276u)]
-    [TestCase("g723_40_mono_8k.wav", 5, 3034465993u)]
-    public void G726_OutputIsPinned(string name, int bits, uint expected)
+    // the decoded samples were recorded once the decoder matched every G.726 Appendix II sequence. No WAVE format carries 16 kbit/s, so its
+    // codes are the top two bits (sign and largest magnitude bit) of the 32 kbit/s file's.
+    [TestCase("g721_mono_8k.wav", 4, 0, 2283588866u)]
+    [TestCase("g723_24_mono_8k.wav", 3, 0, 981976276u)]
+    [TestCase("g723_40_mono_8k.wav", 5, 0, 3034465993u)]
+    [TestCase("g721_mono_8k.wav", 2, 2, 322757475u)]
+    public void G726_OutputIsPinned(string name, int bits, int shift, uint expected)
     {
         G726 decoder = new(bits);
         uint hash = 2166136261;
         foreach (byte code in Gunzip(name + ".codes.gz"))
         {
-            int sr = decoder.Decode(code);
+            int sr = decoder.Decode(code >> shift);
             hash = (hash ^ (uint)(sr & 0xFFFF)) * 16777619;
         }
         Assert.That(hash, Is.EqualTo(expected), $"0x{hash:X8}");
@@ -284,6 +286,18 @@ public class WavAdpcmTests
             AssertMatches(buffer[..got], reference, (int)frame);
         }
     }
+
+    // LIMO (G.726 Annex A, with Corrigendum 1): SR (16-bit two's complement) limited to 14 bits. SR = 57 344, which the original text left
+    // out, is −8192 itself.
+    [TestCase(0, 0)]
+    [TestCase(8191, 8191)]
+    [TestCase(8192, 8191)]
+    [TestCase(32767, 8191)]
+    [TestCase(-8192, -8192)]
+    [TestCase(57344 - 65536, -8192)]
+    [TestCase(-8193, -8192)]
+    [TestCase(-32768, -8192)]
+    public void G726Limit_KeepsFourteenBits(int sr, int expected) => Assert.That(G726.Limit(sr), Is.EqualTo(expected));
 
     [Test]
     public void G72xCodes_AreReadMostSignificantBitFirst()

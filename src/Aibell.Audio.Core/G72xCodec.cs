@@ -1,19 +1,25 @@
-namespace Aibell.Audio.Wav;
+namespace Aibell.Audio;
 
 /// <summary>
-/// CCITT G.721 (WAVE format tag 0x0040, 4-bit codes, 32 kbit/s at 8 kHz) and G.723 (0x0014, 3- or 5-bit codes, 24 or 40 kbit/s) as Antex
-/// Electronics registered them in Microsoft's Multimedia Standards Update (rev. 3.0, April 1994): each block of <c>nBlockAlign</c> bytes starts
-/// with <c>nAuxBlockSize</c> bytes of auxiliary data (the 2-byte extension of the format chunk, usually 0), then the codes in sub-blocks of
-/// 8 frames, most significant bit first, a stereo frame's left code before its right one. Taken together the sub-blocks are one bit stream
-/// with the codes in frame order. G.726, which took over both Recommendations, decodes the codes (<see cref="G726"/>).
+/// G.726 codes (CCITT G.721 and G.723) packed as one continuous bit stream, in blocks that may start with auxiliary bytes, decoded by
+/// <see cref="G726"/>. Two layouts use it:
+/// <list type="bullet">
+/// <item>WAVE format tags 0x0040 (G.721, 4-bit codes) and 0x0014 (G.723, 3- or 5-bit codes) as Antex Electronics registered them in
+/// Microsoft's Multimedia Standards Update (rev. 3.0, April 1994): each block of <c>nBlockAlign</c> bytes starts with <c>nAuxBlockSize</c>
+/// bytes of auxiliary data, then the codes in sub-blocks of 8 frames, most significant bit first, a stereo frame's left code before its right
+/// one; taken together the sub-blocks are one bit stream with the codes in frame order. ITU-T I.366.2 Annex E packs G.726 the same way.</item>
+/// <item>Sun audio files (encodings 23, 25 and 26): the codes of one channel, least significant bit first, as Sun Microsystems' public-domain
+/// G.72x reference decoder (<c>decode.c</c>) reads them and RFC 3551 (§ 4.5.4) packs G.726 for RTP. The file has no blocks, so the reader
+/// picks a block size that holds a whole number of codes.</item>
+/// </list>
 /// </summary>
 /// <remarks>
-/// The output is G.726's reconstructed uniform signal SR (±8192 full scale), not the A-law or μ-law code of a telephone link: the format
-/// names no PCM law. Every code is valid, so nothing decodes as damaged. The decoder state carries from block to block and is never sent,
+/// The output is the 14-bit uniform PCM of G.726 Annex A (the reconstructed signal SR through its output limiter LIMO, scaled to 16 bits),
+/// not the A-law or μ-law code of a telephone link: neither layout names a PCM law. Every code is valid, so nothing decodes as damaged. The decoder state carries from block to block and is never sent,
 /// so a seek starts from a state saved while decoding (one every <c>interval</c> blocks) and decodes on to the target: seeks land on the same
 /// samples as playing from the start.
 /// </remarks>
-internal sealed class G72xWavCodec : BlockCodec
+internal sealed class G72xCodec : BlockCodec
 {
     // The fewest frames between saved states, and the most states kept (a longer stream saves them further apart).
     private const int MinIntervalFrames = 16384;
@@ -21,6 +27,7 @@ internal sealed class G72xWavCodec : BlockCodec
 
     private readonly int bits;
     private readonly int aux;
+    private readonly bool leastSignificantFirst;
     private readonly G726[] decoders;
     private readonly int[] saved;
     private readonly int interval;
@@ -28,15 +35,17 @@ internal sealed class G72xWavCodec : BlockCodec
 
     /// <summary>A codec for <paramref name="channels"/> channels of <paramref name="bits"/>-bit codes in blocks of <paramref name="blockAlign"/> bytes.</summary>
     /// <param name="channels">Channels of the stream: 1 or 2.</param>
-    /// <param name="bits">Bits of each code: 3, 4 or 5.</param>
+    /// <param name="bits">Bits of each code: 2, 3, 4 or 5.</param>
     /// <param name="blockAlign">The bytes of a block, auxiliary data included.</param>
     /// <param name="aux">The bytes of auxiliary data at the start of each block.</param>
     /// <param name="bytes">The bytes of the data when known, to space the saved states and set aside room for them; -1 when unknown.</param>
-    public G72xWavCodec(int channels, int bits, int blockAlign, int aux, long bytes)
+    /// <param name="leastSignificantFirst">True when each code starts at the lowest unused bit of a byte (Sun, RFC 3551); false when at the highest (Antex, I.366.2).</param>
+    public G72xCodec(int channels, int bits, int blockAlign, int aux, long bytes, bool leastSignificantFirst)
         : base(channels, FramesFor(blockAlign, aux, channels, bits))
     {
         this.bits = bits;
         this.aux = aux;
+        this.leastSignificantFirst = leastSignificantFirst;
         decoders = new G726[channels];
         for (int c = 0; c < channels; c++) decoders[c] = new G726(bits);
         long blocks = bytes < 0 ? -1 : bytes / blockAlign + 1;
@@ -87,12 +96,14 @@ internal sealed class G72xWavCodec : BlockCodec
         int bitPos = aux * 8;
         for (int n = 0; n < codes; n++, bitPos += bits)
         {
-            // A code spans at most two bytes; read them as one 16-bit big-endian window.
+            // A code spans at most two bytes; read them as one 16-bit window, the first byte high (most significant bit first) or low.
             int at = bitPos >> 3;
-            int window = block[at] << 8 | (at + 1 < block.Length ? block[at + 1] : 0);
-            int code = window >> (16 - bits - (bitPos & 7)) & mask;
+            int next = at + 1 < block.Length ? block[at + 1] : 0;
+            int code = leastSignificantFirst
+                ? (block[at] | next << 8) >> (bitPos & 7) & mask
+                : (block[at] << 8 | next) >> (16 - bits - (bitPos & 7)) & mask;
             int sr = decoders[Channels == 1 ? 0 : n & 1].Decode(code);
-            output[n] = (short)Math.Clamp(sr * 4, short.MinValue, short.MaxValue);
+            output[n] = (short)(G726.Limit(sr) << 2);
         }
         return frames;
     }

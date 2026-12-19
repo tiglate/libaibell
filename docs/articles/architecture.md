@@ -81,7 +81,7 @@ flowchart TB
     end
 ```
 
-1. **Stream decoders** (WAV, AIFF, FLAC, MP3, Ogg Vorbis/Opus/FLAC, TTA, WMA, DSD) walk the file themselves. Several of them work on
+1. **Stream decoders** (WAV, AIFF, Sun audio, FLAC, MP3, Ogg Vorbis/Opus/FLAC, TTA, WMA, DSD) walk the file themselves. Several of them work on
    forward-only streams (pipes, HTTP bodies) and simply refuse to seek there.
 2. **Packet-table decoders** play a track whose packets are all known up front. [`PacketTrackDecoder`](xref:Aibell.Audio.PacketTrackDecoder)
    does the bookkeeping (packet lookup, pre-roll, presentation trimming, concealment) and an
@@ -114,11 +114,11 @@ sequenceDiagram
 
 | Strategy | Used by |
 | --- | --- |
-| Frames decode on their own: jump straight there | WAV/AIFF PCM, ALAC, TTA, DSD, CDDA |
+| Frames decode on their own: jump straight there | WAV/AIFF/Sun audio PCM, ALAC, TTA, DSD, CDDA |
 | Seek table or frame index, then decode | FLAC (SEEKTABLE or bisection), MP3 (frame index), WMA |
 | Bisect Ogg pages by granule position, then pre-roll | Vorbis, Opus (80 ms), Ogg FLAC |
 | Decode the previous block to rebuild the overlap | AAC in MP4 |
-| Restore a saved decoder state | GSM 06.10 (see [`Gsm610SeekPoints`](xref:Aibell.Audio.Gsm610SeekPoints)), MACE |
+| Restore a saved decoder state | GSM 06.10 (see [`Gsm610SeekPoints`](xref:Aibell.Audio.Gsm610SeekPoints)), MACE, Yamaha ADPCM, G.721 and G.723 |
 | Re-run or restart the emulation/score | SPC, MIDI |
 
 ## Gapless playback

@@ -1,9 +1,9 @@
 using System.Numerics;
 
-namespace Aibell.Audio.Wav;
+namespace Aibell.Audio;
 
 /// <summary>
-/// The ADPCM decoder of ITU-T G.726 (12/1990) at 24, 32 and 40 kbit/s (3-, 4- and 5-bit codes), which took over G.721 (32 kbit/s) and
+/// The ADPCM decoder of ITU-T G.726 (12/1990) at 16, 24, 32 and 40 kbit/s (2-, 3-, 4- and 5-bit codes), which took over G.721 (32 kbit/s) and
 /// G.723 (24 and 40 kbit/s). Each step follows the bit-exact computational details of G.726 §4.2: the sub-blocks are named after the
 /// Recommendation's (MIX, RECONST, ADDA, ANTILOG, ADDB, FMULT, ACCUM, the predictor and scale factor updates and the tone and transition
 /// detector), and every variable keeps the Recommendation's fixed-point representation, held as a non-negative masked integer.
@@ -11,24 +11,28 @@ namespace Aibell.Audio.Wav;
 /// <remarks>
 /// <see cref="Decode"/> returns the reconstructed uniform signal SR. The Recommendation's decoder goes on to convert SR to A-law or μ-law
 /// (COMPRESS) and to adjust that code for synchronous tandem coding (SYNC); both only serve a link that carries log PCM, so they are left out
-/// here. <see cref="SignalEstimate"/> and <see cref="ScaleFactor"/> expose what those two blocks need.
+/// here, as G.726 Annex A (11/1994) leaves them out for a uniform PCM interface. <see cref="Limit"/> is that annex's output block LIMO.
+/// <see cref="SignalEstimate"/> and <see cref="ScaleFactor"/> expose what COMPRESS and SYNC need.
 /// </remarks>
 internal sealed class G726
 {
-    // G.726 Tables 11, 12 and 13: DQLN by the code's magnitude (the code itself when positive, its one's complement when negative).
+    // G.726 Tables 11 to 14: DQLN by the code's magnitude (the code itself when positive, its one's complement when negative).
     private static readonly int[] Dqln40 = [2048, 4030, 28, 104, 169, 224, 274, 318, 358, 395, 429, 459, 488, 514, 539, 566];
     private static readonly int[] Dqln32 = [2048, 4, 135, 213, 273, 323, 373, 425];
     private static readonly int[] Dqln24 = [2048, 135, 273, 373];
+    private static readonly int[] Dqln16 = [116, 365];
 
     // FUNCTW: the scale factor multiplier WI (12-bit two's complement) by magnitude.
     private static readonly int[] Wi40 = [14, 14, 24, 39, 40, 41, 58, 100, 141, 179, 219, 280, 358, 440, 529, 696];
     private static readonly int[] Wi32 = [4084, 18, 41, 64, 112, 198, 355, 1122];
     private static readonly int[] Wi24 = [4092, 30, 137, 582];
+    private static readonly int[] Wi16 = [4074, 439];
 
     // FUNCTF: F(I) by magnitude.
     private static readonly int[] Fi40 = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 3, 4, 5, 6, 6];
     private static readonly int[] Fi32 = [0, 0, 0, 1, 1, 1, 3, 7];
     private static readonly int[] Fi24 = [0, 1, 2, 7];
+    private static readonly int[] Fi16 = [0, 7];
 
     /// <summary>The variables a state holds, for <see cref="Save"/> and <see cref="Restore"/>.</summary>
     public const int StateLength = 25;
@@ -42,12 +46,13 @@ internal sealed class G726
     private readonly int[] dq = new int[6];
 
     /// <summary>A decoder for <paramref name="bits"/>-bit codes, in its reset state.</summary>
-    /// <param name="bits">3 (24 kbit/s), 4 (32 kbit/s) or 5 (40 kbit/s).</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bits"/> is not 3, 4 or 5.</exception>
+    /// <param name="bits">2 (16 kbit/s), 3 (24 kbit/s), 4 (32 kbit/s) or 5 (40 kbit/s).</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bits"/> is not 2, 3, 4 or 5.</exception>
     public G726(int bits)
     {
         (dqln, wi, fi) = bits switch
         {
+            2 => (Dqln16, Wi16, Fi16),
             3 => (Dqln24, Wi24, Fi24),
             4 => (Dqln32, Wi32, Fi32),
             5 => (Dqln40, Wi40, Fi40),
@@ -157,7 +162,7 @@ internal sealed class G726
         int pk0 = dqsez >> 15;
         int sigpk = dqsez == 0 ? 1 : 0;
 
-        // TRANS: the transition detector, from the delayed TD and YL. For 24 and 32 kbit/s DQ is taken as 15-bit signed magnitude.
+        // TRANS: the transition detector, from the delayed TD and YL. Below 40 kbit/s DQ is taken as 15-bit signed magnitude.
         int ylint = yl >> 15;
         int thr1 = (32 + ((yl >> 10) & 31)) << ylint;
         int thr2 = bits == 5 ? (ylint > 9 ? 31 << 10 : thr1) : (ylint > 8 ? 31 << 9 : thr1);
@@ -239,6 +244,14 @@ internal sealed class G726
         ScaleFactor = y;
         return sr >= 32768 ? sr - 65536 : sr;
     }
+
+    /// <summary>
+    /// LIMO, the output limiting of G.726 Annex A (§ A.3.5, as Corrigendum 1 (05/2005) amends it): SR limited to the 14-bit two's complement
+    /// uniform PCM output SO.
+    /// </summary>
+    /// <param name="sr">The reconstructed signal, sign-extended, as <see cref="Decode"/> returns it.</param>
+    /// <returns>SO, sign-extended: −8192 to 8191.</returns>
+    public static int Limit(int sr) => Math.Clamp(sr, -8192, 8191);
 
     // FLOATA / FLOATB: a sign and a magnitude as the 11-bit floating point word (sign, 4 exponent bits, 6 mantissa bits).
     private static int Float(int sign, int magnitude)
