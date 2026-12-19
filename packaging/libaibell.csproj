@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Managed audio decoders and container readers for .NET.</Description>
+    <Description>Audio decoders and container readers for .NET written entirely in C#, with no native codecs: FLAC, MP3, AAC, Opus, Vorbis, WMA, ALAC, WAV, AIFF, Sun audio, CAF, DSD, TTA, MIDI, SPC, Matroska/WebM, MP4 and more, decoded to float PCM with sample-exact seeking, gapless playback, tags and cover art.</Description>
+    <PackageTags>audio;decoder;codec;flac;mp3;aac;opus;vorbis;ogg;wma;alac;wav;aiff;dsd;midi;matroska;webm;mp4;tags;pcm;managed</PackageTags>
+    <PackageProjectUrl>https://github.com/tiglate/libaibell</PackageProjectUrl>
     <PackageLicenseExpression>MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/tiglate/libaibell</RepositoryUrl>
