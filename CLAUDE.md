@@ -111,7 +111,7 @@ Each format is its own assembly with a matching `tests/<Project>.Tests`. Some pr
 - **Shared helpers:** projects share helpers by linking source files, for example
   `<Compile Include="../Aibell.Audio.Wav.Tests/WavBuilder.cs" Link=... />`, not through a shared project.
 - **Optional tests:** some compare against FFmpeg run as an external process and are skipped when it is missing. Others call
-  `Assert.Ignore` unless an environment variable points at external material: `AIBELL_OPUS_VECTORS`, `AIBELL_SPC_SAMPLES`, `AIBELL_DSD_DIR`,
+  `Assert.Ignore` unless an environment variable points at external material: `AIBELL_OPUS_VECTORS`, `AIBELL_G726_VECTORS`, `AIBELL_SPC_SAMPLES`, `AIBELL_DSD_DIR`,
   `AIBELL_DST_DUMP`, `AIBELL_WMA_COMPARE_DIR` and others under the `AIBELL_` prefix.
 
 ## Documentation

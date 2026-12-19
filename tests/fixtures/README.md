@@ -166,6 +166,15 @@ the encrypted MP4 fixtures (`webm-opus-kid8.webm`: key ID `0011223344556677`).
 tone. Each has FFmpeg's own decode as `<name>.s16.gz`, and the decoders must match it sample for sample. FFmpeg writes the Yamaha files with a
 block size of 1024 bytes, which the decoder ignores: the stream has no block headers.
 
+The G.721 (0x0040) and G.723 (0x0014) files (`g72*`) hold FFmpeg's `adpcm_g726` codes at 32, 24 and 40 kbit/s, which FFmpeg writes only
+in its raw format 0x0045. `g72x-antex.py` rewraps them in the Antex layout of Microsoft's Multimedia Standards Update (sub-blocks of 8
+frames, most significant bit first, stereo built from two mono encodes, and in the `_aux` files 2 or 4 bytes of auxiliary data at the start
+of each block), and writes the codes themselves as `<name>.codes.gz`, one byte each in frame order. The tests decode those codes directly
+and require the WAVE file to decode the same. FFmpeg's G.726 decoder does not follow the Recommendation bit for bit: it drifts (51, 40 and
+17 dB from this decoder at 32, 24 and 40 kbit/s), and on the clipped tone some of its samples differ by nearly 65 536, so its decode of the plain mono files
+(`<name>.s16.gz`) only bounds the error. The arithmetic is checked against the G.726 Appendix II test sequences, which the ITU publishes
+but which are not committed here: set `AIBELL_G726_VECTORS` to the folder holding their `DISK1` (μ-law) and `DISK2` (A-law) folders.
+
 ## GSM 6.10 fixtures
 
 `gsm/` holds short GSM 6.10 WAVE files (Microsoft's 65-byte packing, format 0x0031) encoded by FFmpeg's `libgsm_ms` from synthetic signals by
