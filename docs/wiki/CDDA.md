@@ -10,8 +10,8 @@ Plays tracks straight off an audio CD by digital audio extraction.
 
 | | |
 | --- | --- |
-| **Classes** | `CddaDecoder`, `CdAudioReader`, `ICdAudioReader`, `CdTableOfContents`, `CdText` |
-| **Disc information** | table of contents, CD-Text, ISRCs, media catalog number (UPC/EAN) |
+| **Classes** | `CddaDecoder`, `CdAudioReader`, `ICdAudioReader`, `CdTableOfContents`, `CdText`, `CdSector` |
+| **Disc information** | table of contents, CD-Text, ISRCs, media catalog number (UPC/EAN), raw P–W sub-channel |
 | **Format** | 44.1 kHz, 16-bit, stereo; 2352-byte sectors, 75 per second |
 | **Platforms** | Linux (`/dev/sr0`, needs read access — usually the `cdrom` group) and Windows (`E:`) |
 | **Seeking** | exact, by sector |
@@ -50,7 +50,7 @@ performer (else the disc performer), the disc title as the album.
 
 | Query | Linux | Windows |
 | --- | --- | --- |
-| Catalog number | `CDROM_GET_MCN` | `IOCTL_CDROM_READ_Q_CHANNEL` |
+| Catalog number | READ SUB-CHANNEL through `SG_IO` | `IOCTL_CDROM_READ_Q_CHANNEL` |
 | ISRC | READ SUB-CHANNEL through `SG_IO` | `IOCTL_CDROM_READ_Q_CHANNEL` |
 | CD-Text | READ TOC/PMA/ATIP format 5 through `SG_IO` | `IOCTL_CDROM_READ_TOC_EX` (CD-Text format) |
 
@@ -58,8 +58,28 @@ performer (else the disc performer), the disc title as the album.
 still all that is needed. On Linux the audio itself is read the same way, with READ CD, rather than with the `CDROMREADAUDIO` ioctl: after
 one failed read that ioctl drops to one frame per command until the drive is reconnected, which makes a rip of a scratched disc crawl.
 
-Drives find an ISRC by scanning the sub-channel, and some now and then answer with the previous track's. `ReadIsrc` therefore asks until two
-answers in a row agree (at most five times) and returns null if they never do.
+Drives find these codes by scanning the Q sub-channel, and their answers are not always right. On the drive tested, about one answer in
+four said that a disc with a catalog number had none, and the ISRC of the track before came back now and then — on one track more often
+than its own, sometimes several times in a row. Both queries therefore ask up to 16 times and keep a code once it has three answers and at
+least twice as many as any other; absent answers are no votes. `ReadIsrc` also leaves out answers that repeat the previous track's ISRC
+(one recording has one code, so two tracks in a row cannot share it), which it reads first unless the track before was the last one read:
+reading the tracks in order asks for each once. Each answer takes the drive a scan of 30 to 300 ms. Linux does not use `CDROM_GET_MCN`,
+which copies the digits without checking that the drive found them and so reports thirteen zeros as often as the number.
+
+## Raw sub-channel
+
+```csharp
+byte[] audio = new byte[CddaDecoder.SectorBytes], sub = new byte[CdSector.SubChannelBytes], q = new byte[CdSector.ChannelBytes];
+drive.ReadSectorsWithSubChannel(lba, 1, audio, sub);
+CdSector.ExtractChannel(sub, 1, q);                  // channel Q: control/ADR, track, index, times, CRC
+```
+
+`ReadSectorsWithSubChannel` returns each sector's audio with its 96 bytes of raw P–W sub-channel: each byte holds one bit of each channel,
+P in bit 7 to W in bit 0. `CdSector.ExtractChannel` gathers one channel into 12 bytes. The R–W channels (CD+G graphics) come as on the
+disc, interleaved and without error correction; the library does not decode them. Raw Q is not corrected either, and its CRC is not
+checked: on the drive tested, two of 18 frames read came back damaged, both in an area of the disc that read differently each time. Linux reads it with READ CD (sub-channel selection 001b);
+Windows with `IOCTL_CDROM_RAW_READ` in `RawWithSubCode` mode, untested on a drive. On the Linux drive tested, the Q sub-channel's absolute
+time matched the sector asked for exactly, at the start, the middle, a track change and the end of the disc.
 
 ## Scratches
 
@@ -106,6 +126,7 @@ flowchart LR
 | `MaximumReads` | 16 | reads of one sector before it is reported as suspect |
 | `CacheDefeatSectors` | 2,048 | sectors read at the other end of the disc before the second pass and each round of re-reads (0: none) |
 | `WindowSectors` | 1,024 | sectors read and compared at once |
+| `UseErrorPointers` | false | trust the drive's C2 error pointers instead of comparing copies (Linux) |
 
 Re-reads go in rounds: the sectors of a window that are still in doubt are read again together, after one cache-defeat read, so a scratched
 window costs one far seek per round instead of one per sector.
@@ -115,6 +136,21 @@ and counted in `CdRipReport.EdgeFrames`. On a disc with a data session after the
 reported as suspect instead. Check the sign of a read offset with a disc whose correct audio is known: a drive whose audio starts 6
 frames early needs +6. `Crc32` is the CRC-32 of the bytes written, so two rips can be compared. Copies that agree show
 that the drive gave the same audio each time, not that it is the disc's: that takes a comparison with other copies, such as AccurateRip.
+
+### C2 error pointers
+
+With `UseErrorPointers`, each sector is read once with its C2 error pointers (`ICdAudioReader.ReadSectorsWithErrorPointers`): one bit per
+byte that the drive's error correction could not correct. A sector the drive reports clean is accepted; a flagged one is read again, after
+a cache-defeat read, until a read comes back clean or `MaximumReads` runs out, when it is suspect and keeps its most frequent copy.
+`MinimumMatches` does not apply. The Linux reader asks the drive's capabilities page (MODE SENSE, page 2Ah) whether it reports C2 errors and
+throws `NotSupportedException` if not; the Windows reader does not read them, since the layout of its `RawWithC2` modes is not documented.
+
+C2 mode is only as good as the drive's reporting. On the drive tested, on a disc with an area that read differently each time, every read
+the drive reported clean gave the same bytes as every other clean read of that sector (120 sectors, six reads each), and the flagged reads
+were the ones that differed. A 2:56 track it read cleanly took 59 seconds in C2 mode and 3 minutes 42 seconds comparing copies, with the
+same CRC, and both rips matched AccurateRip. C2 mode saves nothing where most reads are flagged: on another track of that disc, the drive
+flagged 87% of the sectors in one pass, and the rip had not finished after 50 minutes. A disc in that state needs cleaning, or a better
+drive, whichever mode is used.
 
 ## AccurateRip
 
@@ -173,12 +209,14 @@ Implement `ICdAudioReader.ReadSectors` to play from an image file, a network dri
 
 ## Limitations
 
-- Raw sub-channel data (P–W, such as CD+G graphics) is not read. CD-Text in MS-JIS is skipped, and the CD-Text CRC is not checked.
+- R–W sub-channel data (CD+G graphics) is read raw but not decoded, and the Q sub-channel's CRC is not checked. CD-Text in MS-JIS is
+  skipped, and the CD-Text CRC is not checked.
 - Pre-emphasis is reported (`CdTrack.HasPreEmphasis`) but not undone.
 - The Windows reader has not run against a real drive: only its parsing, struct layouts and constants are tested. The Linux reader has
-  read a disc's table of contents and ISRCs and made a secure rip that AccurateRip verified; the catalog number and CD-Text were only seen
-  absent.
-- No C2 error pointers, so every sector is read at least twice. Whether the cache-defeat reads empty a drive's cache depends on the drive.
+  read tables of contents, ISRCs, a catalog number, CD-Text and the raw sub-channel, and made secure rips, with and without C2 error
+  pointers, that AccurateRip verified.
+- C2 error pointers are read on Linux only. C2 mode has been checked on one drive; another drive's C2 reporting may be less reliable.
+  Whether the cache-defeat reads empty a drive's cache depends on the drive.
 - AccurateRip results are not submitted. The key of an Enhanced CD ends at the last audio track; whether the database uses that end or the
   disc's lead-out is not confirmed. On a disc that starts with a data track, the first and last audio tracks are taken as the checksums'
   first and last.

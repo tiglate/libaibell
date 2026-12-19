@@ -95,7 +95,7 @@ That's the whole model. `AudioDecoders.Open` also takes a `Stream`. To skip dete
 | **ALAC** | `.m4a` `.caf` | 16/20/24/32-bit, up to 8 channels, in MP4 (edit lists, iTunes tags and cover art, Common Encryption) and CAF |
 | **TTA** | `.tta` | including password-protected files; ID3 and APE tags |
 | **DSD** | `.dsf` `.dff` | DSF, DSDIFF and DST-compressed DSDIFF to PCM, DoP or native DSD; ID3 and DIIN tags, markers |
-| **Audio CD** | a disc drive | digital extraction and secure rips (re-reads, read offset, AccurateRip lookup and verification), TOC, CD-Text, ISRCs, catalog number; Linux and Windows |
+| **Audio CD** | a disc drive | digital extraction and secure rips (re-reads or, on Linux, C2 error pointers; read offset; AccurateRip lookup and verification), TOC, CD-Text, ISRCs, catalog number, raw sub-channel; Linux and Windows |
 
 ### 🟠 Lossy
 

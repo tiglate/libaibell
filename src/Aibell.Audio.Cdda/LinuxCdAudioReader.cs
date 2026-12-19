@@ -7,9 +7,10 @@ namespace Aibell.Audio.Cdda;
 /// Audio extraction on Linux from the drive's device node (the user must be in the <c>cdrom</c> group). Audio is read with the READ CD command
 /// of SCSI MMC sent through <c>SG_IO</c> (scsi/sg.h), which the kernel allows on a device opened for reading only, rather than with the
 /// <c>CDROMREADAUDIO</c> ioctl: after one failed read, that ioctl falls back to reading one frame per command until the drive is reconnected,
-/// which makes every later read many times slower. The table of contents comes from <c>CDROMREADTOCHDR</c> / <c>CDROMREADTOCENTRY</c> and the
-/// media catalog number from <c>CDROM_GET_MCN</c> (linux/cdrom.h). ISRCs and CD-Text have no ioctl of their own either: they are read with READ
-/// SUB-CHANNEL and READ TOC/PMA/ATIP.
+/// which makes every later read many times slower. The table of contents comes from <c>CDROMREADTOCHDR</c> / <c>CDROMREADTOCENTRY</c>
+/// (linux/cdrom.h). The media catalog number, ISRCs and CD-Text are read with READ SUB-CHANNEL and READ TOC/PMA/ATIP: <c>CDROM_GET_MCN</c> copies
+/// the digits without looking at the MCVAL bit, so it reports thirteen zeros whenever the drive has not yet found the number in the Q sub-channel.
+/// C2 error pointers and the raw P–W sub-channel come with the audio, from the same READ CD command.
 /// </summary>
 internal sealed unsafe partial class LinuxCdAudioReader : ICdAudioReader
 {
@@ -18,12 +19,16 @@ internal sealed unsafe partial class LinuxCdAudioReader : ICdAudioReader
     private const uint CdromReadTocEntry = 0x5306;
     private const byte CdromLeadOut = 0xAA;
     private const byte CdromLba = 0x01;
-    private const uint CdromGetMcn = 0x5311;
     private const uint SgIo = 0x2285;
     private const int SgDxferFromDev = -3;
-    private const byte ReadSubChannel = 0x42, ReadTocPmaAtip = 0x43, ReadCd = 0xBE;
-    // The sectors one READ CD asks for: about 61 KB, within what USB and SATA bridges transfer in one command.
+    private const byte ReadSubChannel = 0x42, ReadTocPmaAtip = 0x43, ReadCdOpcode = 0xBE, ModeSense10 = 0x5A;
+    // The sectors one READ CD asks for: about 61 KB, within what USB and SATA bridges transfer in one command (64 KiB).
     internal const int MaxSectorsPerCommand = 26;
+    // With the 294 bytes of C2 error pointers (2,646 bytes a sector) and with the 96 of raw sub-channel (2,448), fewer fit in 64 KiB.
+    internal const int MaxErrorPointerSectorsPerCommand = 24;
+    internal const int MaxSubChannelSectorsPerCommand = 26;
+    // READ CD byte 9: user data (0x10), with the C2 error bits (0x02, error field 01b: 294 bytes). Byte 10: raw P–W sub-channel (001b).
+    internal const byte UserData = 0x10, UserDataAndC2 = 0x12, RawSubChannel = 0x01;
     private const uint ReadTimeoutMs = 30_000;
     private const int SubChannelBytes = 24;
     // 8 blocks of 256 packs of 18 bytes, after the 4-byte header.
@@ -33,12 +38,36 @@ internal sealed unsafe partial class LinuxCdAudioReader : ICdAudioReader
     // A drive left at full speed is loud and no more accurate; playback needs 1x, so a few times that leaves room for re-reads.
     private const int PlaybackSpeed = 4;
 
+    private const int OpenReadOnlyNonBlocking = 0x800;
+
     private readonly SafeFileHandle handle;
+    private (int Track, string? Isrc) lastIsrc;
+    private bool? errorPointers;
+    // Reads with C2 error pointers or sub-channel, before they are split: one command's worth, at most 64 KiB.
+    private byte[]? extraBuffer;
 
     public LinuxCdAudioReader(string device)
     {
-        handle = File.OpenHandle(device, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        handle = OpenDevice(device);
         _ = SelectSpeed(handle, CdromSelectSpeed, PlaybackSpeed);
+    }
+
+    // The CD-ROM driver checks for a readable disc when the device is opened, and .NET has no exception for the ENOMEDIUM it fails with
+    // ("Unknown error"). Opened without blocking (O_NONBLOCK), the driver skips that check: when that works and the plain open did not, the
+    // node is a drive with no disc it can read.
+    private static SafeFileHandle OpenDevice(string device)
+    {
+        try
+        {
+            return File.OpenHandle(device, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        }
+        catch (IOException exception) when (exception is not (FileNotFoundException or DirectoryNotFoundException))
+        {
+            int fd = OpenNative(device, OpenReadOnlyNonBlocking);
+            if (fd < 0) throw;
+            _ = CloseNative(fd);
+            throw new IOException("There is no disc in the drive, or the drive cannot read it.", exception);
+        }
     }
 
     /// <summary><c>struct cdrom_tochdr</c>: the first and last track numbers.</summary>
@@ -117,22 +146,19 @@ internal sealed unsafe partial class LinuxCdAudioReader : ICdAudioReader
 
     public string? ReadMediaCatalogNumber()
     {
-        // struct cdrom_mcn: 13 ASCII digits and a NUL.
-        byte* mcn = stackalloc byte[14];
-        if (McnIoctl(handle, CdromGetMcn, mcn) != 0)
-        {
-            if (Marshal.GetLastPInvokeError() == NoMedium) throw new IOException("There is no disc in the drive.");
-            return null;
-        }
-        return CdText.Validate(new ReadOnlySpan<byte>(mcn, 13), isrc: false);
+        byte[] response = new byte[SubChannelBytes];
+        return CdText.ReadAgreed(() => Scsi(McnCommand(), response) ? CdText.ParseSubChannel(response, isrc: false) : null);
     }
+
+    /// <summary>READ SUB-CHANNEL: SubQ (byte 2, 0x40), format 2 (media catalog number), the allocation length (bytes 7–8).</summary>
+    internal static byte[] McnCommand() => [ReadSubChannel, 0, 0x40, 2, 0, 0, 0, 0, SubChannelBytes, 0];
 
     public string? ReadIsrc(int track)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(track, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(track, 99);
         byte[] response = new byte[SubChannelBytes];
-        return CdText.ReadAgreed(() => Scsi(IsrcCommand(track), response) ? CdText.ParseSubChannel(response, isrc: true) : null);
+        return CdText.ReadIsrc(t => Scsi(IsrcCommand(t), response) ? CdText.ParseSubChannel(response, isrc: true) : null, track, ref lastIsrc);
     }
 
     /// <summary>READ SUB-CHANNEL: SubQ (byte 2, 0x40), format 3 (ISRC), the track (byte 6), the allocation length (bytes 7–8).</summary>
@@ -166,8 +192,22 @@ internal sealed unsafe partial class LinuxCdAudioReader : ICdAudioReader
     /// READ CD for audio: expected sector type CD-DA (byte 1, 001 in bits 2–4), the LBA (bytes 2–5) and the sector count (bytes 6–8),
     /// big-endian, and only the 2,352 bytes of user data (byte 9, 0x10), without sub-channel.
     /// </summary>
-    internal static byte[] ReadCdCommand(int lba, int count) =>
-        [ReadCd, 0x04, (byte)(lba >> 24), (byte)(lba >> 16), (byte)(lba >> 8), (byte)lba, (byte)(count >> 16), (byte)(count >> 8), (byte)count, 0x10, 0, 0];
+    internal static byte[] ReadCdCommand(int lba, int count, byte fields = UserData, byte subChannel = 0) =>
+        [ReadCdOpcode, 0x04, (byte)(lba >> 24), (byte)(lba >> 16), (byte)(lba >> 8), (byte)lba, (byte)(count >> 16), (byte)(count >> 8), (byte)count, fields, subChannel, 0];
+
+    /// <summary>MODE SENSE (10) of the CD capabilities page (0x2A), current values, the allocation length in bytes 7–8.</summary>
+    internal static byte[] CapabilitiesCommand(int length) => [ModeSense10, 0x08, 0x2A, 0, 0, 0, 0, (byte)(length >> 8), (byte)length, 0];
+
+    /// <summary>
+    /// Whether a MODE SENSE (10) response of the capabilities page says the drive returns C2 error pointers: after the 8-byte mode parameter
+    /// header (whose bytes 6–7 give the length of the block descriptors that follow it), byte 5 of the page, bit 4 ("C2 Pointers are supported").
+    /// </summary>
+    internal static bool SupportsErrorPointers(ReadOnlySpan<byte> response)
+    {
+        if (response.Length < 8) return false;
+        int page = 8 + (response[6] << 8 | response[7]);
+        return response.Length > page + 5 && (response[page] & 0x3F) == 0x2A && (response[page + 5] & 0x10) != 0;
+    }
 
     /// <summary>True when the sense data says the drive has no disc (sense key 2, NOT READY, with additional sense code 0x3A).</summary>
     internal static bool NoDisc(ReadOnlySpan<byte> sense) => sense.Length >= 13 && (sense[2] & 0x0F) == 2 && sense[12] == 0x3A;
@@ -186,15 +226,18 @@ internal sealed unsafe partial class LinuxCdAudioReader : ICdAudioReader
         return Scsi(CdTextCommand(length), response) ? CdText.Parse(response) : null;
     }
 
-    // Sends a command that reads data. False when the drive refused it (a disc without CD-Text answers with CHECK CONDITION).
+    // Sends a command that reads data. False when the drive refused it (a disc without CD-Text answers with CHECK CONDITION); a drive with
+    // no disc answers with CHECK CONDITION too, and its sense data says so.
     private bool Scsi(ReadOnlySpan<byte> command, Span<byte> response)
     {
-        byte* sense = stackalloc byte[32];
+        Span<byte> sense = stackalloc byte[32];
         fixed (byte* cdb = command)
         fixed (byte* data = response)
+        fixed (byte* senseData = sense)
         {
-            SgIoHeader io = Request(cdb, command.Length, data, response.Length, sense);
+            SgIoHeader io = Request(cdb, command.Length, data, response.Length, senseData);
             if (SgIoIoctl(handle, SgIo, ref io) != 0) throw Failure("The drive did not take the command.");
+            if (NoDisc(sense)) throw new IOException("There is no disc in the drive.");
             return Succeeded(io);
         }
     }
@@ -202,27 +245,81 @@ internal sealed unsafe partial class LinuxCdAudioReader : ICdAudioReader
     public bool ReadSectors(int lba, int count, Span<byte> destination)
     {
         if (destination.Length < count * CddaDecoder.SectorBytes) throw new ArgumentException("The buffer is too small.", nameof(destination));
-        Span<byte> command = stackalloc byte[12];
-        Span<byte> sense = stackalloc byte[32];
         for (int done = 0; done < count;)
         {
             int n = Math.Min(MaxSectorsPerCommand, count - done);
-            ReadCdCommand(lba + done, n).CopyTo(command);
-            sense.Clear();
-            Span<byte> part = destination.Slice(done * CddaDecoder.SectorBytes, n * CddaDecoder.SectorBytes);
-            fixed (byte* cdb = command)
-            fixed (byte* data = part)
-            fixed (byte* senseData = sense)
-            {
-                SgIoHeader io = Request(cdb, command.Length, data, part.Length, senseData);
-                io.Timeout = ReadTimeoutMs;
-                if (SgIoIoctl(handle, SgIo, ref io) != 0) throw Failure("The drive did not take the read command.");
-                if (NoDisc(sense)) throw new IOException("There is no disc in the drive.");
-                if (!Succeeded(io) || io.Resid != 0) return false;
-            }
+            if (!ReadCd(lba + done, n, UserData, 0, destination.Slice(done * CddaDecoder.SectorBytes, n * CddaDecoder.SectorBytes))) return false;
             done += n;
         }
         return true;
+    }
+
+    public bool ReadSectorsWithErrorPointers(int lba, int count, Span<byte> destination, Span<byte> errorPointers)
+    {
+        if (destination.Length < count * CddaDecoder.SectorBytes) throw new ArgumentException("The buffer is too small.", nameof(destination));
+        if (errorPointers.Length < count * CdSector.ErrorPointerBytes) throw new ArgumentException("The buffer is too small.", nameof(errorPointers));
+        this.errorPointers ??= ReadSupportsErrorPointers();
+        if (this.errorPointers is null) return false;
+        if (this.errorPointers == false) throw new NotSupportedException("The drive does not report C2 error pointers.");
+        const int Stride = CddaDecoder.SectorBytes + CdSector.ErrorPointerBytes;
+        byte[] buffer = extraBuffer ??= new byte[64 * 1024];
+        for (int done = 0; done < count;)
+        {
+            int n = Math.Min(MaxErrorPointerSectorsPerCommand, count - done);
+            if (!ReadCd(lba + done, n, UserDataAndC2, 0, buffer.AsSpan(0, n * Stride))) return false;
+            CdSector.Split(buffer.AsSpan(0, n * Stride), CdSector.ErrorPointerBytes, destination[(done * CddaDecoder.SectorBytes)..],
+                errorPointers[(done * CdSector.ErrorPointerBytes)..]);
+            done += n;
+        }
+        return true;
+    }
+
+    public bool ReadSectorsWithSubChannel(int lba, int count, Span<byte> destination, Span<byte> subChannel)
+    {
+        if (destination.Length < count * CddaDecoder.SectorBytes) throw new ArgumentException("The buffer is too small.", nameof(destination));
+        if (subChannel.Length < count * CdSector.SubChannelBytes) throw new ArgumentException("The buffer is too small.", nameof(subChannel));
+        const int Stride = CddaDecoder.SectorBytes + CdSector.SubChannelBytes;
+        byte[] buffer = extraBuffer ??= new byte[64 * 1024];
+        for (int done = 0; done < count;)
+        {
+            int n = Math.Min(MaxSubChannelSectorsPerCommand, count - done);
+            if (!ReadCd(lba + done, n, UserData, RawSubChannel, buffer.AsSpan(0, n * Stride))) return false;
+            CdSector.Split(buffer.AsSpan(0, n * Stride), CdSector.SubChannelBytes, destination[(done * CddaDecoder.SectorBytes)..],
+                subChannel[(done * CdSector.SubChannelBytes)..]);
+            done += n;
+        }
+        return true;
+    }
+
+    // Whether the drive reports C2 errors, or null when it did not answer (the first command after a disc change can fail with UNIT
+    // ATTENTION): asked twice, and asked again at the next read when both fail.
+    private bool? ReadSupportsErrorPointers()
+    {
+        Span<byte> response = stackalloc byte[64];
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            response.Clear();
+            if (Scsi(CapabilitiesCommand(response.Length), response)) return SupportsErrorPointers(response);
+        }
+        return null;
+    }
+
+    // One READ CD of `count` sectors into `destination`, which holds exactly what the fields asked for give.
+    private bool ReadCd(int lba, int count, byte fields, byte subChannel, Span<byte> destination)
+    {
+        Span<byte> command = stackalloc byte[12];
+        Span<byte> sense = stackalloc byte[32];
+        ReadCdCommand(lba, count, fields, subChannel).CopyTo(command);
+        fixed (byte* cdb = command)
+        fixed (byte* data = destination)
+        fixed (byte* senseData = sense)
+        {
+            SgIoHeader io = Request(cdb, command.Length, data, destination.Length, senseData);
+            io.Timeout = ReadTimeoutMs;
+            if (SgIoIoctl(handle, SgIo, ref io) != 0) throw Failure("The drive did not take the read command.");
+            if (NoDisc(sense)) throw new IOException("There is no disc in the drive.");
+            return Succeeded(io) && io.Resid == 0;
+        }
     }
 
     public void Dispose() => handle.Dispose();
@@ -233,8 +330,11 @@ internal sealed unsafe partial class LinuxCdAudioReader : ICdAudioReader
     [LibraryImport("libc", EntryPoint = "ioctl", SetLastError = true)]
     private static partial int TocEntryIoctl(SafeFileHandle fd, nuint request, ref TocEntry argument);
 
-    [LibraryImport("libc", EntryPoint = "ioctl", SetLastError = true)]
-    private static partial int McnIoctl(SafeFileHandle fd, nuint request, byte* mcn);
+    [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int OpenNative(string path, int flags);
+
+    [LibraryImport("libc", EntryPoint = "close")]
+    private static partial int CloseNative(int fd);
 
     [LibraryImport("libc", EntryPoint = "ioctl", SetLastError = true)]
     private static partial int SgIoIoctl(SafeFileHandle fd, nuint request, ref SgIoHeader argument);
