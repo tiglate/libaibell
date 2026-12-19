@@ -15,8 +15,9 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 
 ## WAV / RF64 — `Aibell.Audio.Wav`
 
-- [ ] 🎵 Other compressed format tags (for example G.721/G.723 ADPCM, Yamaha ADPCM, TrueSpeech) are refused: no available source gives
-      their WAVE packing or, for Yamaha, the algorithm.
+- [ ] 🎵 Other compressed format tags (for example raw G.726, TrueSpeech) are refused. G.726 itself is decoded (for G.721 and G.723), but
+      RFC 2361 registers WAVE_FORMAT_G726_ADPCM (0x0064) without its packing, and 0x0045 is only known from the files FFmpeg writes. TrueSpeech
+      stays blocked: Microsoft's Multimedia Standards Update calls its data format proprietary.
 
 ## AIFF / AIFF-C — `Aibell.Audio.Aiff`
 
@@ -148,7 +149,7 @@ estimates are rough and were made without prototyping.
 | 17 | Square-wave and note commands in `snd ` resources | MACE | S | ★ | N | Plays the Simple Beep and similar system sounds. Not yet checked whether Inside Macintosh: Sound defines the synthesizer output exactly enough |
 | 18 | Soft pedal (CC 67) and NRPNs | MIDI | S | ★ | N | Blocked: no source gives the soft pedal's effect or the GS/XG NRPN tables |
 | 19 | Portamento over a documented curve | MIDI | S | ★ | N | Blocked: no Roland or Yamaha document; the straight-line glide uses measured times |
-| 20 | Yamaha, G.721 and G.723 ADPCM, TrueSpeech | WAV | S each | ★ | N | Blocked: G.726 covers the codec only; no available source gives the WAVE packing, Yamaha's algorithm or TrueSpeech |
+| 20 | Raw G.726 (0x0045, 0x0064) and TrueSpeech | WAV | S each | ★ | N | Blocked: no source found for the raw G.726 packing (RFC 2361 only registers 0x0064; the codec exists), and TrueSpeech's data format is proprietary |
 | 21 | C2 error pointers in secure rip | CDDA | M | ★★ | Y | Would avoid reading every sector twice (a 3:45 track takes about 11 minutes) |
 | 22 | Fraunhofer Original File Length (OFL) data | MP3 | M | ★★ | N | Blocked: AES Convention Paper 5830 is not available. Gives gapless playback of Fraunhofer files |
 | 23 | zlib, bzlib and LZO1X content compression | Matroska | M | ★ | N | zlib must inflate into a reused buffer to keep `Read` allocation-free; bzlib and LZO need decoders of their own. zlib alone: Y (RFC 1950/1951); bzlib and LZO1X have no specification |

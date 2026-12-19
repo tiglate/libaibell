@@ -6,12 +6,14 @@ namespace Aibell.Audio.Wav;
 
 /// <summary>
 /// RIFF/WAVE and RF64 reader: integer PCM (8 to 32 bits), IEEE float (32 and 64 bits), A-law and mu-law, including
-/// WAVE_FORMAT_EXTENSIBLE, the 4-bit IMA ADPCM (0x0011) and Microsoft ADPCM (0x0002) block codecs, and GSM 6.10 (0x0031). Works on forward-only streams (an
+/// WAVE_FORMAT_EXTENSIBLE, the 4-bit IMA ADPCM (0x0011), Microsoft ADPCM (0x0002) and Yamaha ADPCM (0x0020) codecs, CCITT G.721 (0x0040) and
+/// G.723 (0x0014) ADPCM, and GSM 6.10 (0x0031). Works on forward-only streams (an
 /// unknown data size runs to the end of the stream) and seeks exactly when the stream can seek (GSM 6.10 from a decoder state saved while
 /// decoding or by a background scan of the file, see Gsm610SeekPoints; only far past every saved state after a pre-roll of 64 blocks, which a
 /// steady periodic tone never catches up from). Format reference: Microsoft's WAVE format
-/// documentation and multimedia format notes, EBU Tech 3306 (RF64), ITU-T G.711, the IMA ADPCM recommended practice and ETSI EN 300 961
-/// (GSM 06.10).
+/// documentation and multimedia format notes, Microsoft's Multimedia Standards Update (rev. 3.0, April 1994), EBU Tech 3306 (RF64), ITU-T
+/// G.711, ITU-T G.726 (G.721 and G.723), the IMA ADPCM recommended practice, Yamaha's Y8950 Application Manual (Yamaha ADPCM) and ETSI
+/// EN 300 961 (GSM 06.10).
 /// </summary>
 public sealed class WavDecoder : IAudioDecoder, IAudioTagSource
 {
@@ -337,6 +339,24 @@ public sealed class WavDecoder : IAudioDecoder, IAudioTagSource
             gsm.ScanLater(stream, dataStart, known ? dataLength : -1);
             return new WavDecoder(stream, sampleRate, channels, align, default, dataStart, dataLength, known, gsm, factFrames);
         }
+        if (tag == YamahaAdpcmTag)
+        {
+            if (bits != 4 || channels > 2) throw new NotSupportedException("Only 4-bit mono or stereo Yamaha ADPCM is supported.");
+            long dataBytes = known ? dataLength : StreamLength.TryGet(stream, out long length) ? Math.Max(0, length - dataStart) : -1;
+            YamahaAdpcmCodec yamaha = new(channels, dataBytes);
+            return new WavDecoder(stream, sampleRate, channels, yamaha.BlockBytes, default, dataStart, dataLength, known, yamaha, factFrames);
+        }
+        if (tag is G721Tag or G723Tag)
+        {
+            if ((tag == G721Tag ? bits != 4 : bits is not (3 or 5)) || channels > 2)
+                throw new NotSupportedException($"WAVE format {tag} with {bits} bits per sample and {channels} channels is not supported.");
+            int extension = format.Length >= 18 ? Math.Min(BinaryPrimitives.ReadUInt16LittleEndian(format.AsSpan(16)), format.Length - 18) : 0;
+            int aux = extension >= 2 ? BinaryPrimitives.ReadUInt16LittleEndian(format.AsSpan(18)) : 0;
+            if (align > 65536 || G72xWavCodec.FramesFor(align, aux, channels, bits) < 1) throw new InvalidDataException("The G.721/G.723 block size is invalid.");
+            long dataBytes = known ? dataLength : StreamLength.TryGet(stream, out long length) ? Math.Max(0, length - dataStart) : -1;
+            G72xWavCodec g72x = new(channels, bits, align, aux, dataBytes);
+            return new WavDecoder(stream, sampleRate, channels, align, default, dataStart, dataLength, known, g72x, factFrames);
+        }
         if (tag is ImaAdpcmTag or MsAdpcmTag)
         {
             BlockCodec codec = AdpcmCodec(tag, channels, align, bits, format);
@@ -362,6 +382,9 @@ public sealed class WavDecoder : IAudioDecoder, IAudioTagSource
 
     private const ushort MsAdpcmTag = 0x0002;
     private const ushort ImaAdpcmTag = 0x0011;
+    private const ushort G723Tag = 0x0014;
+    private const ushort YamahaAdpcmTag = 0x0020;
+    private const ushort G721Tag = 0x0040;
     private const ushort Gsm610Tag = 0x0031;
 
     // The 4-bit ADPCM formats: blockAlign is the block size; the format chunk extension gives the frames per block (and, for Microsoft ADPCM,
