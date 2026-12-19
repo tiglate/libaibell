@@ -13,6 +13,9 @@
     <None Include="../fixtures/gsm/*" Link="fixtures/gsm/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Aibell.Audio.Aiff.Tests/FFmpegPcm.cs" Link="Shared/FFmpegPcm.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/Aibell.Audio.Wav/Aibell.Audio.Wav.csproj" />
   </ItemGroup>
   <ItemGroup>
