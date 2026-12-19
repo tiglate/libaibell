@@ -4,7 +4,7 @@ using System.IO.Compression;
 namespace Aibell.Audio.Wav.Tests;
 
 /// <summary>
-/// IMA ADPCM (0x0011) and Microsoft ADPCM (0x0002) against FFmpeg's own decode of FFmpeg-encoded files (tests/fixtures/generate-adpcm.sh).
+/// IMA ADPCM (0x0011), Microsoft ADPCM (0x0002) and Yamaha ADPCM (0x0020) against FFmpeg's own decode of FFmpeg-encoded files (tests/fixtures/generate-adpcm.sh).
 /// ADPCM decoding is integer arithmetic, so every sample must match; the reference holds whole blocks, the decoder stops at the fact length.
 /// </summary>
 public class WavAdpcmTests
@@ -51,6 +51,9 @@ public class WavAdpcmTests
     [TestCase("ms_stereo_22k.wav", 2, 22050)]
     [TestCase("ms_mono_11k.wav", 1, 11025)]
     [TestCase("ms_loud_8k.wav", 1, 8000)]
+    [TestCase("yamaha_stereo_22k.wav", 2, 22050)]
+    [TestCase("yamaha_mono_11k.wav", 1, 11025)]
+    [TestCase("yamaha_loud_8k.wav", 1, 8000)]
     public void Decoding_MatchesTheReferenceSampleForSample(string name, int channels, int rate)
     {
         byte[] file = File.ReadAllBytes(FixturePath(name));
@@ -63,6 +66,8 @@ public class WavAdpcmTests
 
     [TestCase("ima_stereo_22k.wav")]
     [TestCase("ms_mono_11k.wav")]
+    [TestCase("yamaha_stereo_22k.wav")]
+    [TestCase("yamaha_mono_11k.wav")]
     public void Seek_IsExactInsideAndAcrossBlocks(string name)
     {
         short[] reference = Reference(name);
@@ -82,6 +87,7 @@ public class WavAdpcmTests
 
     [TestCase("ima_stereo_22k.wav")]
     [TestCase("ms_stereo_22k.wav")]
+    [TestCase("yamaha_stereo_22k.wav")]
     public void ForwardOnlyStream_DecodesTheSame(string name)
     {
         byte[] file = File.ReadAllBytes(FixturePath(name));
@@ -145,6 +151,43 @@ public class WavAdpcmTests
     }
 
     [Test]
+    public void YamahaCodes_FollowTheY8950Recurrence()
+    {
+        // Codes 7, 0, 15, 8 (low nibble first) from predictor 0 and step 127: the difference is ((2·magnitude + 1)·step) >> 3 and the step
+        // scales by 230, 307, 409, 512 or 614 / 256. Code 7 adds 1905 >> 3 = 238, step 304; code 0 adds 304 >> 3 = 38, step 273; code 15
+        // subtracts 4095 >> 3 = 511, step 654; code 8 subtracts 654 >> 3 = 81.
+        byte[] data = [0x07, 0x8F];
+        using (WavDecoder mono = WavDecoder.Open(new MemoryStream(Adpcm(0x20, 1, 1, data, extension: []))))
+            Assert.That(DecodeAll(mono).Select(v => (short)(v * 32768)), Is.EqualTo(new short[] { 238, 276, -235, -316 }));
+        // In stereo the codes alternate: left 7 then 15 (238, then 238 − (15·304 >> 3) = −332), right 0 then 8 (+15, step 127 at its floor,
+        // then −15).
+        using WavDecoder stereo = WavDecoder.Open(new MemoryStream(Adpcm(0x20, 2, 1, data, extension: [])));
+        Assert.That(DecodeAll(stereo).Select(v => (short)(v * 32768)), Is.EqualTo(new short[] { 238, 15, -332, 0 }));
+    }
+
+    [Test]
+    public void YamahaSeek_ResumesFromSavedStatesExactly()
+    {
+        // 200 000 frames of random codes, far longer than the 16 384 frames between saved states: every seek, forward or back, must land on
+        // the samples of a decode from the start.
+        byte[] data = new byte[100_000];
+        new Random(11).NextBytes(data);
+        byte[] file = Adpcm(0x20, 1, 1, data, extension: []);
+        using WavDecoder whole = WavDecoder.Open(new MemoryStream(file));
+        short[] reference = [.. DecodeAll(whole, 4096).Select(v => (short)(v * 32768))];
+        Assert.That(reference, Has.Length.EqualTo(200_000));
+        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(file));
+        float[] buffer = new float[500];
+        foreach (long frame in new long[] { 150_000, 16_383, 16_384, 70_001, 199_990, 0, 33_000, 120_000 })
+        {
+            Assert.That(decoder.Seek(frame), Is.True);
+            int got = decoder.Read(buffer, 500);
+            Assert.That(got, Is.EqualTo((int)Math.Min(500, 200_000 - frame)), $"frame {frame}");
+            AssertMatches(buffer[..got], reference, (int)frame);
+        }
+    }
+
+    [Test]
     public void DamagedOrUnsupportedAdpcm_IsRefusedClearly()
     {
         byte[] block = [0, 0, 89, 0, 0x11, 0x11, 0x11, 0x11];
@@ -156,13 +199,16 @@ public class WavAdpcmTests
         byte[] ms = [7, 16, 0, 0, 0, 0, 0, 0];
         using (WavDecoder decoder = WavDecoder.Open(new MemoryStream(Adpcm(2, 1, 8, ms, extension: [4, 0, 1, 0, 0, 1, 0, 0]))))
             Assert.Throws<InvalidDataException>(() => decoder.Read(new float[16], 16));
+        Assert.Throws<NotSupportedException>(() => WavDecoder.Open(new MemoryStream(Adpcm(0x20, 1, 1, [0x11], extension: [], bits: 3))));
+        Assert.Throws<NotSupportedException>(() => WavDecoder.Open(new MemoryStream(Adpcm(0x20, 3, 1, [0x11, 0x11, 0x11], extension: []))));
     }
 
-    [Test]
+    [TestCase("ms_stereo_22k.wav")]
+    [TestCase("yamaha_stereo_22k.wav")]
     [Retry(3)]
-    public void Decoding_AllocatesNothing()
+    public void Decoding_AllocatesNothing(string name)
     {
-        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(File.ReadAllBytes(FixturePath("ms_stereo_22k.wav"))));
+        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(File.ReadAllBytes(FixturePath(name))));
         float[] buffer = new float[2 * 512];
         decoder.Read(buffer, 512);
         long before = GC.GetAllocatedBytesForCurrentThread();

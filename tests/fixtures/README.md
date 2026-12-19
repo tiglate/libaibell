@@ -159,6 +159,13 @@ Chromium's WebM parser by reading only. Every file holds the clear
 file's frames once decrypted, so the tests require its decode to equal the clear file's sample for sample. The key and key ID are the ones of
 the encrypted MP4 fixtures (`webm-opus-kid8.webm`: key ID `0011223344556677`).
 
+## ADPCM fixtures
+
+`adpcm/` holds IMA ADPCM (0x0011), Microsoft ADPCM (0x0002) and Yamaha ADPCM (0x0020) WAVE files and IMA4 AIFF-C files, encoded by FFmpeg
+(`adpcm_ima_wav`, `adpcm_ms`, `adpcm_yamaha`, `adpcm_ima_qt`) by `generate-adpcm.sh` from a synthetic tone plus noise and a clipped 97 Hz
+tone. Each has FFmpeg's own decode as `<name>.s16.gz`, and the decoders must match it sample for sample. FFmpeg writes the Yamaha files with a
+block size of 1024 bytes, which the decoder ignores: the stream has no block headers.
+
 ## GSM 6.10 fixtures
 
 `gsm/` holds short GSM 6.10 WAVE files (Microsoft's 65-byte packing, format 0x0031) encoded by FFmpeg's `libgsm_ms` from synthetic signals by
