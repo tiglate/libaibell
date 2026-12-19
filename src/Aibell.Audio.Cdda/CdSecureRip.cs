@@ -32,6 +32,18 @@ public sealed record CdRipOptions
 
     /// <summary>The sectors read in one pass before they are read again and compared (default 1,024, about 2.4 MB of audio held at once).</summary>
     public int WindowSectors { get; init; } = 1024;
+
+    /// <summary>
+    /// Trusts the drive's C2 error pointers (<see cref="ICdAudioReader.ReadSectorsWithErrorPointers"/>) instead of comparing copies: a sector is
+    /// accepted from one read the drive reports free of C2 errors, so a clean disc is read once rather than twice. A sector the drive flags is
+    /// read again, after the cache is emptied, until a read comes back clean, up to <see cref="MaximumReads"/> reads; one that never does is
+    /// suspect and keeps the copy read most often. <see cref="MinimumMatches"/> does not apply. Default false.
+    /// </summary>
+    /// <remarks>
+    /// This is only as good as the drive's C2 reporting, which varies between drives: on a drive tested, every read it reported clean gave
+    /// the same bytes as every other clean read of that sector. Check a drive's rips against AccurateRip before relying on it.
+    /// </remarks>
+    public bool UseErrorPointers { get; init; }
 }
 
 /// <summary>What <see cref="CdSecureRip.Rip(ICdAudioReader, CdTableOfContents, CdTrack, Stream, CdRipOptions?)"/> read.</summary>
@@ -46,7 +58,7 @@ public sealed record CdRipOptions
 /// silence. Only the first and last tracks can have them. On a disc with a second (data) session, the gap after the last audio track is not
 /// the lead-out of the table of contents: frames moved into it come back unreadable and are reported as suspect instead.
 /// </param>
-/// <param name="Rereads">The sector reads made beyond the two passes, cache-defeat reads not counted.</param>
+/// <param name="Rereads">The sector reads made beyond the two passes (one with <see cref="CdRipOptions.UseErrorPointers"/>), cache-defeat reads not counted.</param>
 /// <param name="Crc32">
 /// The CRC-32 (ISO-HDLC, the one of zip and PNG) of the bytes written. Two rips of the same track that give the same value most likely read the
 /// same audio.
@@ -70,7 +82,8 @@ public sealed record CdRipReport(long Frames, IReadOnlyList<int> SuspectSectors,
 /// cache is emptied once per round, then every sector of the window still in doubt is read again. The read offset
 /// correction moves the copy by a fixed number of frames, so that copies made with different drives match. Agreeing copies show that the drive
 /// returned the same audio each time; only a comparison with other copies of the disc can show that the audio is the disc's: the report holds
-/// the track's AccurateRip checksums for that (see <see cref="AccurateRipVerifier"/>).
+/// the track's AccurateRip checksums for that (see <see cref="AccurateRipVerifier"/>). With <see cref="CdRipOptions.UseErrorPointers"/>, the drive's
+/// C2 error pointers take the place of the comparison: a sector it reports clean is read once.
 /// </summary>
 /// <remarks>
 /// Whether the cache-defeat reads actually empty a drive's cache depends on the drive: they are reads of other parts of the disc, larger than
@@ -104,6 +117,7 @@ public static class CdSecureRip
     /// <exception cref="ArgumentNullException">An argument other than <paramref name="options"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="track"/> is a data track, or <paramref name="options"/> holds a value out of range.</exception>
     /// <exception cref="IOException">The drive or disc is gone, or <paramref name="output"/> cannot be written.</exception>
+    /// <exception cref="NotSupportedException"><see cref="CdRipOptions.UseErrorPointers"/> is set and the reader or drive gives no C2 error pointers.</exception>
     public static CdRipReport Rip(ICdAudioReader reader, CdTableOfContents toc, CdTrack track, Stream output, CdRipOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(toc);
@@ -134,6 +148,7 @@ public static class CdSecureRip
     /// <exception cref="ArgumentOutOfRangeException">The sectors are not a range inside the disc.</exception>
     /// <exception cref="ArgumentException"><paramref name="options"/> holds a value out of range.</exception>
     /// <exception cref="IOException">The drive or disc is gone, or <paramref name="output"/> cannot be written.</exception>
+    /// <exception cref="NotSupportedException"><see cref="CdRipOptions.UseErrorPointers"/> is set and the reader or drive gives no C2 error pointers.</exception>
     public static CdRipReport Rip(ICdAudioReader reader, int startLba, int endLba, int leadOutLba, Stream output, CdRipOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -159,7 +174,9 @@ public static class CdSecureRip
     private sealed class Ripper(ICdAudioReader reader, int leadOutLba, CdRipOptions options)
     {
         private const int Bytes = CddaDecoder.SectorBytes;
+        private const int PointerBytes = CdSector.ErrorPointerBytes;
         private readonly byte[] scratch = new byte[ReadChunk * Bytes];
+        private readonly byte[] pointers = new byte[ReadChunk * PointerBytes];
         private readonly List<int> suspect = [];
         private readonly List<int> unreadable = [];
         private int rereads;
@@ -199,6 +216,12 @@ public static class CdSecureRip
             data.AsSpan(0, count * Bytes).Clear();
             if (readEnd <= readFirst) return;
             Span<byte> window = data.AsSpan((readFirst - first) * Bytes, (readEnd - readFirst) * Bytes);
+            if (options.UseErrorPointers)
+            {
+                (bool[] read, bool[] clean) = PassWithPointers(readFirst, readEnd - readFirst, window);
+                ResolveWithPointers(readFirst, readEnd, window, read, clean);
+                return;
+            }
             bool[] good = Pass(readFirst, readEnd - readFirst, window);
             if (options.MinimumMatches == 1)
             {
@@ -261,6 +284,81 @@ public static class CdSecureRip
                 }
                 open = still;
             }
+        }
+
+        // Settles a window read with error pointers: clean sectors are kept; flagged ones are read again in rounds, as Resolve does, until a
+        // read is clean or their reads run out.
+        private void ResolveWithPointers(int readFirst, int readEnd, Span<byte> window, bool[] good, bool[] clean)
+        {
+            int count = readEnd - readFirst;
+            List<(byte[] Data, int Count)>[] copies = new List<(byte[] Data, int Count)>[count];
+            int[] reads = new int[count];
+            List<int> open = [];
+            for (int i = 0; i < count; i++)
+            {
+                reads[i] = 1;
+                if (clean[i]) continue;
+                copies[i] = [];
+                if (good[i]) Tally(copies[i], window.Slice(i * Bytes, Bytes));
+                if (reads[i] < options.MaximumReads) open.Add(i);
+                else SettleFlagged(readFirst, i, copies[i], window);
+            }
+            byte[] run = new byte[ReadChunk * Bytes];
+            while (open.Count > 0)
+            {
+                DefeatCache(readFirst + open[0], readFirst + open[^1] + 1);
+                List<int> still = [];
+                for (int k = 0; k < open.Count;)
+                {
+                    int first = open[k], n = 1;
+                    while (k + n < open.Count && open[k + n] == first + n && n < ReadChunk) n++;
+                    (bool[] ok, bool[] okClean) = PassWithPointers(readFirst + first, n, run);
+                    for (int j = 0; j < n; j++)
+                    {
+                        int i = first + j;
+                        reads[i]++;
+                        rereads++;
+                        if (okClean[j]) run.AsSpan(j * Bytes, Bytes).CopyTo(window.Slice(i * Bytes, Bytes));
+                        else if (ok[j]) Tally(copies[i], run.AsSpan(j * Bytes, Bytes));
+                        if (okClean[j]) continue;
+                        if (reads[i] < options.MaximumReads) still.Add(i);
+                        else SettleFlagged(readFirst, i, copies[i], window);
+                    }
+                    k += n;
+                }
+                open = still;
+            }
+        }
+
+        // A sector that was never read clean: suspect, with the copy read most often.
+        private void SettleFlagged(int readFirst, int i, List<(byte[] Data, int Count)> copies, Span<byte> window)
+        {
+            suspect.Add(readFirst + i);
+            if (copies.Count == 0) unreadable.Add(readFirst + i);
+            Choose(copies, window.Slice(i * Bytes, Bytes));
+        }
+
+        // One pass with error pointers, in chunks (a failed chunk is read sector by sector): which sectors were read, and which of those the
+        // drive reported free of C2 errors.
+        private (bool[] Good, bool[] Clean) PassWithPointers(int first, int count, Span<byte> destination)
+        {
+            bool[] good = new bool[count], clean = new bool[count];
+            for (int at = 0; at < count; at += ReadChunk)
+            {
+                int n = Math.Min(ReadChunk, count - at);
+                Span<byte> chunk = destination.Slice(at * Bytes, n * Bytes);
+                if (reader.ReadSectorsWithErrorPointers(first + at, n, chunk, pointers.AsSpan(0, n * PointerBytes))) good.AsSpan(at, n).Fill(true);
+                else
+                {
+                    for (int s = 0; s < n; s++)
+                    {
+                        good[at + s] = reader.ReadSectorsWithErrorPointers(first + at + s, 1, chunk.Slice(s * Bytes, Bytes),
+                            pointers.AsSpan(s * PointerBytes, PointerBytes));
+                    }
+                }
+                for (int s = 0; s < n; s++) clean[at + s] = good[at + s] && !CdSector.HasErrors(pointers.AsSpan(s * PointerBytes, PointerBytes));
+            }
+            return (good, clean);
         }
 
         // Writes the sector's best copy into the window, and reports it when its copies never agreed often enough.

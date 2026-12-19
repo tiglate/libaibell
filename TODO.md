@@ -42,14 +42,21 @@ only, WebM has no attachments) or by design (DRM is not handled). Items are grou
 ## Audio CD — `Aibell.Audio.Cdda`
 
 - [ ] 🖥️ macOS is not supported (`CdAudioReader.Open` throws `PlatformNotSupportedException`).
-- [ ] 🧰 The Windows reader has not run against a real drive: only its parsing, struct layouts and constants are tested. The Linux reader
-      has (a USB slim DVD writer and a pressed CD): the table of contents, ISRCs, the AccurateRip key and lookup, and a secure rip that
-      AccurateRip verified. The media catalog number and CD-Text were only seen absent, since that disc has neither.
-- [ ] 🏷️ Raw sub-channel data (the P–W channels, such as CD+G graphics) is not read.
+- [ ] 🧰 The Windows reader has not run against a real drive: only its parsing, struct layouts and constants are tested, and its raw
+      sub-channel read (`RawWithSubCode`) is new and untested. The Linux reader has (USB slim DVD writers, pressed CDs): the table of
+      contents, ISRCs, the media catalog number, CD-Text, the raw sub-channel, the AccurateRip key and lookup, and secure rips with and
+      without C2 error pointers that AccurateRip verified.
+- [ ] 🏷️ The R–W sub-channel (CD+G graphics) is read raw but not decoded (de-interleaving and error correction), and the CRC of the Q
+      sub-channel is not checked: no source this library is written from gives it.
 - [ ] 🏷️ CD-Text blocks in MS-JIS (double-byte) are skipped, and the CD-Text CRC is not checked: no source this library is written from
       gives its algorithm.
-- [ ] 🧰 Secure rip (`CdSecureRip`) does not use C2 error pointers, so every sector is read at least twice: on the drive tested, a
-      3:45 track took about 11 minutes.
+- [ ] 🧰 C2 error pointers (`CdRipOptions.UseErrorPointers`) are read on Linux only: the Windows reader would need the layout of the
+      `RawWithC2` modes of `IOCTL_CDROM_RAW_READ`, which is not documented, or SCSI pass-through. C2 mode has been checked on one drive,
+      whose C2 reports were reliable; others may not be. Where most reads come back flagged, C2 mode re-reads nearly every sector up to
+      `MaximumReads` times: a track whose sectors that drive flagged 87% of the time had not finished after 50 minutes. Whether compare mode
+      does better on such a track was not measured.
+- [ ] 🧰 A disc that gives two tracks in a row the same ISRC reads as having none on the second: the readers leave out answers that repeat
+      the previous track's ISRC, since drives give those by mistake. One recording has one ISRC, so such a disc would itself be in error.
 - [ ] 🧰 AccurateRip results are not submitted: the library fetches (`AccurateRipLookup`) and verifies against the database, but never
       sends rips back to it.
 - [ ] 🧰 The AccurateRip key of an Enhanced CD (audio, then a data session) ends at the last audio track; whether the database uses that
@@ -158,14 +165,14 @@ estimates are rough and were made without prototyping.
 | 19 | Soft pedal (CC 67) and NRPNs | MIDI | S | ★ | N | Blocked: no source gives the soft pedal's effect or the GS/XG NRPN tables |
 | 20 | Portamento over a documented curve | MIDI | S | ★ | N | Blocked: no Roland or Yamaha document; the straight-line glide uses measured times |
 | 21 | Raw G.726 (0x0045, 0x0064) | WAV | S | ★ | N | Blocked: no source found for either tag's packing (RFC 2361 only registers 0x0064; 0x0045 is Sharp's). The codec and both bit orders exist |
-| 22 | C2 error pointers in secure rip | CDDA | M | ★★ | Y | Would avoid reading every sector twice (a 3:45 track takes about 11 minutes) |
+| 22 | C2 error pointers on Windows | CDDA | S | ★ | N | Linux has them. Needs the `RawWithC2` layout documented, or SCSI pass-through, and a Windows drive |
 | 23 | Fraunhofer Original File Length (OFL) data | MP3 | M | ★★ | N | Blocked: AES Convention Paper 5830 is not available. Gives gapless playback of Fraunhofer files |
 | 24 | zlib, bzlib and LZO1X content compression | Matroska | M | ★ | N | zlib must inflate into a reused buffer to keep `Read` allocation-free; bzlib and LZO need decoders of their own. zlib alone: Y (RFC 1950/1951); bzlib and LZO1X have no specification |
 | 25 | Content encryption beyond WebM AES-CTR | Matroska | M | ★ | N | Other ciphers, encrypted CodecPrivate, encryption with header stripping. A second tool to check the fixtures would also help. Matroska names the other ciphers but defines no mode for them, and no files use them |
 | 26 | LOAS/LATM: other sync layers and payloads, StreamMuxConfig CRC | AAC | M | ★ | Y | No encoder at hand writes them; the CRC is read but not checked |
 | 27 | Play ordered editions that link other Segments | Matroska | M | ★ | Y | Needs a way to find the linked files |
 | 28 | Submit rips to AccurateRip | CDDA | M | ★ | N | Lookup and verification exist; the submission protocol is not published |
-| 29 | Raw P–W sub-channel data (CD+G) | CDDA | M | ★ | Y | Linux and Windows each need their own read call |
+| 29 | Decode CD+G from the raw R–W sub-channel | CDDA | M | ★ | N | The raw read exists. Needs a source for the R–W de-interleaving and Reed–Solomon code, and for the CD+G commands |
 | 30 | RAR 5 entries of unknown size, and reading the packed archive without holding it in memory | RAR | M | ★ | Y | Output already streams through `ExtractTo` |
 | 31 | ACE 2:1 and 8:3 in AIFF-C and `snd ` resources | MACE | M | ★ | N | Blocked: no source describes the codec |
 | 32 | G.722 in Sun audio files (encoding 24) | AU | M | ★ | N | A decoder of its own. Needs ITU-T G.722 approved as a source (free from the ITU, which also lists its 1987 Appendix II as freely available; not yet checked) |

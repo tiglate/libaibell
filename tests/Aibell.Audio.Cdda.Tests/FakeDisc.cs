@@ -63,5 +63,35 @@ internal sealed class FakeDisc(int sectors) : ICdAudioReader
         return true;
     }
 
+    /// <summary>Whether the disc's drive gives C2 error pointers.</summary>
+    public bool ErrorPointers { get; set; } = true;
+
+    /// <summary>Sectors that read wrong, with their C2 error pointers set, this many times before they read right.</summary>
+    public Dictionary<int, int> FlaggedReadsLeft { get; } = [];
+
+    /// <summary>Sectors that always read wrong, with their C2 error pointers set.</summary>
+    public HashSet<int> AlwaysFlagged { get; } = [];
+
+    public bool ReadSectorsWithErrorPointers(int lba, int count, Span<byte> destination, Span<byte> errorPointers)
+    {
+        if (!ErrorPointers) throw new NotSupportedException("No C2 error pointers.");
+        if (!ReadSectors(lba, count, destination)) return false;
+        errorPointers[..(count * CdSector.ErrorPointerBytes)].Clear();
+        for (int sector = 0; sector < count; sector++)
+        {
+            bool flagged = AlwaysFlagged.Contains(lba + sector);
+            if (FlaggedReadsLeft.TryGetValue(lba + sector, out int left) && left > 0)
+            {
+                FlaggedReadsLeft[lba + sector] = left - 1;
+                flagged = true;
+            }
+            if (!flagged) continue;
+            // Bytes 200 and 201 (one sample) are wrong, and flagged: bits 0 and 1 of the 26th pointer byte, most significant bit first.
+            destination[sector * CddaDecoder.SectorBytes + 200] ^= (byte)(1 + corruptions++ % 255);
+            errorPointers[sector * CdSector.ErrorPointerBytes + 25] = 0xC0;
+        }
+        return true;
+    }
+
     public void Dispose() => Disposed = true;
 }
