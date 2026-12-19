@@ -4,7 +4,7 @@ using System.IO.Compression;
 namespace Aibell.Audio.Wav.Tests;
 
 /// <summary>
-/// IMA ADPCM (0x0011), Microsoft ADPCM (0x0002) and Yamaha ADPCM (0x0020) against FFmpeg's own decode of FFmpeg-encoded files (tests/fixtures/generate-adpcm.sh).
+/// IMA ADPCM (0x0011), Microsoft ADPCM (0x0002), Yamaha ADPCM (0x0020) and G.721/G.723 ADPCM (0x0040/0x0014) against FFmpeg's own decode of FFmpeg-encoded files (tests/fixtures/generate-adpcm.sh).
 /// ADPCM decoding is integer arithmetic, so every sample must match; the reference holds whole blocks, the decoder stops at the fact length.
 /// </summary>
 public class WavAdpcmTests
@@ -13,12 +13,18 @@ public class WavAdpcmTests
 
     internal static short[] Reference(string file)
     {
-        using GZipStream gzip = new(File.OpenRead(FixturePath(file + ".s16.gz")), CompressionMode.Decompress);
+        byte[] bytes = Gunzip(file + ".s16.gz");
+        short[] samples = new short[bytes.Length / 2];
+        Buffer.BlockCopy(bytes, 0, samples, 0, samples.Length * 2);
+        return samples;
+    }
+
+    private static byte[] Gunzip(string file)
+    {
+        using GZipStream gzip = new(File.OpenRead(FixturePath(file)), CompressionMode.Decompress);
         using MemoryStream bytes = new();
         gzip.CopyTo(bytes);
-        short[] samples = new short[bytes.Length / 2];
-        Buffer.BlockCopy(bytes.ToArray(), 0, samples, 0, samples.Length * 2);
-        return samples;
+        return bytes.ToArray();
     }
 
     internal static float[] DecodeAll(WavDecoder decoder, int chunk = 777)
@@ -187,6 +193,112 @@ public class WavAdpcmTests
         }
     }
 
+    // G.721 and G.723: the WAVE file must decode as G.726 decodes the codes FFmpeg wrote (read from FFmpeg's own raw stream, so the Antex
+    // layout, the bit order, the channel interleaving and the auxiliary bytes are checked). G726VectorTests checks the arithmetic itself.
+    [TestCase("g721_mono_8k.wav", 4)]
+    [TestCase("g721_stereo_8k.wav", 4)]
+    [TestCase("g723_24_mono_8k.wav", 3)]
+    [TestCase("g723_24_stereo_aux_8k.wav", 3)]
+    [TestCase("g723_40_mono_8k.wav", 5)]
+    [TestCase("g723_40_loud_aux_8k.wav", 5)]
+    public void G72x_DecodesTheCodesOfTheStream(string name, int bits)
+    {
+        byte[] file = File.ReadAllBytes(FixturePath(name));
+        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(file));
+        byte[] codes = Gunzip(name + ".codes.gz");
+        int channels = decoder.Channels;
+        Assert.That((decoder.SampleRate, decoder.TotalFrames), Is.EqualTo((8000, codes.Length / channels)));
+        G726[] direct = [.. Enumerable.Range(0, channels).Select(_ => new G726(bits))];
+        short[] expected = [.. codes.Select((code, n) => (short)Math.Clamp(direct[n % channels].Decode(code) * 4, short.MinValue, short.MaxValue))];
+        float[] pcm = DecodeAll(decoder);
+        Assert.That(pcm, Has.Length.EqualTo(expected.Length));
+        AssertMatches(pcm, expected);
+
+        // Seeks, forward and back, land on the same samples; a forward-only stream decodes the same.
+        float[] buffer = new float[300 * channels];
+        foreach (long frame in new long[] { 0, 1, 127, 128, 129, 1500, decoder.TotalFrames - 10, 3 })
+        {
+            Assert.That(decoder.Seek(frame), Is.True);
+            int got = decoder.Read(buffer, 300);
+            Assert.That(got, Is.EqualTo((int)Math.Min(300, decoder.TotalFrames - frame)), $"frame {frame}");
+            AssertMatches(buffer[..(got * channels)], expected, (int)frame * channels);
+        }
+        using WavDecoder forward = WavDecoder.Open(new ForwardOnlyStream(file));
+        AssertMatches(DecodeAll(forward, 1000), expected);
+    }
+
+    // FFmpeg's G.726 decoder drifts from the Recommendation (51, 40 and 17 dB from this decoder at 32, 24 and 40 kbit/s), so its decode only
+    // bounds the error: a decoder that went wrong would fall far below.
+    [TestCase("g721_mono_8k.wav", 45)]
+    [TestCase("g723_24_mono_8k.wav", 35)]
+    [TestCase("g723_40_mono_8k.wav", 12)]
+    public void G72x_StaysCloseToFFmpeg(string name, double minimumSnr)
+    {
+        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(File.ReadAllBytes(FixturePath(name))));
+        float[] pcm = DecodeAll(decoder);
+        short[] reference = Reference(name);
+        double signal = 0, noise = 0;
+        for (int i = 0; i < pcm.Length; i++)
+        {
+            signal += (double)reference[i] * reference[i];
+            noise += Math.Pow(pcm[i] * 32768 - reference[i], 2);
+        }
+        Assert.That(10 * Math.Log10(signal / noise), Is.GreaterThan(minimumSnr));
+    }
+
+    // Without AIBELL_G726_VECTORS nothing else in CI holds the arithmetic exact, so the output of each rate is pinned: these FNV-1a hashes of
+    // the decoded samples were recorded once the decoder matched every G.726 Appendix II reset sequence.
+    [TestCase("g721_mono_8k.wav", 4, 2283588866u)]
+    [TestCase("g723_24_mono_8k.wav", 3, 981976276u)]
+    [TestCase("g723_40_mono_8k.wav", 5, 3034465993u)]
+    public void G726_OutputIsPinned(string name, int bits, uint expected)
+    {
+        G726 decoder = new(bits);
+        uint hash = 2166136261;
+        foreach (byte code in Gunzip(name + ".codes.gz"))
+        {
+            int sr = decoder.Decode(code);
+            hash = (hash ^ (uint)(sr & 0xFFFF)) * 16777619;
+        }
+        Assert.That(hash, Is.EqualTo(expected), $"0x{hash:X8}");
+    }
+
+    [Test]
+    public void G72xSeek_ResumesFromSavedStatesExactly()
+    {
+        // 160 000 frames of random 3-bit codes in 48-byte blocks, far longer than the 16 384 frames between saved states: every seek,
+        // forward or back, must land on the samples of a decode from the start.
+        byte[] data = new byte[60_000];
+        new Random(5).NextBytes(data);
+        byte[] file = Adpcm(0x14, 1, 48, data, extension: [0, 0], bits: 3);
+        using WavDecoder whole = WavDecoder.Open(new MemoryStream(file));
+        short[] reference = [.. DecodeAll(whole, 4096).Select(v => (short)(v * 32768))];
+        Assert.That(reference, Has.Length.EqualTo(160_000));
+        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(file));
+        float[] buffer = new float[500];
+        foreach (long frame in new long[] { 120_000, 16_383, 16_384, 70_001, 159_990, 0, 33_000, 100_000 })
+        {
+            Assert.That(decoder.Seek(frame), Is.True);
+            int got = decoder.Read(buffer, 500);
+            Assert.That(got, Is.EqualTo((int)Math.Min(500, 160_000 - frame)), $"frame {frame}");
+            AssertMatches(buffer[..got], reference, (int)frame);
+        }
+    }
+
+    [Test]
+    public void G72xCodes_AreReadMostSignificantBitFirst()
+    {
+        // A 5-byte sub-block of eight 5-bit codes, 11111000 then zeros: read most significant bit first, the first code is 31 (read least
+        // significant bit first it would be 24), so the first sample equals a fresh decoder's output for code 31.
+        G726 direct = new(5);
+        short expected = (short)(direct.Decode(31) * 4);
+        byte[] data = [0xF8, 0x00, 0x00, 0x00, 0x00];
+        using WavDecoder decoder = WavDecoder.Open(new MemoryStream(Adpcm(0x14, 1, 5, data, extension: [0, 0], bits: 5)));
+        float[] pcm = DecodeAll(decoder);
+        Assert.That(pcm, Has.Length.EqualTo(8));
+        Assert.That((short)(pcm[0] * 32768), Is.EqualTo(expected));
+    }
+
     [Test]
     public void DamagedOrUnsupportedAdpcm_IsRefusedClearly()
     {
@@ -201,10 +313,16 @@ public class WavAdpcmTests
             Assert.Throws<InvalidDataException>(() => decoder.Read(new float[16], 16));
         Assert.Throws<NotSupportedException>(() => WavDecoder.Open(new MemoryStream(Adpcm(0x20, 1, 1, [0x11], extension: [], bits: 3))));
         Assert.Throws<NotSupportedException>(() => WavDecoder.Open(new MemoryStream(Adpcm(0x20, 3, 1, [0x11, 0x11, 0x11], extension: []))));
+        // G.721 is 4-bit only, G.723 3- or 5-bit, both mono or stereo; the auxiliary data must leave room for a frame.
+        Assert.Throws<NotSupportedException>(() => WavDecoder.Open(new MemoryStream(Adpcm(0x40, 1, 64, new byte[64], extension: [0, 0], bits: 3))));
+        Assert.Throws<NotSupportedException>(() => WavDecoder.Open(new MemoryStream(Adpcm(0x14, 1, 64, new byte[64], extension: [0, 0], bits: 4))));
+        Assert.Throws<NotSupportedException>(() => WavDecoder.Open(new MemoryStream(Adpcm(0x40, 3, 64, new byte[64], extension: [0, 0]))));
+        Assert.Throws<InvalidDataException>(() => WavDecoder.Open(new MemoryStream(Adpcm(0x40, 1, 8, new byte[8], extension: [8, 0]))));
     }
 
     [TestCase("ms_stereo_22k.wav")]
     [TestCase("yamaha_stereo_22k.wav")]
+    [TestCase("g721_stereo_8k.wav")]
     [Retry(3)]
     public void Decoding_AllocatesNothing(string name)
     {
