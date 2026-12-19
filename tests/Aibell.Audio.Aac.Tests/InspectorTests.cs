@@ -135,4 +135,21 @@ public sealed class InspectorTests
         Assert.That(AdtsHeader.TryParse(plain, out AdtsHeader plainHeader), Is.True);
         Assert.That(new AacDecoder().Decode(plainHeader, plain.AsSpan(7)), Is.EqualTo(1024));
     }
+
+    [Test]
+    public void StreamInfo_KeepsTheConstructorAndDeconstructorOfVersion1()
+    {
+        // Version 1.0 had no Latm; its eight-parameter members stay for binary compatibility.
+        AacStreamInfo info = new(AacContainer.Adts, "AAC", 2, 44100, 2, true, null, true);
+        Assert.That(info.Latm, Is.False);
+        Assert.That(info.Ps, Is.True);
+
+        info.Deconstruct(out AacContainer container, out string codec, out int objectType, out int rate, out int channels, out bool? sbr,
+            out string? problem, out bool ps);
+        Assert.That((container, codec, objectType, rate, channels, sbr, problem, ps),
+            Is.EqualTo((AacContainer.Adts, "AAC", 2, 44100, 2, (bool?)true, (string?)null, true)));
+
+        var (_, _, _, _, _, _, _, _, latm) = info with { Latm = true };
+        Assert.That(latm, Is.True);
+    }
 }

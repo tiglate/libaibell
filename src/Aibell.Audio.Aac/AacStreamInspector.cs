@@ -30,6 +30,40 @@ public enum AacContainer
 public sealed record AacStreamInfo(
     AacContainer Container, string Codec, int ObjectType, int SampleRate, int Channels, bool? Sbr, string? Problem, bool Ps = false, bool Latm = false)
 {
+    /// <summary>Creates the information without <see cref="Latm"/> (false): the constructor of version 1.0, kept for binary compatibility.</summary>
+    /// <param name="Container">The container recognized.</param>
+    /// <param name="Codec">The codec the stream carries.</param>
+    /// <param name="ObjectType">The AAC audio object type, or 0 when unknown.</param>
+    /// <param name="SampleRate">The core sample rate in hertz, or 0 when unknown.</param>
+    /// <param name="Channels">The core channel count, or 0 when unknown.</param>
+    /// <param name="Sbr">True when SBR was seen, false when the frames carry none, null when no frame decoded.</param>
+    /// <param name="Problem">Why the stream cannot be played, or null.</param>
+    /// <param name="Ps">Parametric stereo was seen in the inspected frames.</param>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+#pragma warning disable CA1068, IDE1006 // the positional names and order of version 1.0
+    public AacStreamInfo(AacContainer Container, string Codec, int ObjectType, int SampleRate, int Channels, bool? Sbr, string? Problem, bool Ps)
+        : this(Container, Codec, ObjectType, SampleRate, Channels, Sbr, Problem, Ps, false)
+    {
+    }
+#pragma warning restore CA1068, IDE1006
+
+    /// <summary>Deconstructs the information without <see cref="Latm"/>: the deconstructor of version 1.0, kept for binary compatibility.</summary>
+    /// <param name="Container">The container recognized.</param>
+    /// <param name="Codec">The codec the stream carries.</param>
+    /// <param name="ObjectType">The AAC audio object type, or 0 when unknown.</param>
+    /// <param name="SampleRate">The core sample rate in hertz, or 0 when unknown.</param>
+    /// <param name="Channels">The core channel count, or 0 when unknown.</param>
+    /// <param name="Sbr">True when SBR was seen, false when the frames carry none, null when no frame decoded.</param>
+    /// <param name="Problem">Why the stream cannot be played, or null.</param>
+    /// <param name="Ps">Parametric stereo was seen in the inspected frames.</param>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+#pragma warning disable IDE1006
+    public void Deconstruct(out AacContainer Container, out string Codec, out int ObjectType, out int SampleRate, out int Channels, out bool? Sbr,
+        out string? Problem, out bool Ps) =>
+        (Container, Codec, ObjectType, SampleRate, Channels, Sbr, Problem, Ps) =
+        (this.Container, this.Codec, this.ObjectType, this.SampleRate, this.Channels, this.Sbr, this.Problem, this.Ps);
+#pragma warning restore IDE1006
+
     /// <summary>
     /// True when the stream is AAC-LC (or Main), with or without SBR (HE-AAC), that <see cref="AacDecoder"/> can decode: from ADTS frames, or
     /// from the access units of <see cref="LoasFrameReader"/> when <see cref="Latm"/> is set.
