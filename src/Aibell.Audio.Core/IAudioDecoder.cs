@@ -47,6 +47,25 @@ public interface IAudioDecoder : IDisposable
     /// <exception cref="ObjectDisposedException">The decoder was disposed.</exception>
     int Read(Span<float> destination, int frames);
 
+    /// <summary>
+    /// Asks the decoder to play a stream whose format changes part way (a chained Ogg Vorbis stream whose links differ in sample rate or channel
+    /// count, or a LOAS/LATM broadcast that changes its AAC configuration) in each part's own format, instead of converting it to the format it starts with. Call it before the first <see cref="Read"/> or
+    /// <see cref="Seek"/>. Once it has returned true, <see cref="Read"/> never mixes two formats in one call: at a change it returns 0 once, with
+    /// <see cref="SampleRate"/>, <see cref="Channels"/>, <see cref="ChannelMask"/> and <see cref="FormatVersion"/> already describing what follows,
+    /// so a 0 with <see cref="FormatVersion"/> unchanged is the end of the stream. <see cref="TotalFrames"/> and <see cref="Seek"/> count each part in
+    /// its own frames, and a seek may change the format too. Wrappers that expect a fixed format, such as <see cref="AudioResampler"/>, must not
+    /// be given a decoder that follows changes.
+    /// </summary>
+    /// <returns>True when the decoder now follows format changes; false (the default) when its output format never changes.</returns>
+    /// <exception cref="InvalidOperationException">The decoder can follow changes, but it has already been read from or seeked.</exception>
+    bool FollowFormatChanges() => false;
+
+    /// <summary>
+    /// Counts the format changes so far, when <see cref="FollowFormatChanges"/> has returned true: it starts at 0 and grows by one each time
+    /// <see cref="SampleRate"/>, <see cref="Channels"/> or <see cref="ChannelMask"/> changes. Always 0 for a decoder that does not follow changes.
+    /// </summary>
+    int FormatVersion => 0;
+
     /// <summary>Moves to <paramref name="frame"/>; false when the source cannot seek there.</summary>
     /// <param name="frame">The frame to play next, from 0 to <see cref="TotalFrames"/>.</param>
     /// <returns>True when the next <see cref="Read"/> starts at <paramref name="frame"/>; false when it is out of range or the stream cannot seek.</returns>

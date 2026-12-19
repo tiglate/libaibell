@@ -233,6 +233,37 @@ public sealed class AacDecoder
         if (samplingIndex >= 0 && channelConfiguration == 0 && configuration.ChannelConfiguration == 0) SetLayout(configLayout);
     }
 
+    /// <summary>
+    /// Configures the decoder from an AudioSpecificConfig (ISO/IEC 14496-3 subclause 1.6.2.1), as MP4, Matroska and LATM carry it, for
+    /// <see cref="Decode(ReadOnlySpan{byte})"/>: its object type, sampling rate, channel configuration or program, and SBR signalling. Use a new
+    /// decoder for a stream whose configuration changes (a new <see cref="LoasFrameReader.ConfigVersion"/>).
+    /// </summary>
+    /// <param name="audioSpecificConfig">The AudioSpecificConfig, from its first byte.</param>
+    /// <exception cref="NotSupportedException">The configuration is one the decoder does not play (an object type other than AAC Main, LC, LTP
+    /// and HE-AAC on such a core, or 960-sample frames).</exception>
+    /// <exception cref="InvalidDataException">The configuration is damaged.</exception>
+    public void Configure(ReadOnlySpan<byte> audioSpecificConfig)
+    {
+        AudioSpecificConfig parsed = AudioSpecificConfig.Parse(audioSpecificConfig, null, out int used);
+        // The backward-compatible SBR signalling follows the core fields when there is room for it (Table 1.15).
+        if (audioSpecificConfig.Length * 8 - used >= 16) parsed = AudioSpecificConfig.Parse(audioSpecificConfig, audioSpecificConfig.Length * 8);
+        Configure(parsed);
+    }
+
+    /// <summary>
+    /// Decodes one access unit (a raw_data_block()) of the stream <see cref="Configure(ReadOnlySpan{byte})"/> described. A block that fails to
+    /// decode throws <see cref="AacException"/>; the caller may then <see cref="Conceal"/> it.
+    /// </summary>
+    /// <param name="accessUnit">The access unit.</param>
+    /// <returns>The samples per channel decoded: <see cref="OutputFrameLength"/>.</returns>
+    /// <exception cref="InvalidOperationException">The decoder has not been configured.</exception>
+    /// <exception cref="AacException">The block is damaged or uses a feature the decoder does not play.</exception>
+    public int Decode(ReadOnlySpan<byte> accessUnit)
+    {
+        if (config is not { } c) throw new InvalidOperationException("Configure the decoder with an AudioSpecificConfig first.");
+        return Decode(c.CoreObjectType, c.SamplingIndex, c.ChannelConfiguration, accessUnit);
+    }
+
     /// <summary>Fixes the output format (for example from the MP4 packet-zero probe, P9); it overrides any implicit activation.</summary>
     internal void ConfigureOutput(AacOutputFormat format)
     {

@@ -46,6 +46,14 @@ catch (NotSupportedException e)
 }
 ```
 
+## Metadata
+
+| Property | Source |
+| --- | --- |
+| `Tags` | Content Description, Extended Content Description, and the whole-file records of the Metadata and Metadata Library Objects |
+| `StreamAttributes` | the records of the Metadata and Metadata Library Objects for one stream (`IsVBR`, `WM/Language`…), with their stream number, language index, type and value; `StreamNumber` is the stream being decoded |
+| `Markers` | the Marker Object: description, presentation time, position in frames (less the preroll), data offset and send time |
+
 ## Decoding
 
 ```mermaid
@@ -63,7 +71,6 @@ flowchart LR
 ## Limitations
 
 - WMA Professional, Lossless and Voice, and DRM-protected files throw `NotSupportedException`.
-- The per-stream attributes of the Metadata Object and the Marker Object are not read.
 
 ## See also
 

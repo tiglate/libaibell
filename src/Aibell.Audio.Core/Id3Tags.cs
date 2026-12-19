@@ -33,38 +33,114 @@ public static class Id3Tags
     /// <returns>The tags; <see cref="AudioTags.Empty"/> when there is no readable tag.</returns>
     public static AudioTags ReadV2(ReadOnlySpan<byte> tag)
     {
-        if (tag.Length < 10 || !tag[..3].SequenceEqual("ID3"u8)) return AudioTags.Empty;
+        if (ParseV2(tag) is not { } parsed) return AudioTags.Empty;
+        V2Builder builder = new();
+        foreach ((string id, byte[] data) in parsed.Frames) builder.Add(id, data, parsed.Major);
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// Reads the chapters (<c>CHAP</c>) and tables of contents (<c>CTOC</c>) of an ID3v2.3 or ID3v2.4 tag (id3.org "ID3v2 Chapter Frame
+    /// Addendum" 1.0), each with the tags of its embedded frames (<c>TIT2</c> for its title, <c>APIC</c> for its picture…).
+    /// </summary>
+    /// <param name="tag">The tag, from its <c>ID3</c> header on; bytes after it are ignored.</param>
+    /// <returns>The chapters and tables of contents in tag order; <see cref="Id3ChapterIndex.Empty"/> when there are none.</returns>
+    /// <example>
+    /// <code language="csharp">
+    /// foreach (Id3Chapter chapter in Id3Tags.ReadChapters(tagBytes).Chapters)
+    ///     Console.WriteLine($"{chapter.Start:mm\:ss} {chapter.Title}");
+    /// </code>
+    /// </example>
+    public static Id3ChapterIndex ReadChapters(ReadOnlySpan<byte> tag)
+    {
+        if (ParseV2(tag) is not { } parsed || parsed.Major < 3) return Id3ChapterIndex.Empty;
+        List<Id3Chapter> chapters = [];
+        List<Id3TableOfContents> contents = [];
+        foreach ((string id, byte[] data) in parsed.Frames)
+        {
+            if (id == "CHAP" && ReadChapter(data, parsed.Major) is { } chapter) chapters.Add(chapter);
+            else if (id == "CTOC" && ReadTableOfContents(data, parsed.Major) is { } toc) contents.Add(toc);
+        }
+        return chapters.Count == 0 && contents.Count == 0 ? Id3ChapterIndex.Empty : new Id3ChapterIndex(chapters, contents);
+    }
+
+    // The frames of an ID3v2 tag, decoded (unsynchronisation, compression, grouping and the data length indicator undone), with the v2.2 IDs
+    // mapped to their v2.3 equivalents; null when it is no readable tag.
+    private static (int Major, List<(string Id, byte[] Data)> Frames)? ParseV2(ReadOnlySpan<byte> tag)
+    {
+        if (tag.Length < 10 || !tag[..3].SequenceEqual("ID3"u8)) return null;
         int major = tag[3];
         byte flags = tag[5];
-        if (major is < 2 or > 4 || tag[4] == 0xFF || (tag[6] | tag[7] | tag[8] | tag[9]) >= 0x80) return AudioTags.Empty;
+        if (major is < 2 or > 4 || tag[4] == 0xFF || (tag[6] | tag[7] | tag[8] | tag[9]) >= 0x80) return null;
         // ID3v2.2 defined a compression flag but no compression scheme: such a tag cannot be read.
-        if (major == 2 && (flags & 0x40) != 0) return AudioTags.Empty;
+        if (major == 2 && (flags & 0x40) != 0) return null;
         int size = Syncsafe(tag[6..10]);
         ReadOnlySpan<byte> body = tag.Slice(10, Math.Min(size, tag.Length - 10));
         // Before v2.4 the unsynchronisation flag covers the whole tag, the extended header included.
         if ((flags & 0x80) != 0 && major < 4) body = Resynchronise(body);
         if (major >= 3 && (flags & 0x40) != 0)
         {
-            if (body.Length < 4) return AudioTags.Empty;
+            if (body.Length < 4) return null;
             long skip = major == 3 ? 4L + BinaryPrimitives.ReadUInt32BigEndian(body) : Syncsafe(body[..4]);
-            if (skip < 4 || skip > body.Length) return AudioTags.Empty;
+            if (skip < 4 || skip > body.Length) return null;
             body = body[(int)skip..];
         }
+        return (major, Frames(body, major, allUnsynchronised: major == 4 && (flags & 0x80) != 0));
+    }
 
+    private static List<(string Id, byte[] Data)> Frames(ReadOnlySpan<byte> body, int major, bool allUnsynchronised)
+    {
         List<Frame> frames = [];
         if (!Walk(body, major, syncsafe: major == 4, frames) && major == 4)
         {
             List<Frame> plain = [];
             if (Walk(body, major, syncsafe: false, plain)) frames = plain;
         }
-
-        V2Builder builder = new();
-        bool allUnsynchronised = major == 4 && (flags & 0x80) != 0;
+        List<(string, byte[])> result = [];
         foreach (Frame frame in frames)
         {
             byte[]? data = FrameData(body.Slice(frame.Start, frame.Length), major, frame.Flags, allUnsynchronised);
-            if (data is not null) builder.Add(major == 2 ? FromV22(frame.Id) : frame.Id, data, major);
+            if (data is not null) result.Add((major == 2 ? FromV22(frame.Id) : frame.Id, data));
         }
+        return result;
+    }
+
+    // CHAP: element ID (null-terminated ISO-8859-1), start and end time in milliseconds, start and end byte offset (0xFFFFFFFF when unused),
+    // then embedded frames.
+    private static Id3Chapter? ReadChapter(byte[] data, int major)
+    {
+        (int length, int next) = Terminated(0, data);
+        if (data.Length - next < 16) return null;
+        ReadOnlySpan<byte> times = data.AsSpan(next, 16);
+        static long Offset(uint value) => value == uint.MaxValue ? -1 : value;
+        return new Id3Chapter(Encoding.Latin1.GetString(data, 0, length),
+            TimeSpan.FromMilliseconds(BinaryPrimitives.ReadUInt32BigEndian(times)), TimeSpan.FromMilliseconds(BinaryPrimitives.ReadUInt32BigEndian(times[4..])),
+            Offset(BinaryPrimitives.ReadUInt32BigEndian(times[8..])), Offset(BinaryPrimitives.ReadUInt32BigEndian(times[12..])),
+            Embedded(data.AsSpan(next + 16), major));
+    }
+
+    // CTOC: element ID, flags (bit 1 top-level, bit 0 ordered), an entry count, the child element IDs (null-terminated), then embedded frames.
+    private static Id3TableOfContents? ReadTableOfContents(byte[] data, int major)
+    {
+        (int length, int next) = Terminated(0, data);
+        if (data.Length - next < 2) return null;
+        byte flags = data[next];
+        int count = data[next + 1];
+        ReadOnlySpan<byte> rest = data.AsSpan(next + 2);
+        List<string> children = [];
+        for (int i = 0; i < count && rest.Length > 0; i++)
+        {
+            (int childLength, int childNext) = Terminated(0, rest);
+            children.Add(Encoding.Latin1.GetString(rest[..childLength]));
+            rest = rest[childNext..];
+        }
+        return new Id3TableOfContents(Encoding.Latin1.GetString(data, 0, length), (flags & 2) != 0, (flags & 1) != 0, children, Embedded(rest, major));
+    }
+
+    private static AudioTags Embedded(ReadOnlySpan<byte> frames, int major)
+    {
+        V2Builder builder = new();
+        foreach ((string id, byte[] data) in Frames(frames, major, allUnsynchronised: false)) builder.Add(id, data, major);
         return builder.Build();
     }
 
@@ -101,8 +177,10 @@ public static class Id3Tags
     }
 
     /// <summary>
-    /// Reads the tags at the end of a seekable file: an APEv2 (or APEv1) tag and an ID3v1 tag, the APE fields taking precedence. The stream
-    /// position is restored.
+    /// Reads the tags at the end of a seekable file: an ID3v1 tag, the Lyrics3 tag before it (id3.org "Lyrics3" and "Lyrics3 v2.00"), and
+    /// before those an APEv2 (or APEv1) tag and an ID3v2.4 tag appended with a footer (id3.org "ID3 tag version 2.4.0 – Main Structure",
+    /// section 3.5), in either order. The appended ID3v2 tag takes precedence, then the APE tag, then Lyrics3, then ID3v1. The stream position
+    /// is restored.
     /// </summary>
     /// <param name="stream">The file.</param>
     /// <returns>The tags; <see cref="AudioTags.Empty"/> when there are none or the stream cannot seek.</returns>
@@ -114,26 +192,46 @@ public static class Id3Tags
         long saved = stream.Position;
         try
         {
-            long length = stream.Length;
+            long end = stream.Length;
             AudioTags v1 = AudioTags.Empty;
-            long apeEnd = length;
-            if (length >= V1Length)
+            if (end >= V1Length)
             {
-                byte[] last = ReadAt(stream, length - V1Length, V1Length);
+                byte[] last = ReadAt(stream, end - V1Length, V1Length);
                 if (last.AsSpan().StartsWith("TAG"u8))
                 {
                     v1 = ReadV1(last);
-                    apeEnd -= V1Length;
+                    end -= V1Length;
                 }
             }
-            AudioTags ape = AudioTags.Empty;
-            if (apeEnd >= ApeTags.FooterLength)
+            AudioTags lyrics = ReadLyrics3(stream, ref end);
+            AudioTags ape = AudioTags.Empty, appended = AudioTags.Empty;
+            for (int pass = 0; pass < 2; pass++)
             {
-                byte[] footer = ReadAt(stream, apeEnd - ApeTags.FooterLength, ApeTags.FooterLength);
-                long size = ApeTags.TagSize(footer);
-                if (size >= ApeTags.FooterLength && size <= apeEnd && size <= MaxTagBytes) ape = ApeTags.Read(ReadAt(stream, apeEnd - size, (int)size));
+                if (ape.IsEmpty && end >= ApeTags.FooterLength)
+                {
+                    byte[] footer = ReadAt(stream, end - ApeTags.FooterLength, ApeTags.FooterLength);
+                    long size = ApeTags.TagSize(footer);
+                    if (size >= ApeTags.FooterLength && size <= end && size <= MaxTagBytes)
+                    {
+                        ape = ApeTags.Read(ReadAt(stream, end - size, (int)size));
+                        end -= size;
+                        continue;
+                    }
+                }
+                if (appended.IsEmpty && end >= 20)
+                {
+                    // The footer repeats the header with "3DI"; the tag is the header, the frames and the footer.
+                    byte[] footer = ReadAt(stream, end - 10, 10);
+                    if (!footer.AsSpan().StartsWith("3DI"u8) || footer[3] != 4 || (footer[6] | footer[7] | footer[8] | footer[9]) >= 0x80) break;
+                    long size = Syncsafe(footer.AsSpan(6)) + 20L;
+                    if (size > end || size > MaxTagBytes) break;
+                    byte[] tag = ReadAt(stream, end - size, (int)size);
+                    if (!tag.AsSpan().StartsWith("ID3"u8)) break;
+                    appended = ReadV2(tag);
+                    end -= size;
+                }
             }
-            return ape.MergeWith(v1);
+            return appended.MergeWith(ape).MergeWith(lyrics).MergeWith(v1);
         }
         catch (IOException)
         {
@@ -143,6 +241,59 @@ public static class Id3Tags
         {
             stream.Position = saved;
         }
+    }
+
+    // The most lyrics a Lyrics3 v1 tag holds, and the most bytes a v2 tag may span (its size field has six decimal digits).
+    private const int Lyrics3V1MaxBytes = 5100;
+    private const int Lyrics3V2MaxBytes = 999_999;
+
+    // A Lyrics3 tag ending at `end`, which moves to the tag's start. v2: "LYRICSBEGIN", fields of a three-letter ID, a five-digit size and
+    // the text, then a six-digit size (from LYRICSBEGIN to the last field) and "LYRICS200". v1: "LYRICSBEGIN", the lyrics, "LYRICSEND".
+    private static AudioTags ReadLyrics3(Stream stream, ref long end)
+    {
+        if (end < 20) return AudioTags.Empty;
+        byte[] tail = ReadAt(stream, end - 15, 15);
+        if (tail.AsSpan(6).SequenceEqual("LYRICS200"u8))
+        {
+            if (!int.TryParse(Encoding.ASCII.GetString(tail, 0, 6), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int size)
+                || size < 11 || size > Lyrics3V2MaxBytes || size > end - 15) return AudioTags.Empty;
+            byte[] tag = ReadAt(stream, end - 15 - size, size);
+            if (!tag.AsSpan().StartsWith("LYRICSBEGIN"u8)) return AudioTags.Empty;
+            end -= 15 + size;
+            return Lyrics3V2Fields(tag.AsSpan(11));
+        }
+        if (!tail.AsSpan(6).SequenceEqual("LYRICSEND"u8)) return AudioTags.Empty;
+        int span = (int)Math.Min(end - 9, Lyrics3V1MaxBytes + 11);
+        byte[] before = ReadAt(stream, end - 9 - span, span);
+        int begin = before.AsSpan().LastIndexOf("LYRICSBEGIN"u8);
+        if (begin < 0) return AudioTags.Empty;
+        string text = Encoding.Latin1.GetString(before.AsSpan(begin + 11)).Trim();
+        end -= 9 + span - begin;
+        return text.Length == 0 ? AudioTags.Empty : new AudioTags { Lyrics = text };
+    }
+
+    // LYR the lyrics, INF a comment, and the extended ETT title, EAR artist and EAL album (which ID3v1 cuts at 30 characters).
+    private static AudioTags Lyrics3V2Fields(ReadOnlySpan<byte> fields)
+    {
+        Dictionary<string, string> values = new(StringComparer.Ordinal);
+        while (fields.Length >= 8)
+        {
+            string id = Encoding.ASCII.GetString(fields[..3]);
+            if (!int.TryParse(Encoding.ASCII.GetString(fields.Slice(3, 5)), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int size)
+                || size > fields.Length - 8) break;
+            string text = Encoding.Latin1.GetString(fields.Slice(8, size)).Trim();
+            if (text.Length > 0) values.TryAdd(id, text);
+            fields = fields[(8 + size)..];
+        }
+        AudioTags tags = new()
+        {
+            Title = values.GetValueOrDefault("ETT"),
+            Artists = values.TryGetValue("EAR", out string? artist) ? [artist] : [],
+            Album = values.GetValueOrDefault("EAL"),
+            Comment = values.GetValueOrDefault("INF"),
+            Lyrics = values.GetValueOrDefault("LYR"),
+        };
+        return tags.IsEmpty ? AudioTags.Empty : tags;
     }
 
     /// <summary>The genre an ID3v1 genre index names (the 80 genres of ID3v1 and the Winamp extensions up to 125, as id3.org lists them).</summary>

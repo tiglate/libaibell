@@ -106,4 +106,22 @@ public class AiffMetadataTests
         using AiffDecoder decoder = AiffDecoder.Open(new MemoryStream(With(before, [.. "NAME"u8, 0, 0, 1, 0])));
         Assert.That((decoder.Tags, decoder.Markers.Count, decoder.Instrument), Is.EqualTo((AudioTags.Empty, 0, (AiffInstrument?)null)));
     }
+
+    [Test]
+    public void ApplicationMidiAndAesChunks()
+    {
+        byte[] aes = [.. Enumerable.Range(1, 24).Select(i => (byte)i)];
+        byte[] before = [.. Chunk("APPL", [.. "stoc"u8, 9, 8, 7]), .. Chunk("MIDI", [0xF0, 0x7E, 0xF7]), .. Chunk("AESD", aes)];
+        using AiffDecoder decoder = AiffDecoder.Open(new MemoryStream(With(before, [.. Chunk("APPL", [.. "pdos"u8]), .. Chunk("AESD", new byte[24])])));
+        Assert.That(decoder.Applications.Select(a => (a.Signature, a.Data.ToArray())), Is.EqualTo(new[] { ("stoc", new byte[] { 9, 8, 7 }), ("pdos", Array.Empty<byte>()) }));
+        Assert.That(decoder.MidiData.Select(m => m.ToArray()), Is.EqualTo(new[] { new byte[] { 0xF0, 0x7E, 0xF7 } }));
+        Assert.That(decoder.AesChannelStatus.ToArray(), Is.EqualTo(aes));
+    }
+
+    [Test]
+    public void ShortApplicationAndAesChunks_AreIgnored()
+    {
+        using AiffDecoder decoder = AiffDecoder.Open(new MemoryStream(With([.. Chunk("APPL", [1, 2]), .. Chunk("AESD", new byte[10]), .. Chunk("MIDI", [])], [])));
+        Assert.That((decoder.Applications.Count, decoder.MidiData.Count, decoder.AesChannelStatus.IsEmpty), Is.EqualTo((0, 0, true)));
+    }
 }

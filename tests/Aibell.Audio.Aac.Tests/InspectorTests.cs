@@ -85,6 +85,40 @@ public sealed class InspectorTests
     }
 
     [Test]
+    public void Inspect_ReadsLatmInsideMpegTs()
+    {
+        // FFmpeg's LOAS remuxes (tests/fixtures/latm) in a transport stream of stream_type 0x11, cut into PES packets that do not follow the
+        // LOAS frames.
+        static byte[] Ts(string name)
+        {
+            byte[] loas = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "latm", name + ".latm"));
+            return TestMpegTs.Mux(loas.Chunk(333).ToList(), framesPerPes: 2, stream: 0x11);
+        }
+        byte[] lc = Ts("ms_22k_stereo");
+
+        AacStreamInfo info = AacStreamInspector.Inspect(lc);
+        Assert.That((info.Container, info.Latm, info.ObjectType, info.SampleRate, info.Channels, info.Sbr, info.Problem, info.IsDecodable),
+            Is.EqualTo((AacContainer.MpegTs, true, 2, 22050, 2, (bool?)false, (string?)null, true)));
+        Assert.That(info.ToString(), Does.StartWith("MpegTs LATM AAC-LC"));
+
+        AacStreamInfo v2 = AacStreamInspector.Inspect(Ts("noise_44k_ps"));
+        Assert.That((v2.Latm, v2.Sbr, v2.Ps, v2.Channels, v2.OutputSampleRate, v2.OutputChannels, v2.IsDecodable),
+            Is.EqualTo((true, (bool?)true, true, 1, 44100, 2, true)));
+
+        // A sample of two LOAS frames: the last is confirmed only by the end of the data.
+        byte[] loasFile = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "latm", "ms_22k_stereo_smc1.latm"));
+        int first = 3 + ((loasFile[1] & 0x1F) << 8 | loasFile[2]);
+        int second = 3 + ((loasFile[first + 1] & 0x1F) << 8 | loasFile[first + 2]);
+        AacStreamInfo two = AacStreamInspector.Inspect(TestMpegTs.Mux([loasFile[..(first + second)]], stream: 0x11));
+        Assert.That((two.SampleRate, two.IsDecodable), Is.EqualTo((22050, true)));
+
+        // ADTS frames declared as LATM: no LOAS frame is found.
+        List<byte[]> frames = [AacTestData.Frame(30), AacTestData.Frame(30), AacTestData.Frame(30)];
+        AacStreamInfo wrong = AacStreamInspector.Inspect(TestMpegTs.Mux(frames, stream: 0x11));
+        Assert.That((wrong.Latm, wrong.Problem, wrong.IsDecodable), Is.EqualTo((true, "no LATM access units found", false)));
+    }
+
+    [Test]
     public void Decoder_DecodesSbrByDefault_RejectsOrDecodesTheCoreWhenAsked()
     {
         byte[] frame = AacTestData.FillFrame(13);

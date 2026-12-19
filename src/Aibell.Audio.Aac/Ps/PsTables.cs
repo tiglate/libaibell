@@ -28,11 +28,11 @@ internal static class PsTables
     public static bool Conjugated(int[] map, int k) => map[k] < 0;
 
     // Table 8.39: all-pass link coefficients and delays.
-    public static ReadOnlySpan<double> LinkCoefficient => [0.65143905753106, 0.56471812200776, 0.48954165955695];
-    public static ReadOnlySpan<int> LinkDelay => [3, 4, 5];
+    public static readonly double[] LinkCoefficient = [0.65143905753106, 0.56471812200776, 0.48954165955695];
+    public static readonly int[] LinkDelay = [3, 4, 5];
 
     // Table 8.42 and the constant q_φ.
-    public static ReadOnlySpan<double> FractionalDelay => [0.43, 0.75, 0.347];
+    public static readonly double[] FractionalDelay = [0.43, 0.75, 0.347];
     public const double PhiFractionalDelay = 0.39;
 
     /// <summary>Table 8.43.</summary>

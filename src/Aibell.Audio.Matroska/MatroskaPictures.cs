@@ -108,8 +108,15 @@ public static class MatroskaPictures
             long bodyStart = reader.Position;
             if (size < 0)
             {
-                // A cluster written live: it ends where an element that cannot be in it starts.
-                if (id != Cluster || reader.UnknownSizeEnd(bodyStart, segmentEnd) < 0) break;
+                // An element written live (a Cluster, or another master element): it ends where an element that cannot be in it starts.
+                long end = id is 0xEC or 0xBF ? -1 : reader.UnknownSizeEnd(bodyStart, segmentEnd);
+                if (end < 0) break;
+                if (id != Cluster)
+                {
+                    reader.Seek(bodyStart);
+                    Take(id, position, end - bodyStart);
+                }
+                reader.Seek(end);
                 continue;
             }
             if (bodyStart + size > reader.Length) break;
@@ -122,7 +129,15 @@ public static class MatroskaPictures
             reader.Seek(position);
             if (reader.ReadId() != element) continue;
             long size = reader.ReadSize();
-            if (size < 0 || reader.Position + size > reader.Length) continue;
+            long bodyStart = reader.Position;
+            if (size < 0)
+            {
+                long end = reader.UnknownSizeEnd(bodyStart, segmentEnd);
+                if (end < 0) continue;
+                size = end - bodyStart;
+                reader.Seek(bodyStart);
+            }
+            if (reader.Position + size > reader.Length) continue;
             Take(element, position, size);
         }
         return found;

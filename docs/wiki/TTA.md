@@ -76,7 +76,7 @@ sequenceDiagram
 
 ## Tags
 
-`Tags` holds the leading ID3v2 tag (clause 4.1), with gaps filled from an APEv2 tag and then an ID3v1 tag at the end of the file.
+`Tags` holds the leading ID3v2 tag (clause 4.1), with gaps filled from the tags at the end of the file: an appended ID3v2.4 tag, APEv2, Lyrics3 and ID3v1.
 
 ## Limitations
 

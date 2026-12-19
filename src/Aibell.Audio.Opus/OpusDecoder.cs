@@ -323,6 +323,50 @@ internal sealed class OpusDecoder
         return decoded;
     }
 
+    /// <summary>
+    /// Fills in for <paramref name="frames"/> lost samples per channel from the in-band forward error correction of the packet that follows them
+    /// (RFC 6716 sections 2.1.7 and 4.2.4: the LBRR frames of a SILK or hybrid packet re-code the frame before it at a lower rate), as
+    /// <c>opus_decode_native</c> does when asked to decode FEC: the samples before the last frame's worth are concealed, and those are decoded from
+    /// the first frame's LBRR data. A CELT-only packet, one after CELT-only audio, or a gap shorter than the packet's frames is concealed
+    /// throughout. The packet itself is decoded afterwards as usual.
+    /// </summary>
+    /// <returns><paramref name="frames"/>, or a negative value for an invalid packet.</returns>
+    public int DecodeFec(byte[] data, int offset, int len, bool selfDelimited, out int consumed, float[] pcm, int pcmOffset, int frames)
+    {
+        consumed = 0;
+        if (len < 1 || frames < F2_5 || frames % F2_5 != 0) return -1;
+        byte toc = data[offset];
+        int packetMode = PacketMode(toc);
+        int packetBandwidth = PacketBandwidth(toc);
+        int packetFrameSize = SamplesPerFrame(toc);
+        int packetStreamChannels = (toc & 4) != 0 ? 2 : 1;
+        int count = ParsePacket(data, offset, len, selfDelimited, out int pos, out int packetEnd);
+        if (count < 0) return -1;
+        consumed = packetEnd - offset;
+        if (frames < packetFrameSize || packetMode == ModeCeltOnly || mode == ModeCeltOnly) return ConcealFrames(pcm, pcmOffset, frames);
+        int concealed = frames - packetFrameSize;
+        if (concealed > 0 && ConcealFrames(pcm, pcmOffset, concealed) < 0) return -1;
+        mode = packetMode;
+        bandwidth = packetBandwidth;
+        frameSize = packetFrameSize;
+        streamChannels = packetStreamChannels;
+        int ret = DecodeFrame(data, pos, sizes[0], pcm, pcmOffset + concealed * channels, packetFrameSize, true, 0);
+        return ret < 0 ? ret : frames;
+    }
+
+    // Conceals `frames` samples per channel in steps no longer than the last frame, as opus_decode_native loops.
+    private int ConcealFrames(float[] pcm, int pcmOffset, int frames)
+    {
+        int done = 0;
+        while (done < frames)
+        {
+            int decoded = DecodeFrame(null, 0, 0, pcm, pcmOffset + done * channels, frames - done, false, 0);
+            if (decoded <= 0) return -1;
+            done += decoded;
+        }
+        return frames;
+    }
+
     private static void SmoothFade(float[] in1, int in1Pos, float[] in2, int in2Pos, float[] output, int outPos, int overlap, int channels)
     {
         float[] window = CeltMode.Window;

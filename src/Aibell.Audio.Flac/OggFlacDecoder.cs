@@ -5,12 +5,16 @@ namespace Aibell.Audio.Flac;
 
 /// <summary>
 /// FLAC carried in Ogg (the Xiph "FLAC to Ogg" mapping, version 1.0, over RFC 3533): the 51-byte opening packet holding STREAMINFO, one packet per further
-/// metadata block (VORBIS_COMMENT, CUESHEET and PICTURE are read), then one FLAC frame per packet, decoded by the same frame decoder as native FLAC. Chained links of the same format play on; seeking
-/// bisects the pages by granule position and finishes on the sample numbers in the frame headers. A damaged frame is replaced by silence of its length
+/// metadata block (VORBIS_COMMENT, CUESHEET and PICTURE are read), then one FLAC frame per packet, decoded by the same frame decoder as native FLAC. Chained links of the same format play on; they
+/// are found at open by bisecting the file for each link's end, so <see cref="TotalFrames"/> covers the chain. Seeking goes straight to the link
+/// it lands in, bisects its pages by granule position and finishes on the sample numbers in the frame headers. A damaged frame is replaced by silence of its length
 /// when its header survives, and dropped otherwise. Decoding allocates nothing once the stream is open.
 /// </summary>
 public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
 {
+    // The most links of a chained stream mapped when it is opened.
+    private const int MaxLinks = 4096;
+
     /// <summary>The length of the opening packet: 0x7F, "FLAC", the mapping version, the header count, "fLaC", and the STREAMINFO block with its header.</summary>
     private const int HeadLength = 13 + 4 + FlacStreamInfo.Length;
 
@@ -31,9 +35,16 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
     // The frame the next Read returns, so VerifyAudioMd5 can come back to it.
     private long position;
     private bool disposed;
+    // The links of a chained stream, with the frame each starts at in the output; null for a single stream or one that was not mapped.
+    private readonly (OggLink Pages, long OutputStart)[]? links;
+    // The block size that turns frame numbers into sample numbers in the link playing (its STREAMINFO's largest block size).
+    private int numberingBlockSize;
 
-    private OggFlacDecoder(Stream stream, OggPacketReader packets, FlacStreamInfo info, long audioStart, long totalFrames)
+    private OggFlacDecoder(Stream stream, OggPacketReader packets, FlacStreamInfo info, long audioStart, long totalFrames,
+        (OggLink, long)[]? links = null)
     {
+        this.links = links;
+        numberingBlockSize = info.MaxBlockSize;
         this.stream = stream;
         this.packets = packets;
         this.info = info;
@@ -73,8 +84,8 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>
     /// Decodes the first stream from its first frame and compares the MD5 of the decoded samples with the signature in its STREAMINFO
     /// (<see cref="AudioMd5"/>). This is an opt-in integrity check that reads the whole first stream; it never runs on its own. Chained links that
-    /// follow carry their own signatures and are not checked. Afterwards the decoder returns to the frame it was at, so playback can carry on; like
-    /// <see cref="Seek(long)"/>, that return reaches the first link only, so a check made while a later link plays ends playback there.
+    /// follow carry their own signatures and are not checked. Afterwards the decoder returns to the frame it was at, so playback can carry on,
+    /// in a later link too when the chain was mapped at open.
     /// </summary>
     /// <returns>True when the decoded audio matches the signature, false when it does not (a damaged frame or a lost page makes it differ),
     /// and null when the encoder stored no signature.</returns>
@@ -155,15 +166,72 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
         if (info.Channels > 8 || info.BitsPerSample > 32) throw new NotSupportedException("This FLAC stream's format is not supported.");
         long audioStart = packets.CanSeek ? packets.Pages.Position : -1;
         long total = info.TotalSamples > 0 ? info.TotalSamples : -1;
-        if (total < 0 && packets.CanSeek)
+        (OggLink, long)[]? links = null;
+        if (packets.CanSeek)
         {
-            if (OggSeeker.FindLastPage(packets.Pages, packets.SerialNumber, audioStart, packets.Pages.Length, out OggPageHeader last, out bool foreignAfter) && !foreignAfter && last.Granule > 0)
-                total = last.Granule;
+            if (OggSeeker.FindLastPage(packets.Pages, packets.SerialNumber, audioStart, packets.Pages.Length, out OggPageHeader last, out bool foreignAfter))
+            {
+                if (!foreignAfter)
+                {
+                    if (total < 0 && last.Granule > 0) total = last.Granule;
+                }
+                else
+                {
+                    // A chain: its length is the sum of the links that play, when each can be measured.
+                    links = ReadLinks(packets, info, out total);
+                }
+            }
             packets.SeekToPage(audioStart);
         }
-        OggFlacDecoder decoder = new(stream, packets, info, audioStart, total) { Comments = comments, Pictures = pictures, CueSheet = cueSheet };
+        OggFlacDecoder decoder = new(stream, packets, info, audioStart, total, links) { Comments = comments, Pictures = pictures, CueSheet = cueSheet };
         if (!decoder.DecodeNext()) throw new InvalidDataException("The Ogg FLAC stream has no audio frames.");
         return decoder;
+    }
+
+    // The links of a chained stream, up to the first that is not Ogg FLAC of the first link's format (where playback ends too), and the length
+    // of those links together; null and -1 when the chain cannot be mapped or a link cannot be measured.
+    private static (OggLink, long)[]? ReadLinks(OggPacketReader packets, FlacStreamInfo first, out long total)
+    {
+        total = -1;
+        OggPageReader pages = packets.Pages;
+        long length = pages.Length;
+        if (!pages.Seek(0)) return null;
+        long start = -1;
+        while (pages.ReadPage())
+        {
+            if (pages.Header.IsFirst && pages.Header.Serial == packets.SerialNumber)
+            {
+                start = pages.Header.Offset;
+                break;
+            }
+        }
+        if (start < 0) return null;
+        List<OggLink> found = OggSeeker.FindLinks(pages, start, length, MaxLinks);
+        if (found.Count < 2 || found.Count == MaxLinks) return null;
+        List<(OggLink, long)> links = [];
+        long position = 0;
+        foreach (OggLink link in found)
+        {
+            // The opening packet fills the first page of its link on its own (the mapping requires it).
+            if (!pages.Seek(link.Start) || !pages.ReadPage() || !IsHead(pages.Body) || pages.Body.Length < HeadLength) break;
+            FlacStreamInfo next;
+            try
+            {
+                next = FlacStreamInfo.Parse(pages.Body.Slice(17, FlacStreamInfo.Length));
+            }
+            catch (InvalidDataException)
+            {
+                break;
+            }
+            if (next.Channels != first.Channels || next.SampleRate != first.SampleRate || next.BitsPerSample != first.BitsPerSample) break;
+            long frames = next.TotalSamples > 0 ? next.TotalSamples : link.LastGranule;
+            if (frames <= 0) return null;
+            links.Add((link, position));
+            position += frames;
+        }
+        if (links.Count == 0) return null;
+        total = position;
+        return [.. links];
     }
 
     /// <inheritdoc />
@@ -198,11 +266,40 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
             ended = true;
             return true;
         }
+        int index = 0;
+        if (links is not null && !firstLinkOnly)
+        {
+            while (index + 1 < links.Length && links[index + 1].OutputStart <= frame) index++;
+            frame -= links[index].OutputStart;
+        }
+        uint serial = firstSerial;
+        long start = audioStart, end = links is null ? streamEnd : links[0].Pages.End;
+        numberingBlockSize = info.MaxBlockSize;
+        if (index > 0)
+        {
+            // A later link: its headers are read again, which leaves the reader at its first audio page.
+            OggLink link = links![index].Pages;
+            packets.SeekToPage(link.Start, link.Serial);
+            FlacStreamInfo linkInfo;
+            try
+            {
+                if (!packets.ReadPacket(out OggPacket head) || !IsHead(head.Data)) throw new InvalidDataException("The chained link has moved.");
+                linkInfo = ReadHeaders(packets, head.Data);
+            }
+            catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
+            {
+                ended = true;
+                return false;
+            }
+            serial = link.Serial;
+            start = packets.Pages.Position;
+            end = link.End;
+            numberingBlockSize = linkInfo.MaxBlockSize;
+        }
         // The page found ends at or before the target, so the frame holding it starts on that page or after it.
-        long offset = audioStart;
-        // Every seek lands in the first link of a chained stream.
-        if (frame > 0 && OggSeeker.FindLastPageAtOrBefore(packets.Pages, firstSerial, audioStart, streamEnd, frame, out long found, out _)) offset = found;
-        packets.SeekToPage(offset, firstSerial);
+        long offset = start;
+        if (frame > 0 && OggSeeker.FindLastPageAtOrBefore(packets.Pages, serial, start, end, frame, out long found, out _)) offset = found;
+        packets.SeekToPage(offset, serial);
         seekTarget = frame;
         DecodeNext();
         return true;
@@ -276,7 +373,7 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
                 frameDecoder.Decode(packet.Data, out blockSize);
                 FlacFrameDecoder.FrameHeader header = frameDecoder.Header;
                 // With a fixed block size every frame but the last has the largest size, so the frame number counts blocks of that size.
-                start = header.Variable ? header.Number : header.Number * (info.MaxBlockSize > 0 ? info.MaxBlockSize : blockSize);
+                start = header.Variable ? header.Number : header.Number * (numberingBlockSize > 0 ? numberingBlockSize : blockSize);
                 inFailure = false;
             }
             catch (Exception exception) when (exception is InvalidDataException or FlacUnderflowException)
@@ -312,7 +409,9 @@ public sealed class OggFlacDecoder : IAudioDecoder, IAudioTagSource
         try
         {
             FlacStreamInfo next = ReadHeaders(packets, head);
-            return next.Channels == info.Channels && next.SampleRate == info.SampleRate && next.BitsPerSample == info.BitsPerSample;
+            if (next.Channels != info.Channels || next.SampleRate != info.SampleRate || next.BitsPerSample != info.BitsPerSample) return false;
+            numberingBlockSize = next.MaxBlockSize;
+            return true;
         }
         catch (Exception exception) when (exception is InvalidDataException or NotSupportedException)
         {

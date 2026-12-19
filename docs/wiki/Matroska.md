@@ -75,7 +75,12 @@ A number with no audio track behind it throws `ArgumentException`; a track whose
 | `TrackNumber` / `DiscNumber` | `PART_NUMBER` / `DISC` |
 | `Year` | `DATE_RELEASED`, `DATE_RECORDED`, `DATE` or `YEAR` |
 | `Duration`, `SampleRate`, `Channels` | from the decoder when it can play the track |
-| `ReplayGain` | `REPLAYGAIN_GAIN` / `REPLAYGAIN_PEAK` at the track and album levels |
+| `ReplayGain` | `REPLAYGAIN_GAIN` / `REPLAYGAIN_PEAK` at the track and album levels; for an Opus track, `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` first |
+
+`MatroskaTags.Read(file)` describes the first audio track; `MatroskaTags.Read(file, trackNumber)` describes another (its track-level tags,
+format and duration), as `MatroskaDecoder.Open(stream, trackNumber)` does for the tags of the decoder it returns. Matroska carries no
+`OpusTags` packet for Opus (its private data is the `OpusHead` alone): remuxers turn the comments into Matroska tags, which are read as
+above.
 
 `tags.ToAudioTags(MatroskaPictures.Read(file))` gives the same fields as the common `AudioTags` model, with the normal cover as the
 front cover. The decoder `MatroskaDecoder.Open` returns carries them too (`IAudioTagSource`): the tags aimed at the track it plays or at
@@ -93,6 +98,16 @@ foreach (MatroskaChapter c in MatroskaChapters.Read(file))
 `MatroskaChapters.Read` returns the chapters of the default edition (the first one flagged as default, else the first), in order, each
 followed by the chapters nested in it (`Depth`). `Start` and `End` are on the Segment's timeline; `End` is null when the file gives none.
 `Title` and `Language` come from the chapter's first display. Hidden chapters are left out.
+
+When the default edition is **ordered** (RFC 9559 section 20.1.3), `MatroskaDecoder.Open` plays it as a timeline of its own: its
+lowest-level chapters one after the other, each from its start to its end (parent chapters' times are ignored, and hidden chapters play too).
+`TotalFrames` and `Seek` count frames on that timeline. An edition that plays another Segment (`ChapterSegmentUUID`) or has a chapter
+without an end cannot be played from the file alone, so the track then plays as stored. To play the stored audio of an ordered file, pass
+`orderedEdition: false`:
+
+```csharp
+using IAudioDecoder stored = MatroskaDecoder.Open(File.OpenRead("concert.mka"), 0, null, orderedEdition: false);
+```
 
 ## Writing tags and artwork
 
@@ -120,9 +135,9 @@ flowchart TD
     A --> D
 ```
 
-Live files are tagged too: a Segment of unknown size runs to the end of the file, and a Cluster of unknown size ends where the next
-top-level element starts (RFC 8794 section 6.2), so appended tags end the last Cluster. Data after a Segment of known size (an ID3v1 tag,
-say) is kept after it, moved when the tags are appended.
+Live files are tagged too: a Segment of unknown size runs to the end of the file, and a Cluster or any other master element of unknown
+size ends where the next top-level element starts (RFC 8794 section 6.2), so appended tags end the last one. Data after a Segment of known
+size (an ID3v1 tag, say) is kept after it, moved a piece at a time when the tags are appended, however long it is.
 
 > [!WARNING]
 > `Write` changes the file in place. Work on a copy, or make sure you can recover the original, as the example does.
@@ -145,12 +160,11 @@ sections); the other codecs share the same path. Decrypting allocates nothing wh
 
 ## Limitations
 
-- `MatroskaTags` (track-level tags, `SampleRate`, `Duration`) describes the first supported audio track, whichever track you play.
 - zlib, bzlib and LZO1X content compression is refused (header stripping works with every codec). Of encrypted tracks, only WebM
   encryption (AES-CTR) is decrypted, and not together with header stripping.
-- Live files whose top-level elements other than Clusters have an unknown size cannot be tagged; data after the Segment is moved only up
-  to 64 MiB.
-- Ordered editions (chapters played as a timeline of their own) are listed by `MatroskaChapters.Read` but not played in that order.
+- A top-level Void or CRC-32 of unknown size, or an element of unknown size inside another of unknown size, cannot be measured: such
+  files are not tagged.
+- Ordered editions that play other Segments (medium linking) play as stored: linked Segments are not looked for.
 - WebM has no attachments, so its pictures cannot be changed (`MatroskaTagWriter.ArtworkRestriction` says so).
 
 ## See also

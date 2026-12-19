@@ -8,7 +8,7 @@ namespace Aibell.Audio.Wma;
 /// 3.10: title, author, copyright, description), the Extended Content Description Object (clause 3.11: name/value pairs such as
 /// <c>WM/AlbumTitle</c> and <c>WM/Picture</c>) and the Metadata Library Object inside the Header Extension Object (clauses 3.4 and 4.8), where
 /// encoders put values too large for the 16-bit lengths of clause 3.11. The attribute names follow Microsoft's Windows Media Format attribute
-/// list. Tags are untrusted: a damaged object gives what could be read before the damage, never an exception.
+/// list. The Metadata Object (clause 4.7) is read the same way. Tags are untrusted: a damaged object gives what could be read before the damage, never an exception.
 /// </summary>
 internal sealed class AsfTags
 {
@@ -67,9 +67,13 @@ internal sealed class AsfTags
         }
     }
 
+    /// <summary>The attributes of single streams (stream number not 0) in the Metadata and Metadata Library Objects, in file order.</summary>
+    public List<AsfMetadataItem> StreamAttributes { get; } = [];
+
     /// <summary>
-    /// Reads clause 3.4's Header Extension Object (a reserved GUID and WORD, the size of its data, then objects) and the Metadata Library Objects
-    /// in it. Its Metadata Objects (clause 4.7) carry per-stream attributes that are not tags of the file and are skipped.
+    /// Reads clause 3.4's Header Extension Object (a reserved GUID and WORD, the size of its data, then objects) and the Metadata Objects (clause
+    /// 4.7) and Metadata Library Objects (clause 4.8) in it. Their records for the whole file (stream number 0) are tags; those for one stream
+    /// go to <see cref="StreamAttributes"/>.
     /// </summary>
     public void ReadHeaderExtension(ReadOnlySpan<byte> body)
     {
@@ -82,31 +86,10 @@ internal sealed class AsfTags
             Guid id = new(data.Slice(position, 16));
             ulong objectSize = BinaryPrimitives.ReadUInt64LittleEndian(data[(position + 16)..]);
             if (objectSize < 24 || objectSize > (ulong)(data.Length - position)) return;
-            if (id == MetadataLibraryObject) ReadMetadataLibrary(data.Slice(position + 24, (int)objectSize - 24));
+            ReadOnlySpan<byte> inner = data.Slice(position + 24, (int)objectSize - 24);
+            if (id == MetadataLibraryObject) AsfMetadata.ReadRecords(inner, library: true, StreamAttributes, (name, type, value) => Add(name, type, value, boolBytes: 2));
+            else if (id == AsfMetadata.MetadataObject) AsfMetadata.ReadRecords(inner, library: false, StreamAttributes, (name, type, value) => Add(name, type, value, boolBytes: 2));
             position += (int)objectSize;
-        }
-    }
-
-    // Clause 4.8: a count, then records of language index, stream number, name length, data type, a 32-bit data length, the name and the data.
-    // Only records for the whole file (stream number 0) are tags.
-    private void ReadMetadataLibrary(ReadOnlySpan<byte> body)
-    {
-        if (body.Length < 2) return;
-        int count = BinaryPrimitives.ReadUInt16LittleEndian(body);
-        int position = 2;
-        for (int i = 0; i < count; i++)
-        {
-            if (body.Length - position < 12) return;
-            int stream = BinaryPrimitives.ReadUInt16LittleEndian(body[(position + 2)..]);
-            int nameLength = BinaryPrimitives.ReadUInt16LittleEndian(body[(position + 4)..]);
-            int type = BinaryPrimitives.ReadUInt16LittleEndian(body[(position + 6)..]);
-            uint dataLength = BinaryPrimitives.ReadUInt32LittleEndian(body[(position + 8)..]);
-            position += 12;
-            if (body.Length - position < nameLength || (ulong)(body.Length - position - nameLength) < dataLength) return;
-            string? name = Utf16(body.Slice(position, nameLength));
-            position += nameLength;
-            if (stream == 0 && name is not null) Add(name, type, body.Slice(position, (int)dataLength), boolBytes: 2);
-            position += (int)dataLength;
         }
     }
 
@@ -159,15 +142,7 @@ internal sealed class AsfTags
         return false;
     }
 
-    // ASF strings are UTF-16LE and normally end with a NUL code unit; an odd last byte is dropped.
-    private static string? Utf16(ReadOnlySpan<byte> data)
-    {
-        string s = Encoding.Unicode.GetString(data[..(data.Length & ~1)]);
-        int end = s.IndexOf('\0', StringComparison.Ordinal);
-        if (end >= 0) s = s[..end];
-        s = s.Trim();
-        return s.Length == 0 ? null : s;
-    }
+    private static string? Utf16(ReadOnlySpan<byte> data) => AsfMetadata.Utf16(data);
 
     /// <summary>The tags read so far; <see cref="AudioTags.Empty"/> when there are none.</summary>
     public AudioTags ToAudioTags()

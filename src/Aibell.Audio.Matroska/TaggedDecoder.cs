@@ -20,5 +20,9 @@ internal sealed class TaggedDecoder(IAudioDecoder inner, AudioTags tags) : IAudi
 
     public bool Seek(long frame) => inner.Seek(frame);
 
+    public bool FollowFormatChanges() => inner.FollowFormatChanges();
+
+    public int FormatVersion => inner.FormatVersion;
+
     public void Dispose() => inner.Dispose();
 }

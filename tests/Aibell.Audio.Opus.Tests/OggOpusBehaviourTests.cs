@@ -107,7 +107,7 @@ public class OggOpusBehaviourTests
         float[] second = OpusFixtureTests.DecodeAll(OpenFixture("hybrid_stereo_swb.opus"));
         byte[] chained = [.. Bytes("celt_stereo_20ms.opus"), .. Bytes("hybrid_stereo_swb.opus")];
         using OggOpusDecoder decoder = OggOpusDecoder.Open(new MemoryStream(chained));
-        Assert.That(decoder.TotalFrames, Is.EqualTo(-1), "the length of a chain is not known");
+        Assert.That(decoder.TotalFrames, Is.EqualTo((first.Length + second.Length) / 2), "the links are measured when the file is opened");
         float[] decoded = OpusFixtureTests.DecodeAll(decoder);
         Assert.That(decoded, Has.Length.EqualTo(first.Length + second.Length));
         Assert.That(decoded[..first.Length], Is.EqualTo(first));
@@ -120,6 +120,16 @@ public class OggOpusBehaviourTests
         float[] block = new float[2 * 500];
         Assert.That(decoder.Read(block, 500), Is.EqualTo(500));
         Assert.That(block, Is.EqualTo(decoded.AsSpan(2000, 1000).ToArray()));
+        // A seek into the second link goes straight there, and back again.
+        int inSecond = first.Length / 2 + 3000;
+        Assert.That(decoder.Seek(inSecond), Is.True);
+        Assert.That(decoder.Read(block, 500), Is.EqualTo(500));
+        Assert.That(block, Is.EqualTo(decoded.AsSpan(2 * inSecond, 1000).ToArray()));
+        Assert.That(decoder.Seek(first.Length / 2), Is.True);
+        Assert.That(OpusFixtureTests.DecodeAll(decoder), Is.EqualTo(decoded[first.Length..]));
+        Assert.That(decoder.Seek(10), Is.True);
+        Assert.That(decoder.Read(block, 500), Is.EqualTo(500));
+        Assert.That(block, Is.EqualTo(decoded.AsSpan(20, 1000).ToArray()));
     }
 
     [Test]
@@ -182,7 +192,9 @@ public class OggOpusBehaviourTests
     {
         List<byte[]> audio = Packets("celt_stereo_20ms.opus").Skip(2).ToList();
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, family: 1), audio))), "mapping family 1 without its table");
-        Assert.Throws<NotSupportedException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, family: 2), audio))), "mapping family 2");
+        Assert.Throws<NotSupportedException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, family: 4), audio))), "mapping family 4");
+        Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, family: 2), audio))), "two channels are not ambisonic");
+        Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux([.. Head(4, 312, family: 3), 2, 2, 0, 0], audio))), "a truncated demixing matrix");
         Assert.Throws<NotSupportedException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(2, 312, version: 16), audio))), "version");
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(3, 312), audio))), "three channels in family 0");
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(Head(0, 312), audio))), "no channels");
@@ -226,6 +238,22 @@ public class OggOpusBehaviourTests
         return writer.ToArray();
     }
 
+    // A hybrid packet's LBRR data covers its SILK band only, and the CELT band is concealed, which is not normative: close, not exact.
+    [TestCase("fec_silk_wb", 1, 80)]
+    [TestCase("fec_hybrid_stereo", 2, 50)]
+    public void LostPages_AreRecoveredFromTheInBandFecOfTheNextPacket(string name, int channels, double snrDb)
+    {
+        // One packet per page; the packets the reference lost are left out, which libopus recovered with FEC from the packet after each.
+        List<byte[]> packets = Packets(name + ".opus");
+        List<byte[]> audio = packets.Skip(2).ToList();
+        int preSkip = packets[0][10] | packets[0][11] << 8;
+        using OggOpusDecoder decoder = OggOpusDecoder.Open(new MemoryStream(MuxWithLostPages(packets[0], audio, 1, OpusFecTests.LostPackets(name))));
+        float[] decoded = OpusFixtureTests.DecodeAll(decoder);
+        float[] reference = OpusFixtureTests.Reference(name + ".lost")[(preSkip * channels)..];
+        Assert.That(decoded, Has.Length.EqualTo(reference.Length));
+        Assert.That(OpusFixtureTests.SnrDb(decoded, reference), Is.GreaterThan(snrDb));
+    }
+
     private static List<byte[]> SurroundPackets(string name)
     {
         List<byte[]> packets = [];
@@ -267,7 +295,7 @@ public class OggOpusBehaviourTests
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(tooManyCoupled, packets.Skip(2).ToList()))));
         Assert.Throws<InvalidDataException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(head[..24], packets.Skip(2).ToList()))), "truncated table");
         byte[] ambisonics = (byte[])head.Clone();
-        ambisonics[18] = 2;
+        ambisonics[18] = 4; // an unknown family
         Assert.Throws<NotSupportedException>(() => OggOpusDecoder.Open(new MemoryStream(Mux(ambisonics, packets.Skip(2).ToList()))));
         byte[] tooWide = (byte[])head.Clone();
         tooWide[9] = 9;

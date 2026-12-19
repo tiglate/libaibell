@@ -249,9 +249,62 @@ public sealed class OggPacketReader
     }
 }
 
+/// <summary>
+/// One link of a chained Ogg stream (RFC 3533 section 4: logical bitstreams one after another): the serial number of its stream, where its
+/// pages start and end, and its last granule position.
+/// </summary>
+/// <param name="Serial">The serial number of the link's stream.</param>
+/// <param name="Start">The byte offset of its first (beginning-of-stream) page.</param>
+/// <param name="End">The byte offset just past its last page.</param>
+/// <param name="LastGranule">The granule position of its last page that has one.</param>
+public readonly record struct OggLink(uint Serial, long Start, long End, long LastGranule);
+
 /// <summary>Locating pages by granule position in a seekable Ogg stream.</summary>
 public static class OggSeeker
 {
+    /// <summary>
+    /// Finds the links of a chained stream from the beginning-of-stream page at <paramref name="start"/>, bisecting each link for its last
+    /// page so that only a few pages per link are read. Serial numbers are taken to be unique within the file, as RFC 3533 requires; streams
+    /// multiplexed into a link are skipped. The reader is left at an undefined position.
+    /// </summary>
+    /// <param name="pages">The pages of a seekable stream.</param>
+    /// <param name="start">The offset of the first link's first page.</param>
+    /// <param name="end">The end of the data.</param>
+    /// <param name="maxLinks">The most links to find; the search stops there.</param>
+    /// <returns>The links in file order, each with a granule position; empty when there is no beginning-of-stream page at <paramref name="start"/>.</returns>
+    public static List<OggLink> FindLinks(OggPageReader pages, long start, long end, int maxLinks)
+    {
+        ArgumentNullException.ThrowIfNull(pages);
+        List<OggLink> links = [];
+        long offset = start;
+        while (offset < end && links.Count < maxLinks)
+        {
+            if (!pages.Seek(offset) || !pages.ReadPage() || !pages.Header.IsFirst) break;
+            uint serial = pages.Header.Serial;
+            long linkStart = pages.Header.Offset;
+            if (!FindLastPageAtOrBefore(pages, serial, linkStart, end, long.MaxValue, out long lastOffset, out long lastGranule)) break;
+            if (!pages.Seek(lastOffset) || !pages.ReadPage()) break;
+            long linkEnd = pages.Header.Offset + pages.Header.PageLength;
+            long next = -1;
+            // The next link starts at the first beginning-of-stream page of another stream after this one's last page.
+            while (pages.ReadPage())
+            {
+                OggPageHeader header = pages.Header;
+                if (header.IsFirst && header.Serial != serial)
+                {
+                    next = header.Offset;
+                    break;
+                }
+                if (header.Serial == serial) linkEnd = header.Offset + header.PageLength;
+                if (header.Offset > linkEnd + 4L * OggPageReader.MaximumPageLength) break;
+            }
+            links.Add(new OggLink(serial, linkStart, linkEnd, lastGranule));
+            if (next < 0) break;
+            offset = next;
+        }
+        return links;
+    }
+
     /// <summary>
     /// Finds the last page of logical stream <paramref name="serial"/> within [<paramref name="start"/>, <paramref name="end"/>) whose granule position is
     /// at most <paramref name="target"/> (pages without a granule position are ignored). The reader is left at an undefined position.

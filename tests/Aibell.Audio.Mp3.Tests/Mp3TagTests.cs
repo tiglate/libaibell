@@ -123,4 +123,35 @@ public class Mp3TagTests
         using (Mp3Decoder decoder = Mp3Decoder.Open(new MemoryStream([.. tag, .. audio])))
             Assert.That(decoder.Tags.ReplayGain, Is.EqualTo(new ReplayGain(-1, 0.75, 2.3, null)));
     }
+
+    [Test]
+    public void Id3v2Chapters_WrittenByFFmpeg()
+    {
+        using Mp3Decoder decoder = Mp3Decoder.Open(File.OpenRead(Path.Combine(TestContext.CurrentContext.TestDirectory, "fixtures", "mp3", "chapters.mp3")));
+        Assert.That(decoder.Tags.Title, Is.EqualTo("Chaptered"));
+        Assert.That(decoder.Chapters.Chapters.Select(c => (c.Title, c.Start, c.End)), Is.EqualTo(new[]
+        {
+            ((string?)"Opening", TimeSpan.Zero, TimeSpan.FromMilliseconds(200)),
+            ("Second part", TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(500)),
+        }));
+        Id3TableOfContents toc = decoder.Chapters.TablesOfContents.Single();
+        Assert.That((toc.IsTopLevel, toc.ChildElementIds.Count), Is.EqualTo((true, 2)));
+        Assert.That(toc.ChildElementIds, Is.EqualTo(decoder.Chapters.Chapters.Select(c => c.ElementId)));
+    }
+
+    [Test]
+    public void Lyrics3AndAnAppendedId3v2Tag_FillGaps()
+    {
+        byte[] file = File.ReadAllBytes(Path.Combine(TestContext.CurrentContext.TestDirectory, "fixtures", "mp3", "mpeg1_44k_no_tag.mp3"));
+        byte[] frame = [.. "TCOM"u8, 0, 0, 0, 9, 0, 0, 3, .. "Appended"u8];
+        byte[] tag = [.. "ID3"u8, 4, 0, 0x10, 0, 0, 0, (byte)frame.Length, .. frame];
+        byte[] appended = [.. tag, .. "3DI"u8, .. tag.AsSpan(3, 7)];
+        byte[] lyricsBody = [.. "LYRICSBEGIN"u8, .. "LYR00005Hello"u8];
+        byte[] lyrics = [.. lyricsBody, .. Encoding.ASCII.GetBytes($"{lyricsBody.Length:D6}LYRICS200")];
+        using Mp3Decoder decoder = Mp3Decoder.Open(new MemoryStream([.. file, .. appended, .. lyrics]));
+        Assert.That((decoder.Tags.Composer, decoder.Tags.Lyrics), Is.EqualTo(("Appended", "Hello")));
+        using Mp3Decoder plain = Mp3Decoder.Open(new MemoryStream(file));
+        Assert.That(decoder.TotalFrames, Is.EqualTo(plain.TotalFrames));
+        Assert.That(plain.Chapters, Is.SameAs(Id3ChapterIndex.Empty));
+    }
 }

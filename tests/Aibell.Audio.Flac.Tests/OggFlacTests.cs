@@ -286,12 +286,21 @@ public class OggFlacTests
             // Seeking after playing into the second link goes back to the first link's stream.
             Assert.That(decoder.Seek(3000), Is.True);
             Assert.That(DecodeAll(decoder), Is.EqualTo(Expected(first)[(3000 * 2)..].Concat(Expected(second)).ToArray()));
+            // The links are measured when the file is opened, and a seek into the second goes straight there.
+            Assert.That(decoder.TotalFrames, Is.EqualTo(6000 + 5000));
+            Assert.That(decoder.Seek(6000 + 2500), Is.True);
+            Assert.That(DecodeAll(decoder), Is.EqualTo(Expected(second)[(2500 * 2)..]));
+            Assert.That(decoder.Seek(6000), Is.True);
+            Assert.That(DecodeAll(decoder), Is.EqualTo(Expected(second)));
+            Assert.That(decoder.Seek(11000), Is.True);
+            Assert.That(DecodeAll(decoder), Is.Empty);
         }
 
         OggTestWriter other = new(3);
         Wrap(FlacTestEncoder.Encode(second, new FlacEncodeOptions { SampleRate = 48000 }), writer: other);
         byte[] differing = [.. writer.ToArray(), .. other.ToArray()];
         using OggFlacDecoder stopping = OggFlacDecoder.Open(new MemoryStream(differing));
+        Assert.That(stopping.TotalFrames, Is.EqualTo(6000), "a link that ends playback is not counted");
         Assert.That(DecodeAll(stopping), Is.EqualTo(Expected(first)));
     }
 

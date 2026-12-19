@@ -6,13 +6,18 @@ namespace Aibell.Audio.Aac;
 /// so <see cref="TotalFrames"/> is exact and <see cref="Seek"/> is sample-exact. Playback then works as for an MP4 track (<see cref="Mp4AacDecoder"/>):
 /// the configuration comes from the first frame, channel configuration 0 takes its layout from the program config element that opens the first
 /// frame, implicit HE-AAC is detected on the first frames, and with HE-AAC the SBR delay (962 output samples) is not played. ADTS carries no
-/// gapless information, so the encoder delay and padding are played. A damaged frame becomes silence of the same length; sixteen in a row end
-/// the stream with an <see cref="InvalidDataException"/>. Decoding allocates nothing once the file is open.
+/// gapless information, so the encoder delay and padding are played. A frame that holds several raw data blocks (subclause 1.A.2.2,
+/// number_of_raw_data_blocks_in_frame) plays as that many frames: with a CRC its header gives where each block starts (raw_data_block_position);
+/// without one, opening parses the blocks to find their ends, which costs about as much as decoding them. A damaged frame becomes silence of the
+/// same length; sixteen in a row end the stream with an <see cref="InvalidDataException"/>. Decoding allocates nothing once the file is open.
 /// </summary>
 /// <remarks>For a live or forward-only stream, cut the bytes into frames with <see cref="AdtsFrameReader"/> and decode them with <see cref="AacDecoder"/>.</remarks>
 public sealed class AdtsAacDecoder : IAudioDecoder, IAudioTagSource
 {
-    /// <summary>The most frames a file may hold: 2^22, more than 24 hours at 48 kHz (twice that with HE-AAC). The index costs 12 bytes a frame.</summary>
+    /// <summary>
+    /// The most raw data blocks (1024-sample frames) a file may hold: 2^22, more than 24 hours at 48 kHz (twice that with HE-AAC). The index costs
+    /// 12 bytes a block.
+    /// </summary>
     public const int MaxFrames = 1 << 22;
 
     private const int ProgramConfigElement = 5;
@@ -50,7 +55,7 @@ public sealed class AdtsAacDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>The decoder's counters (concealed blocks, SBR and PS events and the like).</summary>
     public AacStatistics Statistics => inner.Statistics;
 
-    /// <summary>The file's tags: a leading ID3v2 tag, with gaps filled from an APEv2 tag and then an ID3v1 tag at the end of the file.</summary>
+    /// <summary>The file's tags: a leading ID3v2 tag, with gaps filled from the tags at the end of the file (<see cref="Id3Tags.ReadFileEnd"/>: an appended ID3v2.4 tag, APEv2, Lyrics3 and ID3v1).</summary>
     public AudioTags Tags { get; private init; } = AudioTags.Empty;
 
     /// <summary>
@@ -80,8 +85,8 @@ public sealed class AdtsAacDecoder : IAudioDecoder, IAudioTagSource
     /// <param name="stream">The file, seekable and positioned at its start. On success the decoder owns it and disposes it with itself; when opening fails the caller still owns it.</param>
     /// <returns>A decoder positioned at the first frame.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
-    /// <exception cref="NotSupportedException">The stream cannot seek; the file uses AAC SSR, a profile or layout the decoder does not play, or
-    /// frames that hold several raw data blocks; or it holds more than <see cref="MaxFrames"/> frames.</exception>
+    /// <exception cref="NotSupportedException">The stream cannot seek; the file uses AAC SSR, or a profile or layout the decoder does not play;
+    /// or it holds more than <see cref="MaxFrames"/> raw data blocks.</exception>
     /// <exception cref="InvalidDataException">The file holds no ADTS frame, or its first frame is damaged.</exception>
     /// <example>
     /// <code language="csharp">
@@ -124,7 +129,8 @@ public sealed class AdtsAacDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>Releases the decoder and disposes the stream it reads.</summary>
     public void Dispose() => inner.Dispose();
 
-    // Every frame's raw data block (offset past the header and its CRC, and size), with the first frame's header and payload.
+    // Every raw data block (offset and size: from its start to the next block's, or to the end of the frame), with the first frame's header
+    // and payload.
     private static (AdtsHeader First, byte[] FirstPayload, long[] Offsets, int[] Sizes) Index(Stream stream, long origin)
     {
         AdtsFrameReader reader = new();
@@ -132,21 +138,39 @@ public sealed class AdtsAacDecoder : IAudioDecoder, IAudioTagSource
         List<int> sizes = [];
         AdtsHeader first = default;
         byte[] firstPayload = [];
+        BlockScanner? scanner = null;
+        Span<int> starts = stackalloc int[4];
         bool more = true;
         while (true)
         {
             while (reader.TryRead(out AdtsHeader header, out ReadOnlySpan<byte> payload))
             {
-                if (header.RawBlocks != 1) throw new NotSupportedException("ADTS frames that hold several raw data blocks are not supported in files; use AdtsFrameReader with AacDecoder.");
                 if (offsets.Count == 0)
                 {
                     if (header.ObjectType == 3) throw new NotSupportedException("AAC SSR is not supported.");
                     first = header;
                     firstPayload = payload.ToArray();
                 }
-                if (offsets.Count >= MaxFrames) throw new NotSupportedException("The ADTS file holds too many frames.");
-                offsets.Add(origin + reader.LastFrameOffset + header.HeaderLength);
-                sizes.Add(header.PayloadLength);
+                if (offsets.Count + header.RawBlocks > MaxFrames) throw new NotSupportedException("The ADTS file holds too many frames.");
+                long payloadStart = origin + reader.LastFrameOffset + header.HeaderLength;
+                if (header.RawBlocks == 1)
+                {
+                    offsets.Add(payloadStart);
+                    sizes.Add(header.PayloadLength);
+                    continue;
+                }
+                if (!header.HasCrc || !BlockPositions(reader.LastFrame, header, starts))
+                {
+                    scanner ??= new BlockScanner();
+                    scanner.Find(reader.LastFrame, header, starts);
+                }
+                for (int block = 0; block < header.RawBlocks; block++)
+                {
+                    // A block whose start could not be found is empty, and plays as silence.
+                    int start = starts[block], end = block + 1 < header.RawBlocks ? starts[block + 1] : header.PayloadLength;
+                    offsets.Add(payloadStart + start);
+                    sizes.Add(Math.Max(0, end - start));
+                }
             }
             if (!more) break;
             Span<byte> space = reader.GetWriteBuffer();
@@ -160,6 +184,45 @@ public sealed class AdtsAacDecoder : IAudioDecoder, IAudioTagSource
         }
         if (offsets.Count == 0) throw new InvalidDataException("The file holds no ADTS frames.");
         return (first, firstPayload, [.. offsets], [.. sizes]);
+    }
+
+    // A protected frame's raw_data_block_position[1..n] (ISO/IEC 13818-7 Table 6): each block's start in bytes from the first block's. False
+    // when they do not rise within the frame.
+    private static bool BlockPositions(ReadOnlySpan<byte> frame, in AdtsHeader header, Span<int> starts)
+    {
+        starts[0] = 0;
+        for (int block = 1; block < header.RawBlocks; block++)
+        {
+            int at = AdtsHeader.MinimumHeaderLength + 2 * (block - 1);
+            starts[block] = frame[at] << 8 | frame[at + 1];
+            if (starts[block] <= starts[block - 1] || starts[block] >= header.PayloadLength) return false;
+        }
+        return true;
+    }
+
+    // Finds where the blocks of an unprotected frame end by parsing them in order (an ADTS header gives no positions without a CRC). Blocks
+    // after one that fails to parse start at the end of the frame.
+    private sealed class BlockScanner
+    {
+        private readonly AacDecoder decoder = new();
+
+        public void Find(ReadOnlySpan<byte> frame, in AdtsHeader header, Span<int> starts)
+        {
+            int offset = header.HeaderLength;
+            for (int block = 0; block < header.RawBlocks; block++)
+            {
+                starts[block] = Math.Min(offset, header.FrameLength) - header.HeaderLength;
+                if (offset >= header.FrameLength) continue;
+                try
+                {
+                    decoder.DecodeBlock(frame, header, block, ref offset, out _);
+                }
+                catch (AacException)
+                {
+                    offset = header.FrameLength;
+                }
+            }
+        }
     }
 
     // The AudioSpecificConfig an ADTS header stands for (subclause 1.A.2.2.1): object type, sampling index and channel configuration, with a

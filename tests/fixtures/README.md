@@ -4,6 +4,8 @@ Fixtures in this directory are synthetic and safe to redistribute. Do not commit
 
 - `generated/` contains committed one-second tone files in common codecs so tests do not depend on FFmpeg. `generate-media.sh` reproducibly refreshes them.
 - `generated/variants/` holds tag and format variants (Unicode ID3v2.4, ID3v2.3 + ID3v1, lyrics, MP4 chapters, two FLAC pictures, repeated Vorbis fields, 8/24-bit and float WAV, 24-bit FLAC, iTunes `ilst` tags with a PNG `covr` in AAC and ALAC (`tags-cover-aac.m4a`, `tags-cover-alac.m4a`), and a tagged Opus-in-MP4 stream copy (`tags-opus.mp4`)). Refresh with `generate-variants.sh`, after `generate-media.sh`: `tags-opus.mp4` is copied from `generated/fixture.opus`. The tag tests of each project (for example `Mp3TagTests`, `FlacMetadataTests`, `Mp4TagTests`) read them.
+- `mp3/chapters.mp3` (made by `generate-mp3.sh`) has two chapters that FFmpeg's MP3 muxer writes as ID3v2 `CHAP` frames under a `CTOC`
+  ("Opening" 0–200 ms, "Second part" 200–500 ms); it has no reference decode.
 - `rar/` holds RAR 3/4 and RAR 5 archives of small synthetic files (`rar/source`) and two `.rsn` sets of synthetic SPC files, made with the RAR command-line tool by
   `generate-rar.sh` (writing the 3/4 format needs RAR 6.x or older; set `RAR`). They test `Aibell.Archive.Rar` and the RSN track handling.
   `r5_volumes*.partN.rar` are RAR 5 volume sets (RAR 7 writes no RAR 3/4 volumes; those tests cut single archives in two themselves, and
@@ -178,7 +180,7 @@ and decoded by FFmpeg the same way. `wma-spec/` holds the WMA
 Standard conformance fixtures of Annex B of the "Windows Media Audio bitstream specification" (its `WMA-Synthetic-Vectors.zip`): codec
 packets in RIFF/WAVE and in ASF with the measured PCM. The reservoir and variable block sizes are covered by synthetic streams built in
 `ReservoirTests`; for real encoder output, point `AIBELL_WMA_COMPARE_DIR` at a folder of `name.wma` files with `name.f32` reference decodes
-(for example `ffmpeg -i name.wma -f f32le name.f32`) and run `ReferenceComparisonTests`. Such files stay out of the repository. `wma/tags.wma` carries FFmpeg's ASF tags (Content Description and Extended Content Description: title, artist, album, album artist, composer, genre, track and disc numbers, date, comment, copyright and ReplayGain) and has no reference decode.
+(for example `ffmpeg -i name.wma -f f32le name.f32`) and run `ReferenceComparisonTests`. Such files stay out of the repository. `wma/tags.wma` carries FFmpeg's ASF tags (Content Description and Extended Content Description: title, artist, album, album artist, composer, genre, track and disc numbers, date, comment, copyright and ReplayGain) and has no reference decode. `wma/markers.wma` has two chapters, which FFmpeg's ASF muxer writes as a Marker Object ("Intro" at 0 ms and "Verse" at 300 ms); it has no reference decode either.
 
 ## Vorbis floor 0 fixture
 
@@ -188,6 +190,22 @@ first audio packets on the setup header's page. `floor0_stereo.f32.gz` is libvor
 `gst-launch-1.0 filesrc location=floor0_stereo.ogg ! oggdemux ! vorbisdec ! audio/x-raw,format=F32LE ! filesink location=floor0_stereo.f32`
 and then `gzip -9 -n`. (`oggdec` stops early on such streams; GStreamer decodes them in full.) A real floor-0 recording from 2000
 (libVorbis beta 1/2, 5 min 7 s) was also checked against the same decoder during development: same length, 92 dB SNR. It is not committed.
+
+## Opus in-band FEC
+
+`opus/fec_silk_wb.opus` (SILK-only wideband, mono, 32 kbit/s) and `opus/fec_hybrid_stereo.opus` (hybrid, 40 kbit/s) are encoded by FFmpeg's
+libopus with forward error correction on (`-fec 1 -packet_loss 20`), from a synthetic voiced signal. `generate-opus-fec.sh` compiles a small C
+helper against libopus that drops two packets, the first at or after audio packets 10 and 30 whose successor carries LBRR data for them (found
+by decoding both ways from a copy of the decoder state), lists them in `<name>.lost.txt`, and stores libopus's decode with each recovered by
+`opus_decode(..., decode_fec = 1)` as `<name>.lost.f32.gz` (no pre-skip or end trimming).
+
+## Ambisonic Opus
+
+`opus-ambisonics/` holds Ogg Opus files with channel mapping families 2 and 3 (RFC 8486): first-order ambisonics (`family2_foa`,
+`family3_foa`), first order with a non-diegetic stereo pair (`family2_foa_stereo`) and second order (`family3_soa`), each input channel a tone
+of its own. `generate-opus-ambisonics.sh` compiles a small C helper against libopus 1.3 or later (FFmpeg writes family 2 but not family 3,
+which needs libopus's projection API), encodes 20 ms packets, writes the Ogg pages itself, and stores libopus's own multistream or projection
+decode of the same packets as `<name>.f32.gz`, pre-skip and end trimming applied.
 
 ## Opus and Vorbis outside Ogg
 

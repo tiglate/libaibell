@@ -138,7 +138,7 @@ internal sealed class EbmlReader
         return Math.Min(Position, limit);
     }
 
-    // The elements that end a Cluster of unknown size: the Segment's own children and the EBML header of a following stream.
+    // The elements that end a top-level element of unknown size: the Segment's own children and the EBML header of a following stream.
     private static bool EndsUnknownSize(long id) =>
         id is 0x114D9B74 or 0x1549A966 or 0x1654AE6B or 0x1043A770 or 0x1F43B675 or 0x1C53BB6B or 0x1941A469 or 0x1254C367 or 0x1A45DFA3;
 

@@ -162,6 +162,10 @@ public class FlacMd5VerificationTests
         Assert.That(decoder.VerifyAudioMd5(), Is.True);
         // Playback still crosses into the second link afterwards.
         Assert.That(OggFlacTests.DecodeAll(decoder), Has.Length.EqualTo((6000 + 5000) * 2));
+        // A check made while the second link plays comes back to where it was.
+        Assert.That(decoder.Seek(9000), Is.True);
+        Assert.That(decoder.VerifyAudioMd5(), Is.True);
+        Assert.That(OggFlacTests.DecodeAll(decoder), Has.Length.EqualTo(2000 * 2));
     }
 
     [Test]

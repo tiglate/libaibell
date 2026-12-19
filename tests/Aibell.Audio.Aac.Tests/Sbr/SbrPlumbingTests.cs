@@ -407,14 +407,17 @@ public sealed class SbrPlumbingTests
             decoder.DecodeBlock(he[i], headers[i], 0, ref offset, out _);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 4; i < he.Count; i++)
+        // The fewest bytes of a few passes: the runtime now and then allocates on the thread while it recompiles running code.
+        long allocated = Allocations.Least(() =>
         {
-            int offset = headers[i].HeaderLength;
-            decoder.DecodeBlock(he[i], headers[i], 0, ref offset, out _);
-        }
+            for (int i = 4; i < he.Count; i++)
+            {
+                int offset = headers[i].HeaderLength;
+                decoder.DecodeBlock(he[i], headers[i], 0, ref offset, out _);
+            }
+        });
 
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(1024));
+        Assert.That(allocated, Is.LessThan(1024));
     }
 }
 

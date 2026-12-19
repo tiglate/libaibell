@@ -227,17 +227,50 @@ public class MatroskaTagWriterTests
         Probe(written, new string('y', titleLength));
     }
 
+    [TestCase(new byte[] { 0x16, 0x54, 0xAE, 0x6B })] // Tracks
+    [TestCase(new byte[] { 0x12, 0x54, 0xC3, 0x67 })] // Tags
+    public void OtherTopLevelElementsOfUnknownSize_AreMeasuredAndTagged(byte[] id)
+    {
+        // A master element given an unknown size ends where the next top-level element starts (RFC 8794 section 6.2), as a Cluster does.
+        byte[] live = LiveBuilt(true);
+        int at = live.AsSpan().IndexOf(id);
+        byte[] unknown = [.. live[..(at + 4)], 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, .. Body(live, at + 4)];
+        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(unknown)), Is.Null);
+        byte[] written = Written(unknown, new MatroskaTagEdit(Title: "Measured " + new string('m', 300)));
+        Assert.That(Tags(written).Title, Is.EqualTo("Measured " + new string('m', 300)));
+        Assert.That(Tags(written).Artist, Is.EqualTo("Old Artist"));
+        Assert.That(Decode(written), Is.EqualTo(Decode(live)));
+    }
+
     [Test]
-    public void OtherElementsOfUnknownSize_AndCutOffFiles_AreRefused()
+    public void VoidsOfUnknownSize_AndCutOffFiles_AreRefused()
     {
         byte[] live = LiveBuilt(false);
-        // The Tracks element given an unknown size: only Clusters can be measured.
+        // A Void of unknown size has no children to measure it by.
         int tracks = live.AsSpan().IndexOf(new byte[] { 0x16, 0x54, 0xAE, 0x6B });
-        byte[] tracksUnknown = [.. live[..(tracks + 4)], 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, .. Body(live, tracks + 4)];
-        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(tracksUnknown)), Is.Not.Null);
-        Assert.Throws<NotSupportedException>(() => MatroskaTagWriter.Write(new MemoryStream(tracksUnknown), new MatroskaTagEdit(Title: "x")));
+        byte[] voided = [.. live[..tracks], 0xEC, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, .. live[tracks..]];
+        Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(voided)), Is.Not.Null);
+        Assert.Throws<NotSupportedException>(() => MatroskaTagWriter.Write(new MemoryStream(voided), new MatroskaTagEdit(Title: "x")));
         byte[] original = File.ReadAllBytes(Fixture("xiph-containers/tagged_vorbis.mka"));
         Assert.That(MatroskaTagWriter.Restriction(new MemoryStream(original[..^20])), Does.Contain("damaged"));
+    }
+
+    [Test]
+    public void LongDataAfterTheSegment_IsMovedAPieceAtATime()
+    {
+        // More than the 64 MiB once held in memory, in pieces that do not fill the last one; it moves back towards the end when the Tags grow,
+        // and forward when they shrink again.
+        byte[] original = File.ReadAllBytes(Fixture("xiph-containers/tagged_vorbis.mka"));
+        byte[] trailing = new byte[(65 << 20) + 12345];
+        new Random(5).NextBytes(trailing);
+        byte[] file = [.. original, .. trailing];
+        byte[] longer = Written(file, new MatroskaTagEdit(Title: new string('z', 5000)));
+        Assert.That(longer.AsSpan(longer.Length - trailing.Length).SequenceEqual(trailing), Is.True);
+        Assert.That(Tags(longer).Title, Is.EqualTo(new string('z', 5000)));
+        byte[] shorter = Written(longer, new MatroskaTagEdit(Title: "z"));
+        Assert.That(shorter.AsSpan(shorter.Length - trailing.Length).SequenceEqual(trailing), Is.True);
+        Assert.That(Tags(shorter).Title, Is.EqualTo("z"));
+        Assert.That(Decode(shorter), Is.EqualTo(Decode(original)));
     }
 
     // The bytes after the size of the element whose size starts at `sizeAt`.

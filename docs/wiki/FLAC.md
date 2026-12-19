@@ -58,7 +58,7 @@ if (cover is { IsLink: false }) File.WriteAllBytes("cover" + (cover.MediaType ==
 
 `VerifyAudioMd5()` checks the file against its signature: it reads the whole file, returns `true` or `false` (`null` when the encoder stored
 no signature) and puts the decoder back where it was. It needs a seekable stream. In a chained Ogg FLAC stream only the first link is
-checked, since each link carries its own signature; like `Seek`, the return reaches the first link only.
+checked, since each link carries its own signature.
 
 ```csharp
 if (flac.VerifyAudioMd5() == false) Console.WriteLine("The audio does not match its MD5 signature.");
@@ -99,7 +99,8 @@ flowchart LR
 
 The native decoder looks up the nearest SEEKTABLE point at or before the target. Without a seek table it bisects the file, recognizing
 frame headers by their sync code and CRC-8, and then decodes forward to the exact sample. Ogg FLAC bisects pages by granule position and
-finishes on the sample numbers in the frame headers.
+finishes on the sample numbers in the frame headers. In a chained Ogg FLAC stream the links are found when the file is opened, so
+`TotalFrames` covers the whole chain and a seek goes straight to the link it lands in.
 
 ## Limitations
 

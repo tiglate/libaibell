@@ -95,7 +95,7 @@ if (decoder is IAudioTagSource { Tags: { IsEmpty: false } tags })
 | Format | Read from |
 | --- | --- |
 | FLAC, Ogg FLAC, Vorbis, Ogg Opus | Vorbis comments, PICTURE blocks and `METADATA_BLOCK_PICTURE`; Opus R128 gains |
-| MP3, TTA, ADTS AAC | ID3v2 (2.2–2.4) at the start, then APEv2 and ID3v1 at the end (seekable streams only); for MP3, the LAME header's ReplayGain fields |
+| MP3, TTA, ADTS AAC | ID3v2 (2.2–2.4) at the start, then an appended ID3v2.4 tag, APEv2, Lyrics3 and ID3v1 at the end (seekable streams only); for MP3, the LAME header's ReplayGain fields |
 | AAC, ALAC and Opus in MP4 | the iTunes item list (`ilst`), with `covr` cover art, `----` ReplayGain items and Sound Check (`iTunNORM`) |
 | WAV | `id3 ` chunk, then `LIST/INFO` |
 | CAF | the `info` chunk (with ALAC and AAC, also what their decoder reads) |

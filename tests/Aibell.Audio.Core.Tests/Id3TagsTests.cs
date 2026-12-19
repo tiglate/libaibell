@@ -267,6 +267,90 @@ public class Id3TagsTests
         Assert.That(Id3Tags.ReadFileEnd(new MemoryStream([1, 2])), Is.SameAs(AudioTags.Empty));
     }
 
+    private static byte[] Chap(string id, int start, int end, uint startOffset, uint endOffset, int major, params byte[][] frames) =>
+        [.. Encoding.Latin1.GetBytes(id), 0, .. BigEndian(start), .. BigEndian(end), .. BigEndian((int)startOffset), .. BigEndian((int)endOffset), .. frames.SelectMany(f => f)];
+
+    [TestCase(3)]
+    [TestCase(4)]
+    public void Chapters_AndTablesOfContents(int major)
+    {
+        byte[] ctoc = [.. "toc"u8, 0, 0x03, 2, .. "ch1"u8, 0, .. "ch2"u8, 0, .. Frame("TIT2", Text("Contents"), major)];
+        byte[] tag = Tag(major, 0,
+            Frame("TIT2", Text("Episode"), major),
+            Frame("CHAP", Chap("ch1", 0, 1500, 0xFFFFFFFF, 0xFFFFFFFF, major, Frame("TIT2", Text("Intro"), major)), major),
+            Frame("CHAP", Chap("ch2", 1500, 4000, 1234, 5678, major, Frame("TIT2", Text("Interview"), major), Frame("TPE1", Text("Guest"), major)), major),
+            Frame("CTOC", ctoc, major));
+        Id3ChapterIndex index = Id3Tags.ReadChapters(tag);
+        Assert.That(index.Chapters.Select(c => (c.ElementId, c.Start, c.End, c.StartOffset, c.EndOffset, c.Title)), Is.EqualTo(new[]
+        {
+            ("ch1", TimeSpan.Zero, TimeSpan.FromMilliseconds(1500), -1L, -1L, (string?)"Intro"),
+            ("ch2", TimeSpan.FromMilliseconds(1500), TimeSpan.FromSeconds(4), 1234L, 5678L, "Interview"),
+        }));
+        Assert.That(index.Chapters[1].Tags.Artist, Is.EqualTo("Guest"));
+        Id3TableOfContents toc = index.TablesOfContents.Single();
+        Assert.That((toc.ElementId, toc.IsTopLevel, toc.IsOrdered, toc.Title), Is.EqualTo(("toc", true, true, "Contents")));
+        Assert.That(toc.ChildElementIds, Is.EqualTo(new[] { "ch1", "ch2" }));
+        Assert.That(Id3Tags.ReadV2(tag).Title, Is.EqualTo("Episode"), "chapter titles are not the file's");
+    }
+
+    [Test]
+    public void Chapters_DamagedOrAbsent()
+    {
+        Assert.That(Id3Tags.ReadChapters(Tag(4, 0, Frame("TIT2", Text("x")))), Is.SameAs(Id3ChapterIndex.Empty));
+        Assert.That(Id3Tags.ReadChapters([1, 2, 3]), Is.SameAs(Id3ChapterIndex.Empty));
+        byte[] tag = Tag(4, 0, Frame("CHAP", [.. "c"u8, 0, 1, 2]), Frame("CTOC", [.. "t"u8, 0]), Frame("CTOC", [.. "u"u8, 0, 1, 9, .. "only"u8]));
+        Id3ChapterIndex index = Id3Tags.ReadChapters(tag);
+        Assert.That(index.Chapters, Is.Empty);
+        Assert.That(index.TablesOfContents.Single().ChildElementIds, Is.EqualTo(new[] { "only" }));
+    }
+
+    private static byte[] Lyrics3V2(params (string Id, string Text)[] fields)
+    {
+        byte[] body = [.. "LYRICSBEGIN"u8, .. fields.SelectMany(f => Encoding.Latin1.GetBytes($"{f.Id}{Encoding.Latin1.GetByteCount(f.Text):D5}{f.Text}"))];
+        return [.. body, .. Encoding.ASCII.GetBytes($"{body.Length:D6}LYRICS200")];
+    }
+
+    [Test]
+    public void ReadFileEnd_Lyrics3V2_FillsGapsBetweenApeAndId3v1()
+    {
+        byte[] lyrics = Lyrics3V2(("IND", "10"), ("LYR", "[00:01]First line\r\nSecond"), ("ETT", "A Title Longer Than Thirty Characters"), ("EAR", "Ext Artist"), ("INF", "Info"));
+        byte[] file = [.. new byte[300], .. Ape(ApeText("Album", "APE Album")), .. lyrics, .. V1("Short", "V1 Artist", "V1 Album", "1999", "", 0, 255)];
+        AudioTags tags = Id3Tags.ReadFileEnd(new MemoryStream(file));
+        Assert.That((tags.Title, tags.Artist, tags.Album, tags.Comment, tags.Year), Is.EqualTo(("A Title Longer Than Thirty Characters", "Ext Artist", "APE Album", "Info", 1999)));
+        Assert.That(tags.Lyrics, Is.EqualTo("[00:01]First line\r\nSecond"));
+    }
+
+    [Test]
+    public void ReadFileEnd_Lyrics3V1()
+    {
+        byte[] file = [.. new byte[50], .. "LYRICSBEGIN"u8, .. "La la la"u8, .. "LYRICSEND"u8, .. V1("T", "", "", "", "", 0, 255)];
+        AudioTags tags = Id3Tags.ReadFileEnd(new MemoryStream(file));
+        Assert.That((tags.Title, tags.Lyrics), Is.EqualTo(("T", "La la la")));
+        byte[] damaged = [.. new byte[50], .. "LYRICSBEGIX"u8, .. "La"u8, .. "LYRICSEND"u8];
+        Assert.That(Id3Tags.ReadFileEnd(new MemoryStream(damaged)), Is.SameAs(AudioTags.Empty));
+        byte[] badSize = [.. new byte[50], .. "LYRICSBEGIN"u8, .. "99x999LYRICS200"u8];
+        Assert.That(Id3Tags.ReadFileEnd(new MemoryStream(badSize)), Is.SameAs(AudioTags.Empty));
+    }
+
+    private static byte[] Appended(params byte[][] frames)
+    {
+        byte[] tag = Tag(4, 0x10, frames);
+        return [.. tag, .. "3DI"u8, .. tag.AsSpan(3, 7)];
+    }
+
+    [Test]
+    public void ReadFileEnd_AppendedId3v24TagWithAFooter_ComesFirst()
+    {
+        byte[] appended = Appended(Frame("TIT2", Text("Appended")), Frame("TCOM", Text("Composer")));
+        byte[] file = [.. new byte[300], .. appended, .. Ape(ApeText("Title", "From APE"), ApeText("Album", "APE Album")), .. V1("V1", "", "", "", "", 0, 255)];
+        AudioTags tags = Id3Tags.ReadFileEnd(new MemoryStream(file));
+        Assert.That((tags.Title, tags.Composer, tags.Album), Is.EqualTo(("Appended", "Composer", "APE Album")));
+        byte[] afterApe = [.. new byte[300], .. Ape(ApeText("Album", "APE Album")), .. appended];
+        Assert.That((Id3Tags.ReadFileEnd(new MemoryStream(afterApe)).Title, Id3Tags.ReadFileEnd(new MemoryStream(afterApe)).Album), Is.EqualTo(("Appended", "APE Album")));
+        byte[] noHeader = [.. new byte[300], .. appended.AsSpan(1)];
+        Assert.That(Id3Tags.ReadFileEnd(new MemoryStream(noHeader)), Is.SameAs(AudioTags.Empty));
+    }
+
     [Test]
     public void MergeWith_FillsOnlyTheGaps()
     {

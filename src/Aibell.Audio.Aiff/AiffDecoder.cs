@@ -92,11 +92,23 @@ public sealed class AiffDecoder : IAudioDecoder, IAudioTagSource
     /// <summary>The Instrument chunk <c>INST</c>, or null.</summary>
     public AiffInstrument? Instrument { get; private set; }
 
+    /// <summary>The Application Specific chunks <c>APPL</c>, in file order; empty when there are none.</summary>
+    public IReadOnlyList<AiffApplicationData> Applications { get; private set; } = [];
+
+    /// <summary>The data of each MIDI Data chunk <c>MIDI</c> (MIDI messages, such as System Exclusive, for the sound), in file order; empty when there are none.</summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>> MidiData { get; private set; } = [];
+
+    /// <summary>The 24 bytes of AES channel status data of the <c>AESD</c> chunk (AES3), or empty when the file has none.</summary>
+    public ReadOnlyMemory<byte> AesChannelStatus { get; private set; }
+
     private AiffDecoder WithMetadata(AiffMetadata metadata)
     {
         Tags = metadata.Tags;
         Markers = metadata.Markers;
         Instrument = metadata.Instrument;
+        Applications = metadata.Applications;
+        MidiData = metadata.Midi;
+        AesChannelStatus = metadata.AesChannelStatus;
         return this;
     }
 

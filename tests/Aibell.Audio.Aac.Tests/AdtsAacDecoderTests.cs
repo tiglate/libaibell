@@ -159,13 +159,64 @@ public sealed class AdtsAacDecoderTests
         Assert.That(DecodeAll(adts), Has.Length.EqualTo(adts.TotalFrames * adts.Channels));
     }
 
-    [Test]
-    public void Read_AllocatesNothingOnceRunning()
+    // HE-AAC v2 too: its parametric stereo tables were spans built on every access in unoptimized code, about 10 MB a pass.
+    [TestCase("aac", "long_sweep_44k_stereo.aac")]
+    [TestCase("aac-he", "noise_44k_ps.aac")]
+    public void Read_AllocatesNothingOnceRunning(string folder, string name)
     {
-        using AdtsAacDecoder decoder = AdtsAacDecoder.Open(File.OpenRead(Fixture("aac", "long_sweep_44k_stereo.aac")));
+        using AdtsAacDecoder decoder = AdtsAacDecoder.Open(File.OpenRead(Fixture(folder, name)));
         float[] buffer = new float[4096 * decoder.Channels];
         decoder.Read(buffer, 4096);
         Assert.That(Allocations.Least(() => decoder.Read(buffer, 4096)), Is.Zero);
+    }
+
+    private static List<byte[]> SingleFrames(byte[] data)
+    {
+        List<byte[]> frames = [];
+        for (int offset = 0; offset < data.Length && AdtsHeader.TryParse(data.AsSpan(offset), out AdtsHeader header); offset += header.FrameLength)
+            frames.Add(data.AsSpan(offset, header.FrameLength).ToArray());
+        return frames;
+    }
+
+    [TestCase(2, false)]
+    [TestCase(3, false)]
+    [TestCase(4, false)]
+    [TestCase(2, true)]
+    [TestCase(4, true)]
+    public void MultiBlockFrames_PlayAndSeekLikeSingleBlockFrames(int perFrame, bool crc)
+    {
+        byte[] single = File.ReadAllBytes(Fixture("aac", "long_noise_48k_stereo.aac"));
+        byte[] multi = [.. AacTestData.Regroup(SingleFrames(single), perFrame, crc).SelectMany(f => f)];
+        using AdtsAacDecoder expected = AdtsAacDecoder.Open(new MemoryStream(single));
+        using AdtsAacDecoder actual = AdtsAacDecoder.Open(new MemoryStream(multi));
+        Assert.That(actual.TotalFrames, Is.EqualTo(expected.TotalFrames));
+        Assert.That(DecodeAll(actual), Is.EqualTo(DecodeAll(expected)));
+        Assert.That((actual.Seek(5000), expected.Seek(5000)), Is.EqualTo((true, true)));
+        Assert.That(DecodeAll(actual, 777), Is.EqualTo(DecodeAll(expected, 777)));
+        Assert.That(actual.Statistics.ConcealedFrames, Is.Zero);
+    }
+
+    [Test]
+    public void MultiBlockFrames_WithDamagedBlockPositions_AreParsedInstead()
+    {
+        byte[] single = File.ReadAllBytes(Fixture("aac", "long_noise_48k_stereo.aac"));
+        List<byte[]> frames = AacTestData.Regroup(SingleFrames(single), 3, crc: true);
+        frames[1][7] = frames[1][8] = 0; // the second block "starts" where the first does
+        using AdtsAacDecoder expected = AdtsAacDecoder.Open(new MemoryStream(single));
+        using AdtsAacDecoder actual = AdtsAacDecoder.Open(new MemoryStream([.. frames.SelectMany(f => f)]));
+        Assert.That(DecodeAll(actual), Is.EqualTo(DecodeAll(expected)));
+    }
+
+    [Test]
+    public void MultiBlockFrame_WithDamagedBlocks_KeepsTheLength()
+    {
+        byte[] single = File.ReadAllBytes(Fixture("aac", "long_noise_48k_stereo.aac"));
+        List<byte[]> frames = AacTestData.Regroup(SingleFrames(single), 2, crc: false);
+        frames[3].AsSpan(7).Fill(0xFF);
+        using AdtsAacDecoder actual = AdtsAacDecoder.Open(new MemoryStream([.. frames.SelectMany(f => f)]));
+        using AdtsAacDecoder expected = AdtsAacDecoder.Open(new MemoryStream(single));
+        Assert.That(actual.TotalFrames, Is.EqualTo(expected.TotalFrames));
+        Assert.That(DecodeAll(actual), Has.Length.EqualTo(DecodeAll(expected).Length));
     }
 
     [Test]

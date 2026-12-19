@@ -54,8 +54,10 @@ while (wav.Read(buffer, 4096) is int frames and > 0)
 | --- | --- |
 | `Tags` | `id3 `, with gaps filled from `LIST/INFO` (`INAM`, `IART`, `IPRD`, `IGNR`, `ICMT`, `ICOP`, `ICRD`, `ITRK`/`IPRT`) |
 | `BroadcastExtension` | `bext` (EBU Tech 3285 v0–v2): description, originator, time reference, loudness, coding history |
-| `CuePoints` | `cue `, labelled from `LIST/adtl` `labl` |
-| `Sampler` | `smpl`: unity note, pitch fraction and loops |
+| `CuePoints` | `cue `, labelled from `LIST/adtl` `labl` and with comments from `note` |
+| `LabeledTexts` | `LIST/adtl` `ltxt`: text for a region starting at a cue point, with its purpose, country, language, dialect and code page |
+| `Sampler` | `smpl`: unity note, pitch fraction, loops, manufacturer, product, sample period, SMPTE format and offset, and the sampler-specific data |
+| `Instrument` | `inst`: unshifted note, fine tune, gain, and the note and velocity ranges |
 
 Chunks after the `data` chunk are read only when the stream's length is known; on a pipe only the chunks before the audio are read.
 
@@ -96,7 +98,6 @@ flowchart LR
 
 - Other compressed format tags (MP3-in-WAV `0x0055`, G.722, G.726, TrueSpeech…) throw `NotSupportedException`.
 - GSM 6.10 must be mono in 65-byte blocks of 320 samples (the Microsoft packing).
-- `LIST/adtl` `note` and `ltxt` entries, the `inst` chunk and sampler-specific `smpl` data are not exposed.
 
 ## See also
 

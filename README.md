@@ -39,25 +39,25 @@ but managed code.
 
 | Format | Project | Kind | Highlights |
 | --- | --- | :-: | --- |
-| [WAV / RF64](docs/wiki/WAV.md) | `Aibell.Audio.Wav` | 🟢 PCM | 8–32-bit integer, float, A-law, μ-law, IMA & MS ADPCM, GSM 6.10, INFO/ID3 tags, `bext`, cue points, loops |
-| [AIFF / AIFF-C](docs/wiki/AIFF.md) | `Aibell.Audio.Aiff` | 🟢 PCM | big/little-endian, float, A-law, μ-law, `ima4`, MACE, GSM, text/ID3 tags, markers, instrument |
+| [WAV / RF64](docs/wiki/WAV.md) | `Aibell.Audio.Wav` | 🟢 PCM | 8–32-bit integer, float, A-law, μ-law, IMA & MS ADPCM, GSM 6.10, INFO/ID3 tags, `bext`, cue points, loops, `inst` |
+| [AIFF / AIFF-C](docs/wiki/AIFF.md) | `Aibell.Audio.Aiff` | 🟢 PCM | big/little-endian, float, A-law, μ-law, `ima4`, MACE, GSM, text/ID3 tags, markers, instrument, `APPL`/`MIDI`/`AESD` |
 | [FLAC](docs/wiki/FLAC.md) | `Aibell.Audio.Flac` | 🟢 lossless | native and Ogg FLAC, 4–32-bit, CRC and MD5 checks, tags, pictures and cue sheets |
 | [ALAC](docs/wiki/ALAC.md) | `Aibell.Audio.Alac` | 🟢 lossless | 16/20/24/32-bit, up to 8 channels, in MP4 (edit lists, iTunes tags and cover art, encrypted with your key) and CAF |
 | [TTA](docs/wiki/TTA.md) | `Aibell.Audio.Tta` | 🟢 lossless | including password-protected files, ID3 and APE tags |
 | [DSD](docs/wiki/DSD.md) | `Aibell.Audio.Dsd` | 🟢 1-bit | DSF, DSDIFF and DST-compressed DSDIFF to PCM, DoP or native DSD, ID3 and DIIN tags, DSDIFF markers |
 | [Audio CD](docs/wiki/CDDA.md) | `Aibell.Audio.Cdda` | 🟢 PCM | digital extraction, secure rips (re-reads, read offset, AccurateRip lookup and verification), the table of contents, CD-Text, ISRCs and the catalog number on Linux and Windows |
-| [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming, Xing and VBRI headers, ID3v1/v2 and APEv2 tags, LAME ReplayGain |
-| [AAC](docs/wiki/AAC.md) | `Aibell.Audio.Aac` | 🟠 lossy | LC, Main, LTP, HE-AAC v1/v2 in MP4 (also encrypted with your key: `cenc`, `cens`, `cbc1`, `cbcs`), ADTS files and streams, LOAS/LATM, MPEG-TS, iTunes tags and cover art |
-| [Opus](docs/wiki/Opus.md) | `Aibell.Audio.Opus` | 🟠 lossy | SILK, CELT, hybrid, surround, in Ogg and MP4 (also encrypted with your key), bare packets (RTP/WebRTC), OpusTags, R128 gains |
-| [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams (other formats converted), comments |
-| [WMA](docs/wiki/WMA.md) | `Aibell.Audio.Wma` | 🟠 lossy | WMA 1 and WMA 2–9 Standard in ASF, ASF tags and pictures |
+| [MP3](docs/wiki/MP3.md) | `Aibell.Audio.Mp3` | 🟠 lossy | MPEG-1/2/2.5 Layers I, II, III, gapless LAME trimming, Xing and VBRI headers, ID3v1/v2, APEv2 and Lyrics3 tags, ID3v2 chapters, LAME ReplayGain |
+| [AAC](docs/wiki/AAC.md) | `Aibell.Audio.Aac` | 🟠 lossy | LC, Main, LTP, HE-AAC v1/v2 in MP4 (also encrypted with your key: `cenc`, `cens`, `cbc1`, `cbcs`), ADTS and LOAS/LATM files and streams, MPEG-TS, iTunes tags and cover art |
+| [Opus](docs/wiki/Opus.md) | `Aibell.Audio.Opus` | 🟠 lossy | SILK, CELT, hybrid, surround, ambisonics, in Ogg and MP4 (also encrypted with your key), bare packets (RTP/WebRTC) with in-band FEC, OpusTags, R128 gains |
+| [Vorbis](docs/wiki/Vorbis.md) | `Aibell.Audio.Vorbis` | 🟠 lossy | floors 0 and 1, chained streams (other formats converted, or followed), comments |
+| [WMA](docs/wiki/WMA.md) | `Aibell.Audio.Wma` | 🟠 lossy | WMA 1 and WMA 2–9 Standard in ASF, ASF tags and pictures, per-stream attributes, markers |
 | [GSM 06.10](docs/wiki/GSM-610.md) | `Aibell.Audio.Core` | 🟠 speech | raw `.gsm`, WAV, AIFF-C, QuickTime |
-| [MACE](docs/wiki/MACE.md) | `Aibell.Audio.Core` | 🟠 speech | 3:1 and 6:1 in AIFF-C, CAF and QuickTime |
+| [MACE](docs/wiki/MACE.md) | `Aibell.Audio.Core` | 🟠 speech | 3:1 and 6:1 in AIFF-C, CAF and QuickTime; Classic Mac OS `snd ` resources (also plain samples) from AppleDouble, AppleSingle, MacBinary or a bare resource fork |
 | [QCELP](docs/wiki/QCELP.md) | `Aibell.Audio.Qcelp` | 🟠 speech | Qualcomm PureVoice 13K: `.qcp` files, MP4 / 3G2 (`sqcp` and `mp4a`), every rate, erasures |
 | [MIDI](docs/wiki/MIDI.md) | `Aibell.Audio.Midi` | 🟣 synthesis | built-in GM synthesizer or SoundFont 2/3 banks, GS and XG system messages, text and RMID INFO tags |
 | [SPC](docs/wiki/SPC.md) | `Aibell.Audio.Spc` | 🟣 emulation | SNES SPC700 + S-DSP, ID666 tags, voice muting, `.rsn` sets, any output rate through `AudioResampler` |
 | [CAF](docs/wiki/CAF.md) | `Aibell.Audio.Caf` | 🔵 container | linear PCM, μ-law, A-law, IMA4, MACE, AAC, MPEG audio, ALAC, FLAC and Opus; gapless trimming, `info` tags, markers, regions and instruments, channel layouts in WAVE order |
-| [Matroska / WebM](docs/wiki/Matroska.md) | `Aibell.Audio.Matroska` | 🔵 container | nine codec families, track selection, chapters, tags and cover art, read **and write**; WebM encryption with your key |
+| [Matroska / WebM](docs/wiki/Matroska.md) | `Aibell.Audio.Matroska` | 🔵 container | nine codec families, track selection, chapters and ordered editions, tags and cover art, read **and write**; WebM encryption with your key |
 | [Ogg](docs/wiki/Ogg.md) | `Aibell.Audio.Ogg` | 🔵 container | page and packet readers, bisection seeking |
 | [RAR](docs/wiki/RAR.md) | `Aibell.Archive.Rar` | 🔵 archive | RAR 1.3–4.x and RAR 5, solid, multi-volume and encrypted |
 
