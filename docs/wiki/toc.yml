@@ -6,6 +6,8 @@
       href: WAV.md
     - name: AIFF / AIFF-C
       href: AIFF.md
+    - name: Sun audio (AU)
+      href: AU.md
     - name: FLAC
       href: FLAC.md
     - name: ALAC

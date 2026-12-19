@@ -1,6 +1,7 @@
 using Aibell.Audio.Aac;
 using Aibell.Audio.Aiff;
 using Aibell.Audio.Alac;
+using Aibell.Audio.Au;
 using Aibell.Audio.Caf;
 using Aibell.Audio.Dsd;
 using Aibell.Audio.Flac;
@@ -135,6 +136,7 @@ public static class AudioDecoders
                 AudioContainer.Caf => CafDecoder.Open(stream),
                 AudioContainer.Qcp => QcelpDecoder.Open(stream),
                 AudioContainer.Tta => TtaDecoder.Open(stream),
+                AudioContainer.Au => AuDecoder.Open(stream),
                 AudioContainer.Dsf => DsfDecoder.Open(stream),
                 AudioContainer.Dff => DffDecoder.Open(stream),
                 AudioContainer.Matroska => MatroskaDecoder.Open(stream, keys),

@@ -131,6 +131,12 @@
           "Aibell.Audio.Core": "[1.4.0, )"
         }
       },
+      "aibell.audio.au": {
+        "type": "Project",
+        "dependencies": {
+          "Aibell.Audio.Core": "[1.4.0, )"
+        }
+      },
       "aibell.audio.caf": {
         "type": "Project",
         "dependencies": {
@@ -151,6 +157,7 @@
           "Aibell.Audio.Aac": "[1.4.0, )",
           "Aibell.Audio.Aiff": "[1.4.0, )",
           "Aibell.Audio.Alac": "[1.4.0, )",
+          "Aibell.Audio.Au": "[1.4.0, )",
           "Aibell.Audio.Caf": "[1.4.0, )",
           "Aibell.Audio.Core": "[1.4.0, )",
           "Aibell.Audio.Dsd": "[1.4.0, )",
