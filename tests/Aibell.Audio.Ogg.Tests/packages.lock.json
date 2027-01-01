@@ -14,15 +14,15 @@
       },
       "NUnit": {
         "type": "Direct",
-        "requested": "[5.0.0, )",
-        "resolved": "5.0.0",
-        "contentHash": "tW5Juazgh4CI4pXo5c9c2J9J4i9vwZMm/FJ+gRRe0plJHLCz7Ck/raPuE5q1xWmLAUwpao4Ht1Uy1uRN3Wo5sw=="
+        "requested": "[5.1.0, )",
+        "resolved": "5.1.0",
+        "contentHash": "a9R9lTEDozHuM6eMUiBglZ0uSImFSpACXqk2JEC5YmXnhRFrRnDutDdczh3PGdxSya9g/TW+nDT2Fk7QHeCfRg=="
       },
       "NUnit.Analyzers": {
         "type": "Direct",
-        "requested": "[4.16.0, )",
-        "resolved": "4.16.0",
-        "contentHash": "W37h4t13kyjHm6xT3+WeH5jA2jnD+HC/pX0z64LrnR6rkxSqK8L/CscS4GGvlM6Mvsq4XWHhYSriY/qLOGFHFQ=="
+        "requested": "[4.17.0, )",
+        "resolved": "4.17.0",
+        "contentHash": "ORTuuyENypvRkt+C2Lrgi9MN965c3TwbToSFf8Tjf7xFe3zx9yg7w1r7j3/VIiDS8xMFHgOkpV3Lsalwg7MOgA=="
       },
       "NUnit3TestAdapter": {
         "type": "Direct",
@@ -116,7 +116,7 @@
       "aibell.audio.ogg": {
         "type": "Project",
         "dependencies": {
-          "Aibell.Audio.Core": "[1.4.0, )"
+          "Aibell.Audio.Core": "[1.1.0, )"
         }
       }
     }
